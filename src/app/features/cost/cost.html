@@ -13,36 +13,56 @@
     </p>
   </app-page-header>
   <form class="controls" (submit)="apply($event)">
-    <label>
-      <span>Group by</span>
-      <select (change)="by.set(asSelect($event).value)">
-        @for (g of groups; track g.id) {
-          <option [value]="g.id" [selected]="g.id === by()">{{ g.label }}</option>
-        }
-      </select>
-    </label>
-    <label>
-      <span>What if everything ran on…</span>
-      <input
-        type="text"
-        placeholder="model id prefix, e.g. claude-haiku-4-5"
-        [value]="draft()"
-        (input)="draft.set(asInput($event).value)"
+    <hx-field label="Group by">
+      <hx-select
+        fluid
+        [options]="groups"
+        optionLabel="label"
+        optionValue="id"
+        [value]="by()"
+        (valueChange)="by.set($any($event))"
       />
-    </label>
-    <button type="submit">Compare</button>
-    @if (whatIf()) {
-      <button type="button" (click)="clearWhatIf()">Clear</button>
-    }
+    </hx-field>
+    <hx-field
+      label="What if everything ran on…"
+      hint="A model id prefix, for example claude-haiku-4-5."
+      [error]="entryError()"
+    >
+      <input
+        hx-input
+        fluid
+        type="text"
+        autocomplete="off"
+        spellcheck="false"
+        [value]="draft()"
+        (input)="edit($event)"
+      />
+    </hx-field>
+    <div class="actions">
+      <button hx-button type="submit">Compare</button>
+      <button
+        hx-button
+        type="button"
+        variant="text"
+        severity="secondary"
+        [disabled]="!draft() && !whatIf() && !entryError()"
+        (click)="clearWhatIf()"
+      >
+        Clear
+      </button>
+    </div>
   </form>
   @if (without.items().length > 0) {
     <ul class="chips" aria-label="What if removed">
       @for (item of without.items(); track item) {
-        <li class="chip">
-          {{ item }}
-          <button type="button" [attr.aria-label]="'Remove ' + item" (click)="without.remove(item)">
-            ×
-          </button>
+        <li>
+          <hx-chip
+            class="chip"
+            removable
+            [label]="item"
+            [removeLabel]="'Remove ' + item"
+            (remove)="without.remove(item)"
+          />
         </li>
       }
     </ul>
@@ -50,8 +70,9 @@
   <app-status
     [loading]="res.isLoading()"
     [error]="res.error()"
-    [warnings]="res.value()?.warnings ?? 0"
-    [errors]="res.value()?.errors ?? []"
+    [warnings]="answer()?.warnings ?? 0"
+    [errors]="answer()?.errors ?? []"
+    (retry)="res.reload()"
   />
   @if (compare()) {
     <app-trend-cards
@@ -59,6 +80,7 @@
       [note]="note()"
       [loading]="trend.isLoading()"
       [error]="trend.error()"
+      (retry)="trend.reload()"
     />
   }
   <hx-data-table
@@ -69,7 +91,8 @@
     [sortOrder]="-1"
     [paginator]="views().length > 50"
     [rows]="50"
-    emptyMessage="No usage found."
+    [loading]="res.isLoading()"
+    [emptyMessage]="emptyMessage()"
     ariaLabel="Cost"
   >
     <ng-template hxCell="key" let-row>
@@ -89,7 +112,8 @@
   </hx-data-table>
   @if (total(); as t) {
     <p class="total">
-      <strong>Total</strong>: {{ n(t.requests) }} requests, {{ money(t) }}
+      <strong>Total</strong>: {{ n(t.requests) }} requests,
+      <span [class.est]="t.estimated_usd > 0 && t.measured_usd === 0">{{ money(t) }}</span>
       @if (t.premium_requests > 0) {
         , {{ t.premium_requests }} premium requests
       }
@@ -101,24 +125,31 @@
       million tokens, keyed by model-id prefix).
     </p>
   }
-  @if (res.value()?.data?.what_if; as w) {
+  @if (answer()?.data?.what_if; as w) {
     <h3>What if everything ran on {{ w.target }}?</h3>
     <hx-data-table
       [value]="whatIfRows()"
       [columns]="whatIfColumns"
+      [sortFunction]="sort"
       emptyMessage="Nothing to compare."
       [ariaLabel]="'What if everything ran on ' + w.target"
     >
-      <ng-template hxCell="actual_usd" let-value="value">{{ usd(value, true) }}</ng-template>
-      <ng-template hxCell="what_if_usd" let-value="value">{{ usd(value, true) }}</ng-template>
-      <ng-template hxCell="diff" let-value="value">{{ signedUsd(value) }}</ng-template>
+      <ng-template hxCell="actual_usd" let-value="value">
+        <span [class.est]="value !== null">{{ usd(value, true) }}</span>
+      </ng-template>
+      <ng-template hxCell="what_if_usd" let-value="value">
+        <span [class.est]="value !== null">{{ usd(value, true) }}</span>
+      </ng-template>
+      <ng-template hxCell="diff" let-value="value">
+        <span [class.est]="value !== null">{{ signedUsd(value, true) }}</span>
+      </ng-template>
     </hx-data-table>
     <p class="muted">
       Same tokens priced with the prices of {{ w.target }}. “Excluded” requests have no actual price
       and are left out of both sides.
     </p>
   }
-  @if (res.value()?.data?.without; as w) {
+  @if (answer()?.data?.without; as w) {
     <h3>What if removed</h3>
     <hx-data-table
       [value]="withoutRows()"

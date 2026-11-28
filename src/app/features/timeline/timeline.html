@@ -8,22 +8,28 @@
   <app-status
     [loading]="list.isLoading()"
     [error]="list.error()"
-    [errors]="list.value()?.errors ?? []"
+    [errors]="listed()?.errors ?? []"
+    (retry)="list.reload()"
   />
   @if (sessions().length > 0) {
-    <label class="pick">
-      <span>Session</span>
-      <select (change)="choose($event)">
-        @for (s of sessions(); track key(s)) {
-          <option [value]="key(s)" [selected]="key(s) === current()">{{ describe(s) }}</option>
-        }
-      </select>
-    </label>
+    <div class="pick">
+      <hx-field label="Session">
+        <hx-select
+          fluid
+          [filter]="sessions().length >= 10"
+          [options]="sessions()"
+          [optionLabel]="describe"
+          [optionValue]="key"
+          [value]="current()"
+          (valueChange)="choose($event)"
+        />
+      </hx-field>
+    </div>
   } @else if (!list.isLoading()) {
     <p class="muted">No sessions with requests for the selected filters.</p>
   }
 
-  <app-status [loading]="res.isLoading()" [error]="res.error()" />
+  <app-status [loading]="res.isLoading()" [error]="res.error()" (retry)="res.reload()" />
   @if (timeline(); as t) {
     <p class="meta">
       {{ label(t.session.source) }} · {{ t.session.model ?? "unknown model" }} ·

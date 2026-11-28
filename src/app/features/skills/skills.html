@@ -17,8 +17,9 @@
   <app-status
     [loading]="res.isLoading()"
     [error]="res.error()"
-    [warnings]="res.value()?.warnings ?? 0"
-    [errors]="res.value()?.errors ?? []"
+    [warnings]="answer()?.warnings ?? 0"
+    [errors]="answer()?.errors ?? []"
+    (retry)="res.reload()"
   />
   <app-stat-cards [stats]="stats()" />
   @if (compare()) {
@@ -27,6 +28,7 @@
       [note]="note()"
       [loading]="trend.isLoading()"
       [error]="trend.error()"
+      (retry)="trend.reload()"
     />
   }
 
@@ -38,10 +40,16 @@
   <app-stacked-bars [rows]="bars()" label="Skill overhead split into baseline, load and carry" />
 
   <h3>All skills</h3>
-  <label class="check">
-    <input type="checkbox" [checked]="usedOnly()" (change)="usedOnly.set(!usedOnly())" />
-    Used skills only
-  </label>
+  <div class="toggle">
+    <hx-field label="Used skills only">
+      <input
+        hx-switch
+        type="checkbox"
+        [checked]="usedOnly()"
+        (change)="usedOnly.set(!usedOnly())"
+      />
+    </hx-field>
+  </div>
   <hx-data-table
     [value]="views()"
     [sortFunction]="sort"
@@ -117,8 +125,12 @@
     <ng-template hxCell="last_used" let-value="value">{{ day(value) }}</ng-template>
     <ng-template hxCell="action" let-row>
       <button
+        hx-button
         type="button"
         class="what-if"
+        variant="text"
+        severity="secondary"
+        size="small"
         [disabled]="without.has('skill', row.name)"
         (click)="without.add('skill', row.name)"
       >

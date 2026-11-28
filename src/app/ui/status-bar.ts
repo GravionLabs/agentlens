@@ -16,10 +16,15 @@ import { UpdateStatus } from "./update-status";
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: "./status-bar.html",
   styles: `
+    /*
+     * The bar of the shell is 28px high with 12px text: the small buttons of this bar, of the
+     * command line tools and of the update check stay inside it through the Helix size token.
+     */
     :host {
       display: block;
-      font-size: 0.85rem;
+      --h-button-sm-padding-y: 1px;
     }
+
     .end,
     .zoom {
       display: inline-flex;
@@ -30,7 +35,7 @@ import { UpdateStatus } from "./update-status";
       gap: 2px;
     }
     .demo-link {
-      color: var(--accent);
+      color: var(--h-primary-color);
       white-space: nowrap;
     }
   `,

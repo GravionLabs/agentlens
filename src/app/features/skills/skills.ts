@@ -1,7 +1,7 @@
 import { PageHeader } from "../../ui/page-header";
 import { Term } from "../../ui/term";
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from "@angular/core";
-import { analysis, trendAnalysis } from "../../core/analysis";
+import { answerOf, analysis, trendAnalysis } from "../../core/analysis";
 import { type DeltaView, deltaView, sumDeltas, trendNote } from "../../core/delta";
 import { FiltersService } from "../../core/filters.service";
 import { WithoutService } from "../../core/without.service";
@@ -14,7 +14,15 @@ import { StatCards, trendStat } from "../../ui/stat-cards";
 import { TrendCards } from "../../ui/trend-cards";
 import { nullsLast } from "../../ui/sort";
 import { Status } from "../../ui/status";
-import { HxCell, HxColumnHeader, HxDataTable, type HxColumn } from "@gravionlabs/helix-ui";
+import {
+  HxButton,
+  HxCell,
+  HxColumnHeader,
+  HxDataTable,
+  HxField,
+  HxSwitch,
+  type HxColumn,
+} from "@gravionlabs/helix-ui";
 
 const COLORS = { baseline: "var(--c-baseline)", load: "var(--c-load)", carry: "var(--c-carry)" };
 
@@ -81,9 +89,12 @@ export function skillView(s: SkillStats): SkillView {
     Status,
     StatCards,
     TrendCards,
+    HxButton,
     HxDataTable,
     HxCell,
     HxColumnHeader,
+    HxField,
+    HxSwitch,
     HelpLink,
     StackedBars,
     Legend,
@@ -93,51 +104,38 @@ export function skillView(s: SkillStats): SkillView {
   styles: `
     h3 {
       margin: 20px 0 4px;
-      font-size: 1.05rem;
+      font-size: var(--h-font-size-md);
     }
-    .check {
-      display: inline-flex;
-      gap: 6px;
-      margin: 4px 16px 8px 0;
-      color: var(--muted);
-      align-items: center;
-    }
-    .est {
-      color: var(--warn);
+    .toggle {
+      margin: var(--h-space-1) var(--h-space-4) var(--h-space-2) 0;
     }
     .what-if {
-      background: var(--panel);
-      color: var(--text);
-      border: 1px solid var(--line);
-      border-radius: 6px;
-      padding: 2px 8px;
-      cursor: pointer;
       white-space: nowrap;
     }
-    .what-if:disabled {
-      color: var(--muted);
-      cursor: default;
+    .est {
+      color: var(--h-tag-warn-color);
     }
     .change {
       font-variant-numeric: tabular-nums;
     }
     .change.good {
-      color: var(--good);
+      color: var(--h-tag-success-color);
     }
     .change.bad {
-      color: var(--bad);
+      color: var(--h-tag-danger-color);
     }
     :host ::ng-deep tr.unused td {
-      color: var(--muted);
+      color: var(--h-text-muted-color);
     }
   `,
 })
 export class Skills {
   protected readonly res = analysis<SkillsData>("skills");
+  protected readonly answer = computed(() => answerOf(this.res));
   protected readonly usedOnly = signal(false);
   protected readonly without = inject(WithoutService);
 
-  private readonly all = computed(() => this.res.value()?.data.report.skills ?? []);
+  private readonly all = computed(() => answerOf(this.res)?.data.report.skills ?? []);
 
   protected readonly rows = computed(() =>
     this.usedOnly() ? this.all().filter((s) => s.invocations > 0) : this.all(),
@@ -150,7 +148,7 @@ export class Skills {
   ];
 
   protected readonly stats = computed(() => {
-    const data = this.res.value()?.data;
+    const data = answerOf(this.res)?.data;
     const skills = this.all();
     const used = skills.filter((s) => s.invocations > 0);
     const idleBaseline = skills
@@ -205,11 +203,11 @@ export class Skills {
   protected readonly compare = inject(FiltersService).compare;
   protected readonly trend = trendAnalysis();
   protected readonly note = computed(() => {
-    const w = this.trend.value()?.data.windows;
+    const w = answerOf(this.trend)?.data.windows;
     return w ? trendNote(w) : "";
   });
   protected readonly trendStats = computed(() => {
-    const t = this.trend.value()?.data;
+    const t = answerOf(this.trend)?.data;
     if (!t) return [];
     const perDay = t.windows.normalized;
     return [
@@ -237,7 +235,7 @@ export class Skills {
   });
 
   protected readonly views = computed(() => {
-    const t = this.compare() ? this.trend.value()?.data : undefined;
+    const t = this.compare() ? answerOf(this.trend)?.data : undefined;
     const byName = new Map(t?.skills.map((s) => [s.name, s]));
     return this.rows().map((s) => {
       const view = skillView(s);

@@ -1,6 +1,6 @@
 import { PageHeader } from "../../ui/page-header";
 import { ChangeDetectionStrategy, Component, computed, signal } from "@angular/core";
-import { analysis } from "../../core/analysis";
+import { answerOf, analysis } from "../../core/analysis";
 import {
   exactTokens,
   number,
@@ -15,7 +15,18 @@ import type { FlowData, SessionGrowth, ToolErrors } from "../../core/types";
 import { HelpLink, termTitle } from "../../ui/help-link";
 import { nullsLast } from "../../ui/sort";
 import { Status } from "../../ui/status";
-import { HxCell, HxColumnHeader, HxDataTable, type HxColumn } from "@gravionlabs/helix-ui";
+import {
+  HxCell,
+  HxColumnHeader,
+  HxDataTable,
+  HxTab,
+  HxTabContent,
+  HxTabList,
+  HxTabPanel,
+  HxTabPanels,
+  HxTabs,
+  type HxColumn,
+} from "@gravionlabs/helix-ui";
 
 type Tab = "growth" | "errors" | "hooks";
 
@@ -49,40 +60,50 @@ export function errorRate(t: ToolErrors): number | null {
 
 @Component({
   selector: "app-flow",
-  imports: [PageHeader, Status, HxDataTable, HxCell, HxColumnHeader, HelpLink],
+  imports: [
+    PageHeader,
+    Status,
+    HxDataTable,
+    HxCell,
+    HxColumnHeader,
+    HxTabs,
+    HxTabList,
+    HxTab,
+    HxTabPanels,
+    HxTabPanel,
+    HxTabContent,
+    HelpLink,
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: "./flow.html",
   styles: `
     h3 {
       margin: 20px 0 6px;
-      font-size: 1.05rem;
+      font-size: var(--h-font-size-md);
     }
-    .tabs {
-      display: flex;
-      gap: 4px;
-      margin: 12px 0;
-      border-bottom: 1px solid var(--line);
-    }
-    .tabs button {
-      background: none;
-      border: 0;
-      border-bottom: 2px solid transparent;
-      color: var(--muted);
-      padding: 6px 14px;
-      cursor: pointer;
-      font: inherit;
-    }
-    .tabs button.on {
-      color: var(--accent);
-      border-bottom-color: var(--accent);
-      font-weight: 600;
+    hx-tabs {
+      display: block;
+      margin-top: var(--h-space-3);
+      /* The panels sit in the page, not in a card: no side padding. */
+      --h-tabs-tabpanel-padding: var(--h-space-3) 0 0;
+      /* The tab scroller clips what hangs below the tabs: keep the active bar inside. */
+      --h-tabs-tab-margin: 0;
+      --h-tabs-active-bar-bottom: 0;
+      --h-tabs-tab-border-color: transparent;
     }
   `,
 })
 export class Flow {
   protected readonly res = analysis<FlowData>("flow");
+  protected readonly answer = computed(() => answerOf(this.res));
   protected readonly tab = signal<Tab>("growth");
   protected readonly tabs = TABS;
+
+  /** `hx-tabs` reports a plain string; only one of the offered tabs sets the signal. */
+  protected selectTab(value: string | null): void {
+    const chosen = TABS.find((t) => t.id === value);
+    if (chosen) this.tab.set(chosen.id);
+  }
 
   protected readonly sort = nullsLast;
   protected readonly source = sourceLabel;
@@ -95,16 +116,16 @@ export class Flow {
   protected readonly tip = exactTokens;
 
   protected readonly growth = computed(() =>
-    (this.res.value()?.data.growth.sessions ?? []).map(growthView),
+    (answerOf(this.res)?.data.growth.sessions ?? []).map(growthView),
   );
   protected readonly errors = computed(() =>
-    (this.res.value()?.data.errors.tools ?? []).map(errorView),
+    (answerOf(this.res)?.data.errors.tools ?? []).map(errorView),
   );
-  protected readonly loops = computed(() => this.res.value()?.data.errors.loops ?? []);
-  protected readonly hooks = computed(() => this.res.value()?.data.hooks.hooks ?? []);
-  protected readonly permissions = computed(() => this.res.value()?.data.hooks.permissions ?? []);
+  protected readonly loops = computed(() => answerOf(this.res)?.data.errors.loops ?? []);
+  protected readonly hooks = computed(() => answerOf(this.res)?.data.hooks.hooks ?? []);
+  protected readonly permissions = computed(() => answerOf(this.res)?.data.hooks.permissions ?? []);
   protected readonly unavailable = computed(() =>
-    Object.entries(this.res.value()?.data.hooks.unavailable ?? {}).map(
+    Object.entries(answerOf(this.res)?.data.hooks.unavailable ?? {}).map(
       ([s, n]) =>
         `${sourceLabel(s)}: not available, the client records neither hooks nor permission prompts (${n} sessions).`,
     ),

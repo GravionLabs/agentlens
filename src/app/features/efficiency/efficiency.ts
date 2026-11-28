@@ -1,7 +1,7 @@
 import { PageHeader } from "../../ui/page-header";
 import { Term } from "../../ui/term";
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from "@angular/core";
-import { analysis, trendAnalysis } from "../../core/analysis";
+import { answerOf, analysis, trendAnalysis } from "../../core/analysis";
 import { trendNote } from "../../core/delta";
 import { FiltersService } from "../../core/filters.service";
 import {
@@ -19,7 +19,14 @@ import { nullsLast } from "../../ui/sort";
 import { trendStat } from "../../ui/stat-cards";
 import { Status } from "../../ui/status";
 import { TrendCards } from "../../ui/trend-cards";
-import { HxCell, HxColumnHeader, HxDataTable, type HxColumn } from "@gravionlabs/helix-ui";
+import {
+  HxCell,
+  HxColumnHeader,
+  HxDataTable,
+  HxField,
+  HxSelect,
+  type HxColumn,
+} from "@gravionlabs/helix-ui";
 
 type By = "source" | "project" | "session";
 
@@ -56,28 +63,30 @@ export function subagentView(s: SubagentShare): SubagentView {
 
 @Component({
   selector: "app-efficiency",
-  imports: [PageHeader, Term, Status, TrendCards, HxDataTable, HxCell, HxColumnHeader, HelpLink],
+  imports: [
+    PageHeader,
+    Term,
+    Status,
+    TrendCards,
+    HxDataTable,
+    HxCell,
+    HxColumnHeader,
+    HxField,
+    HxSelect,
+    HelpLink,
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: "./efficiency.html",
   styles: `
     h3 {
       margin: 20px 0 6px;
-      font-size: 1.05rem;
+      font-size: var(--h-font-size-md);
     }
     .by {
-      display: inline-flex;
-      flex-direction: column;
-      gap: 2px;
-      color: var(--muted);
-      font-size: 0.85rem;
-      margin: 8px 0;
-    }
-    select {
-      background: var(--panel);
-      color: var(--text);
-      border: 1px solid var(--line);
-      border-radius: 6px;
-      padding: 5px 8px;
+      width: fit-content;
+      min-width: 16rem;
+      max-width: 100%;
+      margin: var(--h-space-2) 0;
     }
   `,
 })
@@ -85,14 +94,15 @@ export class Efficiency {
   protected readonly by = signal<By>("source");
   protected readonly options: By[] = ["source", "project", "session"];
   protected readonly res = analysis<EfficiencyReport>("efficiency", () => ({ by: this.by() }));
+  protected readonly answer = computed(() => answerOf(this.res));
   protected readonly compare = inject(FiltersService).compare;
   protected readonly trend = trendAnalysis();
   protected readonly note = computed(() => {
-    const w = this.trend.value()?.data.windows;
+    const w = answerOf(this.trend)?.data.windows;
     return w ? trendNote(w) : "";
   });
   protected readonly trendStats = computed(() => {
-    const t = this.trend.value()?.data;
+    const t = answerOf(this.trend)?.data;
     if (!t) return [];
     const perDay = t.windows.normalized;
     return [
@@ -102,8 +112,8 @@ export class Efficiency {
       trendStat("Retry loops", t.errors.retry_loops, "count", { good: "down", perDay }),
     ];
   });
-  protected readonly cache = computed(() => this.res.value()?.data.cache ?? []);
-  protected readonly subagents = computed(() => this.res.value()?.data.subagents ?? []);
+  protected readonly cache = computed(() => answerOf(this.res)?.data.cache ?? []);
+  protected readonly subagents = computed(() => answerOf(this.res)?.data.subagents ?? []);
 
   protected readonly sort = nullsLast;
   protected readonly n = number;
@@ -172,7 +182,8 @@ export class Efficiency {
     },
   ];
 
-  protected asSelect(e: Event): { value: By } {
-    return e.target as unknown as { value: By };
+  protected setBy(value: By | null): void {
+    // A cleared value is ignored: the table always has a grouping.
+    if (value) this.by.set(value);
   }
 }

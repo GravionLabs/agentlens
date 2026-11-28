@@ -15,13 +15,15 @@
   <app-status
     [loading]="res.isLoading()"
     [error]="res.error()"
-    [warnings]="res.value()?.warnings ?? 0"
-    [errors]="res.value()?.errors ?? []"
+    [warnings]="answer()?.warnings ?? 0"
+    [errors]="answer()?.errors ?? []"
+    (retry)="res.reload()"
   />
-  <label class="check">
-    <input type="checkbox" [checked]="all()" (change)="all.set(!all())" />
-    Also show items that were used
-  </label>
+  <div class="toggle">
+    <hx-field label="Also show items that were used">
+      <input hx-switch type="checkbox" [checked]="all()" (change)="all.set(!all())" />
+    </hx-field>
+  </div>
   <hx-data-table
     [value]="views()"
     [sortFunction]="sort"
@@ -51,8 +53,12 @@
     </ng-template>
     <ng-template hxCell="action" let-row>
       <button
+        hx-button
         type="button"
         class="what-if"
+        variant="text"
+        severity="secondary"
+        size="small"
         [disabled]="without.has(row.kind, row.name)"
         (click)="without.add(row.kind, row.name)"
       >

@@ -1,14 +1,22 @@
 import { PageHeader } from "../../ui/page-header";
 import { Term } from "../../ui/term";
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from "@angular/core";
-import { analysis } from "../../core/analysis";
+import { answerOf, analysis } from "../../core/analysis";
 import { WithoutService } from "../../core/without.service";
 import { exactTokens, number, shortPath, sourceLabel, tokens } from "../../core/format";
 import type { UnusedItem, UnusedReport } from "../../core/types";
 import { HelpLink, termTitle } from "../../ui/help-link";
 import { nullsLast } from "../../ui/sort";
 import { Status } from "../../ui/status";
-import { HxCell, HxColumnHeader, HxDataTable, type HxColumn } from "@gravionlabs/helix-ui";
+import {
+  HxButton,
+  HxCell,
+  HxColumnHeader,
+  HxDataTable,
+  HxField,
+  HxSwitch,
+  type HxColumn,
+} from "@gravionlabs/helix-ui";
 
 /** “agent dev-workflow, command ship”, empty if nothing names the skill. */
 export function referencedBy(i: UnusedItem): string {
@@ -50,42 +58,40 @@ export function unusedView(i: UnusedItem): UnusedView {
 
 @Component({
   selector: "app-unused",
-  imports: [PageHeader, Term, Status, HxDataTable, HxCell, HxColumnHeader, HelpLink],
+  imports: [
+    PageHeader,
+    Term,
+    Status,
+    HxButton,
+    HxDataTable,
+    HxCell,
+    HxColumnHeader,
+    HxField,
+    HxSwitch,
+    HelpLink,
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: "./unused.html",
   styles: `
-    .check {
-      display: inline-flex;
-      gap: 6px;
-      margin: 4px 16px 8px 0;
-      color: var(--muted);
-      align-items: center;
-    }
-    .est {
-      color: var(--warn);
+    .toggle {
+      margin: var(--h-space-1) var(--h-space-4) var(--h-space-2) 0;
     }
     .what-if {
-      background: var(--panel);
-      color: var(--text);
-      border: 1px solid var(--line);
-      border-radius: 6px;
-      padding: 2px 8px;
-      cursor: pointer;
       white-space: nowrap;
     }
-    .what-if:disabled {
-      color: var(--muted);
-      cursor: default;
+    .est {
+      color: var(--h-tag-warn-color);
     }
   `,
 })
 export class Unused {
   protected readonly res = analysis<UnusedReport>("unused");
+  protected readonly answer = computed(() => answerOf(this.res));
   protected readonly all = signal(false);
   protected readonly without = inject(WithoutService);
 
   protected readonly rows = computed(() =>
-    (this.res.value()?.data.items ?? []).filter((i) => this.all() || i.uses === 0),
+    (answerOf(this.res)?.data.items ?? []).filter((i) => this.all() || i.uses === 0),
   );
 
   protected readonly views = computed(() => this.rows().map(unusedView));
