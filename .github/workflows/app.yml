@@ -58,7 +58,7 @@ jobs:
             echo "windows=false" >> "$GITHUB_OUTPUT"
           fi
           # Same list as the former `paths` filter.
-          pattern='^(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|angular\.json|tsconfig[^/]*\.json|eslint\.config\.mjs|vitest\.[^/]*|src/.*|src-tauri/.*|crates/agentlens-core/.*|\.github/workflows/app\.yml)$'
+          pattern='^(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|angular\.json|tsconfig[^/]*\.json|eslint\.config\.mjs|stylelint\.config\.mjs|scripts/lint/.*|\.oxlintrc\.json|\.oxfmtrc\.json|vitest\.[^/]*|src/.*|src-tauri/.*|crates/agentlens-core/.*|\.github/workflows/app\.yml)$'
           git diff --name-only "$BASE_SHA" HEAD > changed.txt
           cat changed.txt
           if grep -Eq "$pattern" changed.txt; then
@@ -96,7 +96,7 @@ jobs:
       CARGO_PROFILE_TEST_DEBUG: 0
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: GravionLabs/ci/rust/setup@511932d4b5d0d7c77149bb705cfc2b6bae5f2df1 # v1.15.0
+      - uses: GravionLabs/ci/rust/setup@f4af8fd1e191d5cf36a3daa50320e4176b1b0929 # v1.20.0
         with:
           tauri-linux-deps: 'true'
       # The Tauri macros read the built frontend.
