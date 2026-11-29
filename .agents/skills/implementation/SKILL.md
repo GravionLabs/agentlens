@@ -29,6 +29,10 @@ Test behavior through the public interface, never internals; expected values com
 - [ ] Never commit red
 - [ ] No debug output left in code
 
+## Scratch files
+
+Temporary files (copies of the repository, logs, downloads, browser installs, helper scripts) go below `$TMPDIR`, never to a fixed `/tmp/<name>` path. A fixed template such as `mktemp -d /tmp/x.XXXX` ignores `TMPDIR`: use `mktemp -d "${TMPDIR:-/tmp}/scratch.XXXXXX"`, in PowerShell a new folder below `[IO.Path]::GetTempPath()`. Before you end, also after a failure, remove what you created there, and nothing you did not create.
+
 ## No background persistence
 
 Apps install no background persistence and installers spawn no script hosts. Repeating work runs only while the app runs. The forbidden mechanisms and the only exception path are in `references/no-background-persistence.md`.
