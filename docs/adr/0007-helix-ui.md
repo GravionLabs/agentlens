@@ -2,6 +2,7 @@
 
 - Status: Accepted (decided by the owner on 2026-10-14)
 - Context: PBI #348, Feature #335, spikes #349 and #350
+- See also: [ADR 0009](0009-settings-view-on-helix-desktop.md) adds `@gravionlabs/helix-desktop` for its settings view
 
 ## Context
 
