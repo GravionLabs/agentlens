@@ -108,6 +108,14 @@ describe("FilterBar", () => {
     expect(filters.project()).toBe("/work/demo");
   });
 
+  it("gives the project field the wide slot and every control the small size", async () => {
+    const { el } = await render();
+    const project = el.querySelector<HTMLElement>("#filter-project")!;
+    expect(project.closest(".field")!.classList.contains("project")).toBe(true);
+    expect(project.getAttribute("placeholder")).toBe("Directory, or empty for all");
+    expect(project.classList.contains("hx-input-sm")).toBe(true);
+  });
+
   it("shows no custom inputs for a preset", async () => {
     const { el } = await render();
     expect(el.querySelector("hx-date-time-range-picker")).toBeNull();

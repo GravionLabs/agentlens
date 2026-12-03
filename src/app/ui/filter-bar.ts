@@ -36,16 +36,22 @@ import { SOURCES, type Answer, type EfficiencyReport, type SourceId } from "../c
       display: flex;
       flex-wrap: nowrap;
       align-items: center;
-      gap: 8px;
+      gap: var(--h-space-2, 8px);
       /* Where the fields do not fit side by side, the row scrolls inside the header. */
       overflow-x: auto;
       padding: 3px;
       scrollbar-width: thin;
     }
     .field {
-      flex: 1 1 11rem;
-      min-width: 7rem;
-      max-width: 18rem;
+      flex: 1 1 10rem;
+      min-width: 9rem;
+      max-width: 16rem;
+    }
+    /* Wide enough for the whole placeholder and a typical path (1280 px and up). */
+    .field.project {
+      flex: 2 1 16rem;
+      min-width: 16rem;
+      max-width: 28rem;
     }
     /* The number and the unit stay readable when the row scrolls. */
     .field.last {

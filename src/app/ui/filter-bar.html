@@ -4,6 +4,7 @@
     <hx-select
       inputId="filter-period"
       fluid
+      size="small"
       [options]="periodOptions"
       optionLabel="label"
       optionValue="value"
@@ -18,6 +19,7 @@
         <input
           hx-input
           fluid
+          size="small"
           id="filter-last"
           type="number"
           placeholder="Last"
@@ -31,6 +33,7 @@
           inputId="filter-last-unit"
           ariaLabel="Unit"
           fluid
+          size="small"
           [options]="units"
           optionLabel="label"
           optionValue="value"
@@ -61,6 +64,7 @@
     <hx-multi-select
       inputId="filter-sources"
       fluid
+      size="small"
       [options]="sources"
       optionLabel="label"
       optionValue="id"
@@ -70,11 +74,12 @@
       (valueChange)="setSources($event)"
     />
   </div>
-  <div class="field">
+  <div class="field project">
     <label for="filter-project">Project</label>
     <input
       hx-input
       fluid
+      size="small"
       id="filter-project"
       type="text"
       placeholder="Directory, or empty for all"
@@ -88,6 +93,7 @@
       <hx-multi-select
         inputId="filter-roles"
         fluid
+        size="small"
         [options]="roles()"
         placeholder="All roles"
         showClear
