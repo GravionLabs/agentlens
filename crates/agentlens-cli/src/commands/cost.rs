@@ -29,6 +29,27 @@ fn money(r: &CostRow) -> String {
     }
 }
 
+/// `$2.00`, `~$2.00` when a part of the cost or a count is estimated, `n/a` when unknown.
+fn per_result(v: Option<f64>, estimated: bool) -> String {
+    match v {
+        None => "n/a".into(),
+        Some(v) if estimated => format!("~{}", usd(v)),
+        Some(v) => usd(v),
+    }
+}
+
+/// The four outcome cells of a row of a grouping other than by model.
+fn outcome_cells(r: &CostRow) -> Vec<String> {
+    let measured = r.outcome_measured == Some(true);
+    let estimated = r.outcome_estimated();
+    vec![
+        output::bound(r.commits, measured),
+        output::bound(r.pull_requests, measured),
+        per_result(r.usd_per_commit, estimated),
+        per_result(r.usd_per_pull_request, estimated),
+    ]
+}
+
 fn share(r: &CostRow, total: f64) -> String {
     if total <= 0.0 {
         return "-".into();
@@ -189,6 +210,8 @@ fn session_table(
                     .unwrap_or_else(|| "n/a".into()),
                 output::bound(s.commits, s.outcome_measured),
                 output::bound(s.pull_requests, s.outcome_measured),
+                per_result(s.usd_per_commit, s.outcome_estimated()),
+                per_result(s.usd_per_pull_request, s.outcome_estimated()),
             ]
         })
         .collect();
@@ -214,6 +237,8 @@ fn session_table(
                 "subagent share",
                 "commits",
                 "pull requests",
+                "per commit",
+                "per pull request",
             ],
             rows,
             6
@@ -226,7 +251,7 @@ fn session_table(
         );
     }
     println!(
-        "Total {} over {} sessions. Cost without `~` was reported by the client; `~` was computed from the price table (ADR 0002). `n/a` means the cost is unknown, not zero. Commits and pull requests are what the session delivered; `~` means they were read from its `git commit` and `gh pr create` tool calls, so at least that many.",
+        "Total {} over {} sessions. Cost without `~` was reported by the client; `~` was computed from the price table (ADR 0002). `n/a` means the cost is unknown, not zero. Commits and pull requests are what the session delivered; `~` means they were read from its `git commit` and `gh pr create` tool calls, so at least that many. The cost per commit and per pull request is the cost of the session divided by the count; `n/a` without a commit or without a price.",
         money(&r.total),
         r.sessions.len()
     );
@@ -327,57 +352,59 @@ pub fn run(
         }
         Format::Table => {
             let total = r.total.total_usd();
+            // A session delivers once however many models it used: no outcome by model.
+            let with_outcome = group != Grouping::Model;
+            let cells = |x: &CostRow, key: String, share: String| {
+                let mut cells = vec![
+                    key,
+                    output::number(x.requests),
+                    display.count(x.input + x.cache_read + x.cache_write),
+                    display.count(x.output),
+                    money(x),
+                    share,
+                    if x.premium_requests > 0.0 {
+                        format!("{:.1}", x.premium_requests)
+                    } else {
+                        String::new()
+                    },
+                ];
+                if with_outcome {
+                    cells.extend(outcome_cells(x));
+                }
+                cells
+            };
             let mut rows: Vec<Vec<String>> = r
                 .rows
                 .iter()
-                .map(|x| {
-                    vec![
-                        x.key.clone(),
-                        output::number(x.requests),
-                        display.count(x.input + x.cache_read + x.cache_write),
-                        display.count(x.output),
-                        money(x),
-                        share(x, total),
-                        if x.premium_requests > 0.0 {
-                            format!("{:.1}", x.premium_requests)
-                        } else {
-                            String::new()
-                        },
-                    ]
-                })
+                .map(|x| cells(x, x.key.clone(), share(x, total)))
                 .collect();
-            rows.push(vec![
-                "total".into(),
-                output::number(r.total.requests),
-                display.count(r.total.input + r.total.cache_read + r.total.cache_write),
-                display.count(r.total.output),
-                money(&r.total),
-                String::new(),
-                if r.total.premium_requests > 0.0 {
-                    format!("{:.1}", r.total.premium_requests)
-                } else {
-                    String::new()
-                },
-            ]);
-            println!(
-                "{}",
-                output::table(
-                    &[
-                        label,
-                        "requests",
-                        "input",
-                        "output",
-                        "cost",
-                        "share",
-                        "premium requests"
-                    ],
-                    rows,
-                    1
-                )
-            );
+            rows.push(cells(&r.total, "total".into(), String::new()));
+            let mut header = vec![
+                label,
+                "requests",
+                "input",
+                "output",
+                "cost",
+                "share",
+                "premium requests",
+            ];
+            if with_outcome {
+                header.extend(["commits", "pull requests", "per commit", "per pull request"]);
+            }
+            println!("{}", output::table(&header, rows, 1));
             println!(
                 "Cost without `~` was reported by the client; `~` was computed from the price table (ADR 0002). Cache writes are priced as 5-minute cache writes."
             );
+            if with_outcome {
+                println!(
+                    "Commits and pull requests are what the sessions delivered; `~` means a part was read from `git commit` and `gh pr create` tool calls (at least that many) or the cost is estimated. `n/a` means unknown, not zero: no commit, no price, or a source that does not record them."
+                );
+                if r.rows.iter().chain([&r.total]).any(|x| x.outcome_partial) {
+                    println!(
+                        "The counts leave out sessions of sources without commit data (VS Code Copilot, OpenTelemetry)."
+                    );
+                }
+            }
             if !r.unpriced_models.is_empty() {
                 let list: Vec<String> = r
                     .unpriced_models

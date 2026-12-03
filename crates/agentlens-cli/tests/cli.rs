@@ -838,6 +838,56 @@ fn cost_can_be_grouped_by_project_branch_and_issue() {
 }
 
 #[test]
+fn cost_relates_the_cost_to_commits_and_leaves_the_model_grouping_alone() {
+    let home = tempfile::tempdir().unwrap();
+    let projects = home.path().join(".claude/projects/-work-demo");
+    fs::create_dir_all(&projects).unwrap();
+    let text = fs::read_to_string(fixtures().join("context.jsonl")).unwrap();
+    let commit = r#"{"sessionId":"ctx1","cwd":"/work/demo","gitBranch":"main","timestamp":"2026-10-02T09:00:40Z","type":"assistant","isSidechain":false,"requestId":"r9","message":{"id":"m9","role":"assistant","model":"claude-test-1","content":[{"type":"tool_use","id":"t9","name":"Bash","input":{"command":"git commit -m \"feat: x\""}}]}}"#;
+    fs::write(projects.join("a.jsonl"), format!("{text}{commit}\n")).unwrap();
+    let file = price_file(&home);
+    let run = |by: &str, format: &str| {
+        agentlens(&home)
+            .args(["cost", "--format", format, "--by", by, "--prices"])
+            .arg(&file)
+            .assert()
+            .success()
+            .get_output()
+            .stdout
+            .clone()
+    };
+    let project: serde_json::Value = serde_json::from_slice(&run("project", "json")).unwrap();
+    let row = &project["rows"][0];
+    assert_eq!(row["commits"], 1);
+    assert_eq!(row["pull_requests"], 0);
+    assert_eq!(row["outcome_measured"], false, "read from a tool call");
+    let cost = row["estimated_usd"].as_f64().unwrap();
+    assert!((row["usd_per_commit"].as_f64().unwrap() - cost).abs() < 1e-9);
+    assert!(
+        row.get("usd_per_pull_request").is_none(),
+        "no pull request, no cost per pull request"
+    );
+    let table = String::from_utf8(run("project", "table")).unwrap();
+    assert!(table.contains("per commit"), "{table}");
+    assert!(table.contains("~$0.00"), "an estimate has a tilde: {table}");
+    assert!(table.contains("n/a"), "{table}");
+    let csv = String::from_utf8(run("project", "csv")).unwrap();
+    assert!(
+        csv.lines()
+            .next()
+            .unwrap()
+            .ends_with("usd_per_pull_request")
+    );
+    let model: serde_json::Value = serde_json::from_slice(&run("model", "json")).unwrap();
+    assert!(model["rows"][0].get("commits").is_none());
+    assert!(model["total"].get("usd_per_commit").is_none());
+    let table = String::from_utf8(run("model", "table")).unwrap();
+    assert!(!table.contains("per commit"), "{table}");
+    let csv = String::from_utf8(run("model", "csv")).unwrap();
+    assert!(!csv.contains("commits"), "{csv}");
+}
+
+#[test]
 fn cost_by_issue_falls_back_to_the_commit_message_when_the_branch_has_none() {
     let home = tempfile::tempdir().unwrap();
     let projects = home.path().join(".claude/projects/-work-demo");
@@ -1972,7 +2022,9 @@ fn cost_by_session_has_a_row_per_session_and_top_limits_only_the_table() {
         csv.lines()
             .next()
             .unwrap()
-            .ends_with("subagent_share,commits,pull_requests,outcome_measured"),
+            .ends_with(
+                "subagent_share,commits,pull_requests,outcome_measured,usd_per_commit,usd_per_pull_request"
+            ),
         "{csv}"
     );
     let table = agentlens(&home)

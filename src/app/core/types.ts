@@ -441,6 +441,19 @@ export interface CostRow {
   premium_requests: number;
   /** Only when grouped by issue; the weakest source of the row's sessions. */
   issue_source?: IssueSource;
+  /**
+   * Commits of the row's sessions. Absent when grouped by model and when no session of the row
+   * comes from a source that records them (n/a, never 0).
+   */
+  commits?: number | null;
+  pull_requests?: number | null;
+  /** Every session that delivered something had it recorded by the client; else tool calls. */
+  outcome_measured?: boolean | null;
+  /** Sessions of sources without commit data were left out of the counts. */
+  outcome_partial?: boolean;
+  /** Cost per commit; absent without a commit or without a price (n/a, never 0). */
+  usd_per_commit?: number | null;
+  usd_per_pull_request?: number | null;
 }
 
 export interface WhatIfRow {
@@ -502,6 +515,8 @@ export interface SessionCost {
   pull_requests: number | null;
   /** The client recorded the two counts; otherwise they come from tool calls (at least that many). */
   outcome_measured: boolean;
+  usd_per_commit?: number | null;
+  usd_per_pull_request?: number | null;
 }
 
 export interface CostData {

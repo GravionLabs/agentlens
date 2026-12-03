@@ -41,11 +41,23 @@ export interface CostView {
   /** Only computed prices: shown with the estimate colour (the tilde is in `costText`). */
   estimated: boolean;
   premium: number;
-  /** Only grouped by session: raw counts to sort by (`null` is n/a) and the text with a tilde. */
+  /** Not grouped by model: raw counts to sort by (`null` is n/a) and the text with a tilde. */
   commits?: number | null;
   commitsText?: string;
   pullRequests?: number | null;
   pullRequestsText?: string;
+  /** Cost per result to sort by (`null` is n/a) and the text; `~` when the result is an estimate. */
+  perCommit?: number | null;
+  perCommitText?: string;
+  perPullRequest?: number | null;
+  perPullRequestText?: string;
+  /** The cost per result is an estimate: shown with the estimate colour. */
+  outcomeEstimated?: boolean;
+}
+
+/** The cost per result: `n/a` without a value, `~$2.00` when a part is estimated. */
+export function perResultText(v: number | null | undefined, estimated: boolean): string {
+  return usd(v ?? null, estimated);
 }
 
 /** `n/a` for a source that records no results, `~2` when read from tool calls (at least that many). */
@@ -67,12 +79,36 @@ export function sessionView(s: SessionCost): CostView {
     unpriced_requests: s.unpriced_requests,
     premium_requests: 0,
   });
+  const estimated = s.estimated_usd > 0 || !s.outcome_measured;
   return {
     ...base,
     commits: s.commits,
     commitsText: outcomeText(s.commits, s.outcome_measured),
     pullRequests: s.pull_requests,
     pullRequestsText: outcomeText(s.pull_requests, s.outcome_measured),
+    perCommit: s.usd_per_commit ?? null,
+    perCommitText: perResultText(s.usd_per_commit, estimated),
+    perPullRequest: s.usd_per_pull_request ?? null,
+    perPullRequestText: perResultText(s.usd_per_pull_request, estimated),
+    outcomeEstimated: estimated,
+  };
+}
+
+/** A row of a grouping by project, branch or issue with its outcome columns. */
+export function outcomeView(r: CostRow): CostView {
+  const measured = r.outcome_measured === true;
+  const estimated = r.estimated_usd > 0 || !measured;
+  return {
+    ...costView(r),
+    commits: r.commits ?? null,
+    commitsText: outcomeText(r.commits ?? null, measured),
+    pullRequests: r.pull_requests ?? null,
+    pullRequestsText: outcomeText(r.pull_requests ?? null, measured),
+    perCommit: r.usd_per_commit ?? null,
+    perCommitText: perResultText(r.usd_per_commit, estimated),
+    perPullRequest: r.usd_per_pull_request ?? null,
+    perPullRequestText: perResultText(r.usd_per_pull_request, estimated),
+    outcomeEstimated: estimated,
   };
 }
 
@@ -304,10 +340,18 @@ export class Cost {
 
   protected readonly views = computed(() => {
     const report = this.answer()?.data.report;
-    return this.by() === "session" && report?.sessions
-      ? report.sessions.map(sessionView)
-      : this.rows().map(costView);
+    if (this.by() === "session" && report?.sessions) return report.sessions.map(sessionView);
+    return this.rows().map(this.by() === "model" ? costView : outcomeView);
   });
+
+  /** The counts leave out sessions of sources without commit data (a mixed row). */
+  protected readonly partialOutcome = computed(
+    () =>
+      this.by() !== "model" &&
+      this.by() !== "session" &&
+      (this.rows().some((r) => r.outcome_partial) ||
+        this.answer()?.data.report.total.outcome_partial === true),
+  );
 
   protected readonly columns = computed<HxColumn[]>(() => [
     {
@@ -322,7 +366,7 @@ export class Cost {
     ...(this.rows().some((r) => r.premium_requests > 0)
       ? [{ field: "premium", header: "Premium requests", align: "right" as const, sortable: true }]
       : []),
-    ...(this.by() === "session"
+    ...(this.by() !== "model"
       ? [
           { field: "commits", header: "Commits", align: "right" as const, sortable: true },
           {
@@ -331,9 +375,22 @@ export class Cost {
             align: "right" as const,
             sortable: true,
           },
+          { field: "perCommit", header: "Per commit", align: "right" as const, sortable: true },
+          {
+            field: "perPullRequest",
+            header: "Per pull request",
+            align: "right" as const,
+            sortable: true,
+          },
         ]
       : []),
   ]);
+
+  /** `3 commits (~$2.00 each), 1 pull request (~$6.00 each)` for the total of a grouping. */
+  protected outcomeTotal(t: CostRow): string {
+    const v = outcomeView(t);
+    return `${v.commitsText} commits (${v.perCommitText} each), ${v.pullRequestsText} pull requests (${v.perPullRequestText} each)`;
+  }
 
   protected readonly usd = usd;
   protected readonly signedUsd = signedUsd;

@@ -1,0 +1,51 @@
+---
+source: crates/agentlens-core/tests/output_contract.rs
+description: "A change here changes the CLI JSON, the MCP results and the application: review it as a decision about compatibility (see the top of tests/output_contract.rs)."
+---
+{
+  "schema_version": 2,
+  "data": {
+    "report": {
+      "rows": [
+        {
+          "key": "/work/demo",
+          "requests": 33,
+          "input": 106039,
+          "output": 11029,
+          "cache_read": 324800,
+          "cache_write": 82850,
+          "measured_usd": 0.0,
+          "estimated_usd": 0.27149999999999996,
+          "unpriced_requests": 30,
+          "premium_requests": 1.0,
+          "commits": 0,
+          "pull_requests": 0,
+          "outcome_measured": false
+        }
+      ],
+      "total": {
+        "key": "total",
+        "requests": 33,
+        "input": 106039,
+        "output": 11029,
+        "cache_read": 324800,
+        "cache_write": 82850,
+        "measured_usd": 0.0,
+        "estimated_usd": 0.27149999999999996,
+        "unpriced_requests": 30,
+        "premium_requests": 1.0,
+        "commits": 0,
+        "pull_requests": 0,
+        "outcome_measured": false
+      },
+      "unpriced_models": {
+        "claude-test-1": 29,
+        "model-a": 1
+      }
+    },
+    "what_if": null,
+    "without": null
+  },
+  "warnings": 2,
+  "errors": []
+}
