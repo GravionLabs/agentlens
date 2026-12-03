@@ -46,6 +46,13 @@ pub const MIN_MODEL_MIX_SHARE: f64 = 0.05;
 /// A session compacted at least this many times carried its context on through several tasks
 /// (ContextHygiene).
 pub const MANY_COMPACTIONS: usize = 2;
+/// A session that never compacted is listed by ContextHygiene when the average context of its last
+/// quarter of main-agent requests is at least this many times that of its first quarter ...
+pub const CONTEXT_GROWTH_FACTOR: f64 = 3.0;
+/// ... and it has at least this many main-agent requests ...
+pub const MIN_GROWTH_REQUESTS: usize = 20;
+/// ... and the late average is at least this many tokens (the value of [`SMALL_CONTEXT_TOKENS`]).
+pub const MIN_GROWTH_LATE_TOKENS: u64 = SMALL_CONTEXT_TOKENS;
 /// The ContextHygiene finding needs at least this many flagged sessions ...
 pub const MIN_HYGIENE_SESSIONS: usize = 3;
 /// ... and a saving of at least this share of the period's cost (0.05 is 5 %); of the period's tokens
@@ -165,7 +172,7 @@ impl FindingKind {
                 "Short answers on a large model cost the same input as long ones. These requests were small (little output, a small context) and ran on the costliest model of the client, although a cheaper model was in use as well."
             }
             FindingKind::ContextHygiene => {
-                "Context that is carried on after the task is done is paid on every request. These sessions came near the limit of the context window without a compaction, or were compacted again and again instead of starting fresh."
+                "Context that is carried on after the task is done is paid on every request. These sessions came near the limit of the context window without a compaction, were compacted again and again instead of starting fresh, or never compacted while their context grew to at least 3 times its early size (with at least 20 requests and a late average of 50,000 tokens)."
             }
             FindingKind::CacheExpiry => {
                 "After a pause longer than the cache lifetime the provider's prompt cache expired, and the whole context was written to the cache again at the write price instead of being read at the read price."
@@ -532,6 +539,9 @@ pub struct HygieneSession {
     /// The limit the session was compared with (see [`flow::SessionGrowth`]), if one is known.
     pub window: Option<u64>,
     pub near_limit: bool,
+    /// The average context of the first and of the last quarter of the main-agent requests, set when the
+    /// session was listed for strong growth ([`CONTEXT_GROWTH_FACTOR`]); `None` otherwise.
+    pub growth: Option<(u64, u64)>,
     /// Fresh starts: recorded `/clear` events (measured), or 1 if the proxy saw one (estimated).
     pub clears: u64,
     pub clears_measured: bool,
@@ -619,10 +629,34 @@ fn fresh_starts(sessions: &[SessionEvents]) -> Vec<(u64, bool)> {
         .collect()
 }
 
+/// The average context of the first and of the last quarter of the main-agent requests of a session that
+/// grew strongly: at least [`MIN_GROWTH_REQUESTS`] requests, a late average of at least
+/// [`MIN_GROWTH_LATE_TOKENS`] and [`CONTEXT_GROWTH_FACTOR`] times the early one. `None` otherwise.
+fn strong_growth(se: &SessionEvents) -> Option<(u64, u64)> {
+    let sizes: Vec<u64> = se
+        .events
+        .iter()
+        .filter_map(|e| match &e.kind {
+            EventKind::Usage(u) if !u.subagent => Some(u.total_input()),
+            _ => None,
+        })
+        .collect();
+    if sizes.len() < MIN_GROWTH_REQUESTS {
+        return None;
+    }
+    let quarter = sizes.len() / 4;
+    let average = |part: &[u64]| part.iter().sum::<u64>() / part.len() as u64;
+    let early = average(&sizes[..quarter]);
+    let late = average(&sizes[sizes.len() - quarter..]);
+    (late >= MIN_GROWTH_LATE_TOKENS && late as f64 >= CONTEXT_GROWTH_FACTOR * early as f64)
+        .then_some((early, late))
+}
+
 /// The input of the ContextHygiene finding.
 ///
 /// A session is flagged when it reached the near-limit flag of [`flow::SessionGrowth`] without a
-/// compaction, or has at least [`MANY_COMPACTIONS`] compactions. The saving is, on every main-agent
+/// compaction, has at least [`MANY_COMPACTIONS`] compactions, or never compacted and its context grew
+/// strongly (see [`strong_growth`]). The saving is, on every main-agent
 /// request of a flagged session, the input above the size of the session's first main-agent request (the
 /// quantity of [`context_saving`] without its threshold), priced per request with its own model.
 pub fn hygiene_saving(sessions: &[SessionEvents], prices: &PriceTable) -> ContextHygieneUse {
@@ -658,14 +692,21 @@ pub fn hygiene_saving(sessions: &[SessionEvents], prices: &PriceTable) -> Contex
         .collect();
     for g in flow::growth(sessions).sessions {
         let compactions = g.compactions.len();
-        let flagged = (g.near_limit && compactions == 0) || compactions >= MANY_COMPACTIONS;
         let Some(&i) = index.get(&(g.source, g.session.as_str())) else {
             continue;
         };
+        let se = &sessions[i];
+        let growth = if compactions == 0 {
+            strong_growth(se)
+        } else {
+            None
+        };
+        let flagged = (g.near_limit && compactions == 0)
+            || compactions >= MANY_COMPACTIONS
+            || growth.is_some();
         if !flagged {
             continue;
         }
-        let se = &sessions[i];
         let (saved, measured) = add_growth_saving(&mut out.saving, se, prices, 0);
         add_growth_saving(&mut out.overlap, se, prices, LARGE_CONTEXT_TOKENS);
         let (clears, clears_measured) = fresh[i];
@@ -684,6 +725,7 @@ pub fn hygiene_saving(sessions: &[SessionEvents], prices: &PriceTable) -> Contex
                 .checked_div(compactions as u64),
             window: g.window,
             near_limit: g.near_limit,
+            growth,
             clears,
             clears_measured,
             saved,
@@ -2368,6 +2410,14 @@ pub fn analyze_with(
                     ),
                     None => format!("{} tokens at the start", n(h.first_tokens)),
                 };
+                let grew = match h.growth {
+                    Some((early, late)) => format!(
+                        "; average context grew from {} to {} tokens (first to last quarter)",
+                        n(early),
+                        n(late)
+                    ),
+                    None => String::new(),
+                };
                 Item {
                     name: session_label(h.project.as_deref(), &h.session),
                     tokens: Tokens {
@@ -2376,7 +2426,7 @@ pub fn analyze_with(
                     },
                     requests: h.requests,
                     detail: format!(
-                        "{}, peak {} tokens, {}, {}{}, {limit}; {start}",
+                        "{}, peak {} tokens, {}, {}{}, {limit}; {start}{grew}",
                         count(h.requests, "request", "requests"),
                         n(h.peak_tokens),
                         count(h.compactions, "compaction", "compactions"),
@@ -2401,7 +2451,8 @@ pub fn analyze_with(
             confidence: Confidence::Inferred,
         };
         f.notes.push(format!(
-            "A session is listed when it came near the limit of its context window without a compaction, or was compacted at least {MANY_COMPACTIONS} times."
+            "A session is listed when it came near the limit of its context window without a compaction, was compacted at least {MANY_COMPACTIONS} times, or never compacted and its average context grew at least {CONTEXT_GROWTH_FACTOR:.1} times from the first to the last quarter of its main-agent requests (at least {MIN_GROWTH_REQUESTS} requests, a late average of at least {} tokens).",
+            n(MIN_GROWTH_LATE_TOKENS)
         ));
         f.notes.push(match hygiene_usd {
             Some(usd) if hygiene.period_usd > 0.0 => format!(
@@ -4860,6 +4911,144 @@ mod tests {
         assert_eq!(
             find(&a, FindingKind::ContextSize).impact.saving.count,
             context_saving(&two, &table).tokens()
+        );
+    }
+
+    /// A session of `requests` main-agent requests: the first quarter at `early` tokens, the last quarter
+    /// at `late`, the rest at their midpoint.
+    fn grown(id: &str, model: &str, requests: usize, early: u64, late: u64) -> SessionEvents {
+        let quarter = requests / 4;
+        let events: Vec<Hy> = (0..requests)
+            .map(|i| {
+                Hy::Req(if i < quarter {
+                    early
+                } else if i >= requests - quarter {
+                    late
+                } else {
+                    (early + late) / 2
+                })
+            })
+            .collect();
+        hy(id, Source::ClaudeCode, model, &events)
+    }
+
+    #[test]
+    fn strong_growth_without_a_compaction_lists_a_session_below_its_limit() {
+        // 32,600 -> 116,000 (3.6 times) in 20 requests, never near the 200,000-token window.
+        let g = grown("g", "claude-h1", 20, 32_600, 116_000);
+        let h = hygiene_saving(std::slice::from_ref(&g), &hygiene_prices());
+        assert_eq!(h.sessions.len(), 1);
+        let s = &h.sessions[0];
+        assert_eq!(s.growth, Some((32_600, 116_000)));
+        assert!(!s.near_limit);
+        assert_eq!(s.compactions, 0);
+        // Saving: the input above the first request (32,600) on every request: 5 × 0 + 10 × 41,700 + 5 × 83,400.
+        assert_eq!(s.saved, 834_000);
+        assert_eq!(h.saving.requests, 20);
+
+        let more = [
+            g.clone(),
+            grown("h", "claude-h1", 20, 32_600, 116_000),
+            grown("i", "claude-h1", 20, 32_600, 116_000),
+        ];
+        let a = hygiene_advice(&more);
+        let f = find(&a, FindingKind::ContextHygiene);
+        assert_eq!(f.items.len(), 3);
+        assert!(
+            f.items[0].detail.contains(
+                "average context grew from 32,600 to 116,000 tokens (first to last quarter)"
+            ),
+            "{}",
+            f.items[0].detail
+        );
+        assert!(
+            f.notes
+                .iter()
+                .any(|n| n.contains("grew at least 3.0 times")),
+            "{:?}",
+            f.notes
+        );
+    }
+
+    #[test]
+    fn flat_short_or_small_sessions_are_not_listed_for_growth() {
+        let flat = grown("flat", "claude-h1", 20, 50_000, 149_000);
+        let few = grown("few", "claude-h1", 19, 20_000, 100_000);
+        let small = grown("small", "claude-h1", 20, 10_000, 49_999);
+        let exact = grown("exact", "claude-h1", 20, 20_000, 60_000);
+        let boundary = grown("boundary", "claude-h1", 20, 16_666, 50_000);
+        assert_eq!(flagged(&[flat, few, small]), Vec::<String>::new());
+        assert_eq!(flagged(&[exact]), ["exact"], "exactly 3 times counts");
+        assert_eq!(
+            flagged(&[boundary]),
+            ["boundary"],
+            "exactly 50,000 tokens counts"
+        );
+    }
+
+    #[test]
+    fn a_compaction_keeps_a_grown_session_out_of_the_growth_criterion() {
+        let mut events = grown("c", "claude-h1", 20, 20_000, 100_000);
+        events.events.insert(
+            10,
+            crate::model::Event {
+                at: None,
+                kind: EventKind::Compaction,
+            },
+        );
+        assert_eq!(flagged(&[events.clone()]), Vec::<String>::new());
+        // Two compactions list it through the existing criterion, without a growth reason.
+        events.events.insert(
+            12,
+            crate::model::Event {
+                at: None,
+                kind: EventKind::Compaction,
+            },
+        );
+        let h = hygiene_saving(&[events], &hygiene_prices());
+        assert_eq!(h.sessions.len(), 1);
+        assert_eq!(h.sessions[0].growth, None);
+    }
+
+    #[test]
+    fn a_session_near_the_limit_that_also_grew_is_listed_once() {
+        let both = grown("both", "claude-h1", 20, 20_000, 190_000);
+        let h = hygiene_saving(&[both], &hygiene_prices());
+        assert_eq!(h.sessions.len(), 1);
+        assert!(h.sessions[0].near_limit);
+        assert_eq!(h.sessions[0].growth, Some((20_000, 190_000)));
+    }
+
+    #[test]
+    fn context_size_leaves_out_the_requests_of_the_growth_sessions() {
+        // A model without a documented window, so the sessions are listed by growth alone and carry
+        // requests of at least 200,000 tokens.
+        let g = |id: &str| grown(id, "claude-h1-unknown", 20, 50_000, 300_000);
+        let sessions = [g("a"), g("b"), g("c")];
+        let table = hygiene_prices();
+        let hygiene = hygiene_saving(&sessions, &table);
+        assert_eq!(flagged(&sessions), ["a", "b", "c"]);
+        let all = context_saving(&sessions, &table);
+        assert!(all.requests > 0);
+        assert_eq!(hygiene.overlap, all);
+        let mut r = report(vec![]);
+        r.totals.tokens = 10_000_000;
+        let a = analyze_with(
+            &r,
+            &References::new(),
+            &[],
+            &all,
+            &RetryLoopUse::default(),
+            &ModelMixUse::default(),
+            &hygiene,
+            &DelegationUse::default(),
+            &CacheExpiryUse::default(),
+            &Pricing::from_sessions(&sessions, &table),
+        );
+        assert!(!find_none(&a, FindingKind::ContextHygiene));
+        assert!(
+            find_none(&a, FindingKind::ContextSize),
+            "every request of the growth sessions moved to Context hygiene"
         );
     }
     // ---- delegation ----

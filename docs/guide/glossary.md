@@ -210,7 +210,7 @@ Of the model's documented window, or, if the window does not fit the data, of th
 
 ### Compaction
 
-After a compaction, content that was carried along (such as loaded skills) is gone from the context. A session compacted two or more times, or one that came near the limit without a compaction, carried its context on after the task was done: the Context hygiene finding lists it, with the average context right before a compaction next to the context at the start.
+After a compaction, content that was carried along (such as loaded skills) is gone from the context. A session compacted two or more times, one that came near the limit without a compaction, or one that never compacted while its average context grew at least 3 times from the first to the last quarter of its main-agent requests (at least 20 requests, a late average of at least 50,000 tokens), carried its context on after the task was done: the Context hygiene finding lists it, with the average context right before a compaction next to the context at the start, or the early and the late average for a growth.
 
 ### Clear
 
