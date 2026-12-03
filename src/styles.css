@@ -72,17 +72,3 @@ main > router-outlet ~ * {
     display: none;
   }
 }
-
-/*
- * Narrow window: the overlay nav rail is flush with the window. The shell means the same, but the
- * rail's own style wins over it (helix-shell 22.10.0) and leaves a strip of the closed rail visible.
- */
-@media (max-width: 991px) {
-  .layout-wrapper helix-nav-rail .helix-nav-rail {
-    top: 0;
-    bottom: 0;
-    left: 0;
-    border-width: 0 1px 0 0;
-    border-radius: 0;
-  }
-}
