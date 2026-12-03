@@ -27,6 +27,6 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       # fmt, clippy and tests of the CLI crates; the application crate needs system libraries and is
       # checked in app.yml.
-      - uses: GravionLabs/ci/rust/ci@f4af8fd1e191d5cf36a3daa50320e4176b1b0929 # v1.20.0
+      - uses: GravionLabs/ci/rust/ci@v1
         with:
           exclude: agentlens-app
