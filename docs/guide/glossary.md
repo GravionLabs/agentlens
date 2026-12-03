@@ -220,6 +220,10 @@ Claude Code records a /clear and starts a new transcript for it, so the clear is
 
 Each retry sends the whole context again and fails for the same reason until the cause is fixed. The Retry loops finding counts the input of the requests that issued the retries, not the first attempt. Calls without a recorded outcome are “unknown” and never counted as errors.
 
+### Stuck session
+
+The Stuck sessions finding lists sessions without a commit or a pull request that have at least 100 main-agent requests and at least 3 times the period's median per session, and either at least 10 failed tool calls at a rate of 20% of the calls with a known outcome, or one file written at least 5 times. Writes are counted per file, never per region, and nothing of a file is read. The signal is a proxy from the order and outcome of tool calls, not proof. VS Code Copilot and OpenTelemetry sessions are not judged. No saving is estimated; its token share is not additive with Retry loops or Context size.
+
 ### Permission wait
 
 It includes the time the user was away from the keyboard.
