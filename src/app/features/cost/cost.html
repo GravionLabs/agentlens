@@ -4,12 +4,15 @@
     [exportFormats]="['json', 'csv']"
     [exportOptions]="{ by: by(), whatIf: whatIf() || null, without: without.items() }"
     title="Cost"
-    summary="What the usage costs, grouped by model, project, branch or issue."
+    summary="What the usage costs, grouped by model, project, branch, issue or session."
   >
     <p>
       Cost the client reported is shown as is; <span class="est">~</span> was computed from the
-      price table. Cache writes are priced as 5-minute writes.
-      <app-term id="premium">Premium requests</app-term> are a plan allowance, not money.
+      price table. On commits and pull requests a <span class="est">~</span> means they were read
+      from the session's <code>git commit</code> and <code>gh pr create</code> tool calls, so at
+      least that many (<app-term id="delivered">delivered</app-term>). Cache writes are priced as
+      5-minute writes. <app-term id="premium">Premium requests</app-term> are a plan allowance, not
+      money.
     </p>
   </app-page-header>
   <form class="controls" (submit)="apply($event)">
