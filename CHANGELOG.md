@@ -5,6 +5,106 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [0.15.1] — 2026-12-03
+
+### Bug Fixes
+- **deps**: 7-day minimum release age (#532)
+- **deps**: Renovate opens its pull requests against the default branch (#532)
+- **site**: Remove the temp directories of the assemble test (#591)
+- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
+- **ci**: Pass the CI app secrets to the release branch workflow (#532) (#594)
+
+
+### Documentation
+- Renovate targets the default branch (#532)
+
+
+### Security
+- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
+- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
+- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
+- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
+- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
+- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
+- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
+- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
+- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
+- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
+- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
+- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
+- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
+- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
+- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
+- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
+- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
+- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
+- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
+- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
+- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
+- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
+- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
+- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
+- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
+- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
+- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
+- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
+- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
+- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
+- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
+- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
+- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
+- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
+- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
+- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
+- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
+- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
+- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
+- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
+- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
+- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
+- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
+- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
+- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
+
+
+## [0.15.0] — 2026-11-27
+
+### Bug Fixes
+- A CacheExpiry advice finding (#448) (#509)
+- Keep eslint off the vendored skills (#513)
+- **test**: Give the unused call of a skill-files test a fixed time window (#529) (#530)
+- **release**: Grant id-token and attestations permissions to tauri-app.yml (#527) (#528)
+- The frontend sample test fails once the fixtures age out of the unused window (#540) (#541)
+- **ui**: Rubric audit of the cost What if form (#556) (#572)
+- **ui**: Retry button in the error state of the analysis views (#571) (#574)
+- **ci**: Follow the major tag @v1 instead of @main (#534)
+
+
+### Documentation
+- Project style guide on the Helix base guide, linked from AGENTS.md (#555) (#569)
+
+
+### Features
+- Quality signals per skill in the skill report (#446) (#508)
+- A CacheExpiry advice finding (#448) (#509)
+- Agentlens tips in the CLI and the MCP server (#449) (#510)
+- Did a tip pay off — a finding before and after a date (#451) (#512)
+- Tips in the application (#450) (#514)
+- A SkillQuality advice finding (#447) (#515)
+
+
+### Refactoring
+- **styles**: Move the stylesheets from SCSS to CSS (#535) (#536)
+- **ui**: Selects and filter checkboxes on hx-select and hx-switch in an hx-field (#552) (#566)
+- **ui**: Toggles, tabs and row actions on hx-select-button, Helix tabs and hx-button (#553) (#567)
+- **cost**: The What if form as the Helix reference form (#554) (#568)
+- **styles**: No control look in styles.scss, font sizes on the type scale, no literal colors (#557) (#570)
+
+
+### Reverts
+- Project style guide on the Helix base guide, linked from AGENTS.md (#555) (#569)
+
+
 ## [0.14.0] — 2026-10-31
 
 ### Bug Fixes
