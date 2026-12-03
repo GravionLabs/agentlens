@@ -270,7 +270,8 @@ pub fn cost(rows: &[CostRow], label: &str) -> Result<String, CsvError> {
     write(&header, body)
 }
 
-/// `cost --by session`: one row per session; an unknown cost is an empty field, never 0.
+/// `cost --by session`: one row per session; an unknown cost, and the commits and pull requests of a
+/// source that does not record them, are empty fields, never 0.
 pub fn session_cost(rows: &[SessionCost]) -> Result<String, CsvError> {
     let header = [
         "session",
@@ -292,6 +293,9 @@ pub fn session_cost(rows: &[SessionCost]) -> Result<String, CsvError> {
         "unpriced_requests",
         "subagent_usd",
         "subagent_share",
+        "commits",
+        "pull_requests",
+        "outcome_measured",
     ];
     let body = rows
         .iter()
@@ -328,6 +332,12 @@ pub fn session_cost(rows: &[SessionCost]) -> Result<String, CsvError> {
                 usd(s.subagent_usd),
                 s.subagent_share()
                     .map(|v| format!("{v:.4}"))
+                    .unwrap_or_default(),
+                s.commits.map(|v| v.to_string()).unwrap_or_default(),
+                s.pull_requests.map(|v| v.to_string()).unwrap_or_default(),
+                // Empty for a source that records neither: no data, not "estimated".
+                s.commits
+                    .map(|_| s.outcome_measured.to_string())
                     .unwrap_or_default(),
             ]
         })

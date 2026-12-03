@@ -16,7 +16,7 @@ use rusqlite::{Connection, OpenFlags};
 use serde_json::Value;
 
 use crate::adapter::{Adapter, AdapterError, Detection, SessionFilter, SessionIter};
-use crate::commit::commit_issue;
+use crate::commit::{commit_issue, delivered};
 use crate::env::Env;
 use crate::model::{
     AgentInfo, EventKind, Session, SessionEvents, SkillInvoked, SkillTrigger, Source, ToolCall,
@@ -695,6 +695,20 @@ fn tool_part(part: &Value, subagent: bool, se: &mut SessionEvents) {
         && let Some(issue) = str_of(input, "command").and_then(commit_issue)
     {
         se.push(at, EventKind::CommitIssue { issue });
+    }
+    if name == "bash"
+        && status != ToolStatus::Error
+        && let Some(command) = str_of(input, "command")
+    {
+        for kind in delivered(command) {
+            se.push(
+                at,
+                EventKind::Delivered {
+                    kind,
+                    measured: false,
+                },
+            );
+        }
     }
 
     if name == "skill"

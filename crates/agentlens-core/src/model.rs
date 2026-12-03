@@ -166,6 +166,14 @@ pub enum EventKind {
     CommitIssue {
         issue: u32,
     },
+    /// The session delivered a result: a commit or a pull request. Only the kind is kept, never a
+    /// message, hash, title or number. `measured` is true when the client recorded it (the store of
+    /// Copilot CLI), false when it was derived from a tool call that ran `git commit` or
+    /// `gh pr create` and did not fail: a lower bound.
+    Delivered {
+        kind: DeliveredKind,
+        measured: bool,
+    },
     /// One run of an agent (a subagent, a forked skill or a workflow run) and what ties it to its
     /// caller. `parent_agent_id: None` with `depth: Some(1)` means the main session called it;
     /// `depth: None` means the caller is unknown (never a guess).
@@ -184,6 +192,14 @@ pub enum EventKind {
         started_at: Timestamp,
         ended_at: Option<Timestamp>,
     },
+}
+
+/// What a session delivered.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum DeliveredKind {
+    Commit,
+    PullRequest,
 }
 
 /// A hook run. Only the type and outcome are kept, never its input or command.

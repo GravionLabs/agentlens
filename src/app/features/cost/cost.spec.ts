@@ -15,10 +15,10 @@ import { provideRouter } from "@angular/router";
 import { beforeAll, beforeEach, afterEach, describe, expect, it } from "vitest";
 import { Ipc } from "../../core/ipc";
 import { tokenFormat } from "../../core/token-format.service";
-import type { CostRow } from "../../core/types";
+import type { CostRow, SessionCost } from "../../core/types";
 import type { CostData, WithoutReport } from "../../core/types";
 import { WithoutService } from "../../core/without.service";
-import { Cost, money, signedUsd, whatIfView, withoutViews } from "./cost";
+import { Cost, money, outcomeText, sessionView, signedUsd, whatIfView, withoutViews } from "./cost";
 
 const row = (over: Partial<CostRow>): CostRow => ({
   key: "m",
@@ -44,6 +44,47 @@ describe("cost money", () => {
   it("says unpriced instead of showing zero when nothing has a price", () => {
     expect(money(row({ unpriced_requests: 2 }))).toBe("unpriced");
     expect(money(row({ requests: 0 }))).toBe("$0.00");
+  });
+});
+
+const session = (over: Partial<SessionCost>): SessionCost => ({
+  source: "claude-code",
+  session: "s1",
+  project: null,
+  started_at: null,
+  duration_ms: null,
+  issue: null,
+  issue_source: null,
+  models: [],
+  requests: 2,
+  main_requests: 2,
+  peak_context: 0,
+  input: 10,
+  cache_read: 0,
+  cache_write: 0,
+  output: 5,
+  measured_usd: 0,
+  estimated_usd: 1,
+  unpriced_requests: 0,
+  subagent_usd: 0,
+  commits: 2,
+  pull_requests: 1,
+  outcome_measured: false,
+  ...over,
+});
+
+describe("cost per session", () => {
+  it("marks counts read from tool calls with a tilde and shows n/a for unsupported sources", () => {
+    expect(outcomeText(2, true)).toBe("2");
+    expect(outcomeText(2, false)).toBe("~2");
+    expect(outcomeText(0, false)).toBe("~0");
+    expect(outcomeText(null, false)).toBe("n/a");
+  });
+
+  it("keeps the raw counts for sorting next to their text", () => {
+    const v = sessionView(session({ commits: 3, pull_requests: null, outcome_measured: true }));
+    expect([v.commits, v.commitsText]).toEqual([3, "3"]);
+    expect([v.pullRequests, v.pullRequestsText]).toEqual([null, "n/a"]);
   });
 });
 
@@ -77,6 +118,7 @@ describe("cost what-if", () => {
 });
 
 let rows: CostRow[] = [];
+let sessions: SessionCost[] | undefined;
 const baseRows = [
   row({ key: "model-a", requests: 1, input: 99999, output: 9999, measured_usd: 0.5 }),
   row({ key: "model-b", requests: 7, input: 10, output: 5, estimated_usd: 2 }),
@@ -97,7 +139,7 @@ class FakeIpc extends Ipc {
     if (failure) throw failure;
     if (pending) await new Promise(() => undefined);
     const data = {
-      report: { rows, total: rows[0], unpriced_models: {} },
+      report: { rows, total: rows[0], unpriced_models: {}, sessions },
       what_if: whatIfReport,
       without: withoutReport,
     };
@@ -113,6 +155,7 @@ describe("Cost table on helix", () => {
     localStorage.clear();
     tokenFormat.set("rounded");
     rows = baseRows;
+    sessions = undefined;
     withoutReport = null;
     whatIfReport = null;
     pending = false;
@@ -329,6 +372,39 @@ describe("Cost table on helix", () => {
       .click();
     await settle(view);
     expect(lastArgs["by"]).toBe("branch");
+  });
+
+  it("shows the commits and pull requests of each session when grouped by session", async () => {
+    sessions = [
+      session({ session: "s-measured", estimated_usd: 3, outcome_measured: true }),
+      session({ session: "s-estimated", estimated_usd: 2, commits: 1, pull_requests: 0 }),
+      session({
+        session: "s-unsupported",
+        source: "otel",
+        estimated_usd: 1,
+        commits: null,
+        pull_requests: null,
+      }),
+    ];
+    const view = await render();
+    view.el.querySelector<HTMLElement>('hx-select [role="combobox"]')!.click();
+    await settle(view);
+    [...document.querySelectorAll<HTMLElement>('[role="option"]')]
+      .find((o) => o.textContent!.trim() === "Session")!
+      .click();
+    await settle(view);
+    expect(lastArgs["by"]).toBe("session");
+    const header = view.el.querySelector("hx-data-table thead")!.textContent!;
+    expect(header).toContain("Commits");
+    expect(header).toContain("Pull requests");
+    const cells = [...view.el.querySelectorAll("hx-data-table tbody tr")].map((r) =>
+      [...r.querySelectorAll("td")].map((c) => c.textContent!.trim()).slice(-2),
+    );
+    expect(cells).toEqual([
+      ["2", "1"],
+      ["~1", "~0"],
+      ["n/a", "n/a"],
+    ]);
   });
 
   it("applies the what-if by Enter, through the submit button of the form", async () => {

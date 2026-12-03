@@ -13,7 +13,7 @@ import { trendNote } from "../../core/delta";
 import { FiltersService } from "../../core/filters.service";
 import { WithoutService } from "../../core/without.service";
 import { exactTokens, number, pathLabel, tokens, usd } from "../../core/format";
-import type { CostData, CostRow, WhatIfRow, WithoutReport } from "../../core/types";
+import type { CostData, CostRow, SessionCost, WhatIfRow, WithoutReport } from "../../core/types";
 import { trendStat } from "../../ui/stat-cards";
 import { nullsLast } from "../../ui/sort";
 import { Status } from "../../ui/status";
@@ -41,6 +41,40 @@ export interface CostView {
   /** Only computed prices: shown with the estimate colour (the tilde is in `costText`). */
   estimated: boolean;
   premium: number;
+  /** Only grouped by session: raw counts to sort by (`null` is n/a) and the text with a tilde. */
+  commits?: number | null;
+  commitsText?: string;
+  pullRequests?: number | null;
+  pullRequestsText?: string;
+}
+
+/** `n/a` for a source that records no results, `~2` when read from tool calls (at least that many). */
+export function outcomeText(count: number | null, measured: boolean): string {
+  if (count === null) return "n/a";
+  return measured ? number(count) : `~${number(count)}`;
+}
+
+/** A session row of the cost report in the shape of the table. */
+export function sessionView(s: SessionCost): CostView {
+  const base = costView({
+    key: s.session,
+    requests: s.requests,
+    input: s.input,
+    output: s.output,
+    cache_read: s.cache_read,
+    cache_write: s.cache_write,
+    measured_usd: s.measured_usd,
+    estimated_usd: s.estimated_usd,
+    unpriced_requests: s.unpriced_requests,
+    premium_requests: 0,
+  });
+  return {
+    ...base,
+    commits: s.commits,
+    commitsText: outcomeText(s.commits, s.outcome_measured),
+    pullRequests: s.pull_requests,
+    pullRequestsText: outcomeText(s.pull_requests, s.outcome_measured),
+  };
 }
 
 export function costView(r: CostRow): CostView {
@@ -116,13 +150,14 @@ export function signedUsd(d: number | null, estimated = false): string {
   return `${d < 0 ? "-" : "+"}${usd(Math.abs(d), estimated)}`;
 }
 
-export type By = "model" | "project" | "branch" | "issue";
+export type By = "model" | "project" | "branch" | "issue" | "session";
 
 const GROUPS: { id: By; label: string }[] = [
   { id: "model", label: "Model" },
   { id: "project", label: "Project" },
   { id: "branch", label: "Branch" },
   { id: "issue", label: "Issue" },
+  { id: "session", label: "Session" },
 ];
 
 /** How the core starts the error of a what-if model it cannot price. */
@@ -268,7 +303,12 @@ export class Cost {
     return w ? withoutViews(w) : [];
   });
 
-  protected readonly views = computed(() => this.rows().map(costView));
+  protected readonly views = computed(() => {
+    const report = this.answer()?.data.report;
+    return this.by() === "session" && report?.sessions
+      ? report.sessions.map(sessionView)
+      : this.rows().map(costView);
+  });
 
   protected readonly columns = computed<HxColumn[]>(() => [
     {
@@ -282,6 +322,17 @@ export class Cost {
     { field: "cost", header: "Cost", align: "right", sortable: true },
     ...(this.rows().some((r) => r.premium_requests > 0)
       ? [{ field: "premium", header: "Premium requests", align: "right" as const, sortable: true }]
+      : []),
+    ...(this.by() === "session"
+      ? [
+          { field: "commits", header: "Commits", align: "right" as const, sortable: true },
+          {
+            field: "pullRequests",
+            header: "Pull requests",
+            align: "right" as const,
+            sortable: true,
+          },
+        ]
       : []),
   ]);
 

@@ -33,6 +33,16 @@ The clients differ in what they record, and AgentLens shows the difference inste
 
 A value a client does not record is `n/a`, never 0.
 
+## Commits and pull requests
+
+A session carries how many commits and pull requests it produced (`cost --by session`). Only the counts are kept, never a message, hash, title or number.
+
+| Source | What it records |
+| ------ | --------------- |
+| Copilot CLI | **Measured.** The rows of `session_refs` in `session-store.db` with `ref_type` `commit` and `pr`; rows of other types (such as `issue`) are ignored and `checkpoints` are not read. A session with such rows does not also count its tool calls. A store without the table, and a session without rows in it, fall back to the tool calls, without a warning. |
+| Claude Code, OpenCode (and Copilot CLI in the fallback) | **From tool calls, estimated (`~`).** Shell calls that run `git commit` or `gh pr create` and did not fail. `git commit --amend` and `--dry-run` are not a new commit; a `git commit` in an `&&` chain or a `$(…)` counts; `git log` and `gh pr view` count as nothing. A commit made by a script or outside the session is not seen, so the count is a lower bound. |
+| VS Code Copilot, OpenTelemetry | **Not supported**: `n/a`, never 0. |
+
 ## Adding an OpenTelemetry export
 
 An [export](../telemetry.md) adds what the local files do not hold, such as the cost Claude Code computed per request and the skill each request is attributed to. A session that is in the local data and in an export is counted once.
