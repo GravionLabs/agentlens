@@ -30,6 +30,7 @@ import { SOURCES, type Answer, type EfficiencyReport, type SourceId } from "../c
       display: block;
       flex: 1 1 auto;
       min-width: 0;
+      container-type: inline-size;
     }
     /* The page header has a fixed height: one row that shrinks, never wraps. */
     .bar {
@@ -56,6 +57,27 @@ import { SOURCES, type Answer, type EfficiencyReport, type SourceId } from "../c
     /* The number and the unit stay readable when the row scrolls. */
     .field.last {
       min-width: 11rem;
+    }
+    /*
+     * The header height is fixed, so the bar cannot wrap. Where the fields no longer fit side by
+     * side (the custom period adds two more), they give up their minimum widths and shrink
+     * together, and the switch drops its text: nothing is clipped or overlaps.
+     */
+    @container (max-width: 70rem) {
+      .field,
+      .field.project,
+      .field.last,
+      .range {
+        flex: 1 1 0;
+        min-width: 0;
+      }
+      .compare-text {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+      }
     }
     .pair {
       display: grid;

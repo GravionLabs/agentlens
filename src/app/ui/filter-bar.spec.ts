@@ -232,6 +232,17 @@ describe("FilterBar", () => {
     expect(filters.payload().roles).toEqual([]);
   });
 
+  it("collapses at narrow widths: a container query frees the minimum widths", async () => {
+    const { fixture, el } = await render();
+    // jsdom has no layout; the rules live in the component styles, so check them there.
+    const css = [...document.querySelectorAll("style")].map((s) => s.textContent).join("\n");
+    expect(css).toMatch(/container-type:\s*inline-size/);
+    expect(css).toMatch(/@container \(max-width: 70rem\)[\s\S]*min-width:\s*0/);
+    // The switch keeps its text for assistive technology when it is visually hidden.
+    expect(el.querySelector(".compare-text")!.textContent).toContain("vs. previous period");
+    fixture.destroy();
+  });
+
   it("hides the role select when the period has no runs", async () => {
     roleRows = [];
     const { el } = await render();
