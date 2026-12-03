@@ -2141,7 +2141,8 @@ fn tips_lists_the_findings_that_pay_most_in_json_csv_and_a_table() {
     let step = &unused["targets"][0]["steps"][0];
     assert_eq!(unused["targets"][0]["name"], "unused");
     assert_eq!(step["client"], "claude-code");
-    assert!(step["file"].as_str().unwrap().ends_with("unused/SKILL.md"));
+    // The file keeps the separators of the platform (#577): compare path components.
+    assert!(Path::new(step["file"].as_str().unwrap()).ends_with("unused/SKILL.md"));
     assert!(
         step["change"]
             .as_str()
