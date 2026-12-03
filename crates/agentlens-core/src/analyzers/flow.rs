@@ -8,7 +8,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::model::{Event, EventKind, SessionEvents, Source, ToolStatus};
 
@@ -49,6 +49,72 @@ pub struct SessionGrowth {
     /// Where `window` comes from.
     pub window_basis: Option<WindowBasis>,
     pub near_limit: bool,
+    /// Distinct files the session wrote ([`files`]); `None` for a source that does not record them
+    /// (never 0).
+    #[serde(default)]
+    pub files_written: Option<u64>,
+    /// Distinct files the session read; `None` as `files_written`. Always from tool calls: a lower
+    /// bound.
+    #[serde(default)]
+    pub files_read: Option<u64>,
+    /// Whether `files_written` is the client's own list. Otherwise it comes from tool calls and is
+    /// a lower bound.
+    #[serde(default)]
+    pub files_measured: bool,
+}
+
+/// The distinct files of a session, counted by full path.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SessionFiles {
+    pub written: u64,
+    pub read: u64,
+    /// `written` comes from the client's own list (the `session_files` table of Copilot CLI).
+    /// Otherwise it was read from tool calls that edit or create a file: a lower bound, as a file
+    /// changed by a shell command is not seen. `read` is always from tool calls.
+    pub measured: bool,
+}
+
+/// The distinct files a session wrote and read; `None` for a source that does not record them
+/// (VS Code Copilot, OpenTelemetry), so that "unknown" is never shown as 0. A file that was read
+/// and written counts in both. When the client recorded its own list, the written count is that
+/// list; the repeated writes of a file stay available as the [`EventKind::FileTouched`] events
+/// of the tool calls (one per call).
+pub fn files(se: &SessionEvents) -> Option<SessionFiles> {
+    if !matches!(
+        se.session.source,
+        Source::ClaudeCode | Source::OpenCode | Source::CopilotCli
+    ) {
+        return None;
+    }
+    let mut own: BTreeSet<&str> = BTreeSet::new();
+    let mut written: BTreeSet<&str> = BTreeSet::new();
+    let mut read: BTreeSet<&str> = BTreeSet::new();
+    for e in &se.events {
+        if let EventKind::FileTouched {
+            path,
+            write,
+            measured,
+        } = &e.kind
+        {
+            match (*write, *measured) {
+                (true, true) => {
+                    own.insert(path);
+                }
+                (true, false) => {
+                    written.insert(path);
+                }
+                (false, _) => {
+                    read.insert(path);
+                }
+            }
+        }
+    }
+    let measured = !own.is_empty();
+    Some(SessionFiles {
+        written: if measured { own.len() } else { written.len() } as u64,
+        read: read.len() as u64,
+        measured,
+    })
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -95,7 +161,11 @@ pub fn growth(sessions: &[SessionEvents]) -> GrowthReport {
         };
         let peak = sizes.iter().copied().max().unwrap_or(0);
         let window = window_for(model.as_deref(), peak);
+        let touched = files(se);
         out.push(SessionGrowth {
+            files_written: touched.map(|f| f.written),
+            files_read: touched.map(|f| f.read),
+            files_measured: touched.is_some_and(|f| f.measured),
             window_basis: window.map(|_| WindowBasis::Documented),
             source: se.session.source,
             session: se.session.id.clone(),
@@ -405,6 +475,100 @@ mod tests {
             se.push(None, k);
         }
         se
+    }
+
+    fn touched(path: &str, write: bool, measured: bool) -> EventKind {
+        EventKind::FileTouched {
+            path: path.into(),
+            write,
+            measured,
+        }
+    }
+
+    fn with_source(source: Source, kinds: Vec<EventKind>) -> SessionEvents {
+        let mut se = SessionEvents::new(Session::new("f", source));
+        for k in kinds {
+            se.push(None, k);
+        }
+        se
+    }
+
+    #[test]
+    fn files_count_distinct_paths_and_a_file_read_and_written_counts_in_both() {
+        let se = with_source(
+            Source::ClaudeCode,
+            vec![
+                touched("/p/a.rs", true, false),
+                touched("/p/a.rs", true, false),
+                touched("/p/b.rs", true, false),
+                touched("/p/a.rs", false, false),
+                touched("/p/c.rs", false, false),
+                touched("/p/c.rs", false, false),
+            ],
+        );
+        let f = files(&se).unwrap();
+        assert_eq!((f.written, f.read, f.measured), (2, 2, false));
+    }
+
+    #[test]
+    fn paths_that_differ_after_the_80th_character_are_two_files() {
+        let stem = "/p/".to_owned() + &"d/".repeat(40);
+        let se = with_source(
+            Source::OpenCode,
+            vec![
+                touched(&format!("{stem}one.rs"), true, false),
+                touched(&format!("{stem}two.rs"), true, false),
+            ],
+        );
+        assert_eq!(files(&se).unwrap().written, 2);
+    }
+
+    #[test]
+    fn the_clients_own_list_is_the_measured_written_count() {
+        let se = with_source(
+            Source::CopilotCli,
+            vec![
+                touched("/p/a.rs", true, false),
+                touched("/p/b.rs", true, false),
+                touched("/p/a.rs", true, true),
+                touched("/p/patched.rs", true, true),
+                touched("/p/c.rs", false, false),
+            ],
+        );
+        let f = files(&se).unwrap();
+        assert_eq!((f.written, f.read, f.measured), (2, 1, true));
+    }
+
+    #[test]
+    fn a_supported_session_without_file_calls_has_zero_and_other_sources_have_none() {
+        let f = files(&with_source(Source::ClaudeCode, vec![])).unwrap();
+        assert_eq!((f.written, f.read), (0, 0));
+        assert!(!f.measured);
+        for source in [Source::VsCodeCopilot, Source::Otel] {
+            assert!(files(&with_source(source, vec![])).is_none(), "{source:?}");
+        }
+    }
+
+    #[test]
+    fn growth_carries_the_file_counts_and_none_for_an_unsupported_source() {
+        let sized = |source| {
+            let mut se = with_source(source, vec![touched("/p/a.rs", true, false)]);
+            se.push(None, request(100, false));
+            se
+        };
+        let report = growth(&[sized(Source::ClaudeCode), sized(Source::Otel)]);
+        let by = |source| report.sessions.iter().find(|g| g.source == source).unwrap();
+        let claude = by(Source::ClaudeCode);
+        assert_eq!(
+            (
+                claude.files_written,
+                claude.files_read,
+                claude.files_measured
+            ),
+            (Some(1), Some(0), false)
+        );
+        let otel = by(Source::Otel);
+        assert_eq!((otel.files_written, otel.files_read), (None, None));
     }
 
     #[test]

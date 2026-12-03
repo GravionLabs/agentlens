@@ -536,6 +536,10 @@ fn flow_growth_reports_measured_context_sizes_and_compactions() {
     assert_eq!(g["window"], 200_000);
     assert_eq!(g["window_basis"], "documented");
     assert_eq!(g["near_limit"], false);
+    // No file tool in the fixture: a count from tool calls, 0 and not n/a for a supported source.
+    assert_eq!(g["files_written"], 0);
+    assert_eq!(g["files_read"], 0);
+    assert_eq!(g["files_measured"], false);
 }
 
 #[test]
@@ -554,14 +558,22 @@ fn flow_csv_and_table_have_one_row_per_session() {
         text.lines()
             .nth(1)
             .unwrap()
-            .contains(",3,1010,820,1060,1,1060,false")
+            .contains(",3,1010,820,1060,1,1060,false,0,0,false")
+    );
+    assert!(
+        text.lines()
+            .next()
+            .unwrap()
+            .ends_with("files_written,files_read,files_measured")
     );
     agentlens(&home)
         .arg("flow")
         .assert()
         .success()
         .stdout(predicate::str::contains("Context growth"))
-        .stdout(predicate::str::contains("1,060"));
+        .stdout(predicate::str::contains("1,060"))
+        .stdout(predicate::str::contains("files written"))
+        .stdout(predicate::str::contains("~0"));
 }
 
 #[test]

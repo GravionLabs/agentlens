@@ -136,16 +136,6 @@ fn session_money(s: &SessionCost) -> String {
     }
 }
 
-/// A count of delivered results: `n/a` for a source that does not record them, `~` when it was
-/// read from tool calls (a lower bound).
-fn outcome_count(count: Option<u64>, measured: bool) -> String {
-    match count {
-        None => "n/a".into(),
-        Some(n) if measured => output::number(n),
-        Some(n) => format!("~{}", output::number(n)),
-    }
-}
-
 fn duration(ms: Option<u64>) -> String {
     let Some(ms) = ms else {
         return "n/a".into();
@@ -197,8 +187,8 @@ fn session_table(
                 s.subagent_share()
                     .map(|v| format!("{:.0}%", v * 100.0))
                     .unwrap_or_else(|| "n/a".into()),
-                outcome_count(s.commits, s.outcome_measured),
-                outcome_count(s.pull_requests, s.outcome_measured),
+                output::bound(s.commits, s.outcome_measured),
+                output::bound(s.pull_requests, s.outcome_measured),
             ]
         })
         .collect();

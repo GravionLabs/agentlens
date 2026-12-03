@@ -16,6 +16,7 @@ use serde_json::Value;
 use crate::adapter::{Adapter, AdapterError, Detection, SessionFilter, SessionIter};
 use crate::commit::{commit_issue, delivered, insert_delivered};
 use crate::env::Env;
+use crate::files;
 use crate::model::{
     AgentInfo, ContextItem, ContextKind, DeliveredKind, Event, EventKind, Session, SessionEvents,
     SkillInvoked, SkillTrigger, Source, ToolCall, ToolStatus, Usage, Warning,
@@ -712,6 +713,9 @@ impl Parser<'_> {
             {
                 self.deliveries
                     .extend(delivered(command).into_iter().map(|k| (idx, k)));
+            }
+            if let Some(kind) = files::event(Source::ClaudeCode, &name, input) {
+                self.push(at, kind);
             }
             for skill in skill_folders_touched(&name, input) {
                 self.push(at, EventKind::SkillFileUse(skill));

@@ -34,6 +34,8 @@
     <p class="meta">
       {{ label(t.session.source) }} · {{ t.session.model ?? "unknown model" }} ·
       {{ n(t.session.requests) }} requests · peak {{ n(t.session.peak_tokens) }} tokens ·
+      {{ files(t.session.files_written, t.session.files_measured) }} files written ·
+      {{ files(t.session.files_read, false) }} files read ·
       {{ day(t.session.started_at) }}
       @if (t.thinned_from) {
         · thinned from {{ n(t.thinned_from) }} to {{ n(t.points.length) }} points (peaks are kept)

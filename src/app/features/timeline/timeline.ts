@@ -2,7 +2,7 @@ import { PageHeader } from "../../ui/page-header";
 import { Term } from "../../ui/term";
 import { ChangeDetectionStrategy, Component, computed, signal } from "@angular/core";
 import { answerOf, analysis } from "../../core/analysis";
-import { compact, day, number, sourceLabel, timeOfDay, usd } from "../../core/format";
+import { bound, compact, day, number, sourceLabel, timeOfDay, usd } from "../../core/format";
 import type { SessionSummary, Timeline as TimelineData } from "../../core/types";
 import { Legend } from "../../ui/legend";
 import { Status } from "../../ui/status";
@@ -139,6 +139,7 @@ export class Timeline {
   protected readonly m = MARGIN;
   protected readonly markerLegend = MARKER_LEGEND;
   protected readonly n = number;
+  protected readonly files = bound;
   protected readonly day = day;
   protected readonly usd = usd;
   protected readonly compact = compact;

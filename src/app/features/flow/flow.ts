@@ -2,6 +2,7 @@ import { PageHeader } from "../../ui/page-header";
 import { ChangeDetectionStrategy, Component, computed, signal } from "@angular/core";
 import { answerOf, analysis } from "../../core/analysis";
 import {
+  bound,
   exactTokens,
   number,
   percent,
@@ -114,6 +115,7 @@ export class Flow {
   protected readonly seconds = seconds;
   protected readonly tokens = tokens;
   protected readonly tip = exactTokens;
+  protected readonly files = bound;
 
   protected readonly growth = computed(() =>
     (answerOf(this.res)?.data.growth.sessions ?? []).map(growthView),
@@ -163,6 +165,20 @@ export class Flow {
       field: "near_limit",
       header: "Near limit",
       title: "At least 90% of the model's window",
+      sortable: true,
+    },
+    {
+      field: "files_written",
+      header: "Files written",
+      title: termTitle("files-touched"),
+      align: "right",
+      sortable: true,
+    },
+    {
+      field: "files_read",
+      header: "Files read",
+      title: termTitle("files-touched"),
+      align: "right",
       sortable: true,
     },
   ];

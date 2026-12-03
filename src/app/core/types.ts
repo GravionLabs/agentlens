@@ -373,6 +373,12 @@ export interface SessionGrowth {
   window: number | null;
   window_basis: "documented" | "observed-compaction" | null;
   near_limit: boolean;
+  /** Distinct files written; `null` for a source that does not record files (never 0). */
+  files_written: number | null;
+  /** Distinct files read; always from tool calls (at least that many). */
+  files_read: number | null;
+  /** `files_written` is the client's own list; otherwise it is from tool calls (at least that many). */
+  files_measured: boolean;
 }
 
 export interface ToolErrors {
@@ -589,6 +595,9 @@ export interface SessionSummary {
   ended_at: string | null;
   requests: number;
   peak_tokens: number;
+  files_written: number | null;
+  files_read: number | null;
+  files_measured: boolean;
 }
 
 export interface TimelinePoint {

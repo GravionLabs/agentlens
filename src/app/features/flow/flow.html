@@ -27,7 +27,8 @@
           <p class="muted">
             Context size = input + cache of main-agent requests (measured), sorted by peak. “Near
             limit” means at least 90% of the model's documented window, or of the largest size at
-            which that model was compacted if the window does not fit.
+            which that model was compacted if the window does not fit. Files are the distinct files
+            a session wrote and read; “~” marks a count from tool calls (at least that many).
           </p>
           <hx-data-table
             [value]="growth()"
@@ -76,6 +77,12 @@
             </ng-template>
             <ng-template hxCell="near_limit" let-value="value">{{
               value ? "yes" : ""
+            }}</ng-template>
+            <ng-template hxCell="files_written" let-row>{{
+              files(row.files_written, row.files_measured)
+            }}</ng-template>
+            <ng-template hxCell="files_read" let-row>{{
+              files(row.files_read, false)
             }}</ng-template>
           </hx-data-table>
         </ng-template>

@@ -71,6 +71,16 @@ fn fixed2(v: f64) -> String {
     format!("{:.2}", if tie { v + 0.001 } else { v })
 }
 
+/// A count that the client may not record: `n/a` when it is unknown, `~` when it was read from tool
+/// calls (a lower bound).
+pub fn bound(count: Option<u64>, measured: bool) -> String {
+    match count {
+        None => "n/a".into(),
+        Some(n) if measured => number(n),
+        Some(n) => format!("~{}", number(n)),
+    }
+}
+
 pub fn number(n: u64) -> String {
     let digits = n.to_string();
     let mut out = String::new();
