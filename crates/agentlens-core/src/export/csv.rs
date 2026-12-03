@@ -236,6 +236,15 @@ pub fn compare(sources: &[SourceStats]) -> Result<String, CsvError> {
     write(&header, rows)
 }
 
+/// AI credits: an empty field when the client recorded none, never 0.
+fn credits(v: f64) -> String {
+    if v > 0.0 {
+        format!("{v:.6}")
+    } else {
+        String::new()
+    }
+}
+
 /// `cost`: one row per group; `label` names the first column (`model`, `project`, ...). Every
 /// grouping but `model` has the commits, pull requests and the cost per result; an unknown value is
 /// an empty field, never 0.
@@ -252,6 +261,7 @@ pub fn cost(rows: &[CostRow], label: &str) -> Result<String, CsvError> {
         "estimated_usd",
         "unpriced_requests",
         "premium_requests",
+        "ai_credits",
     ];
     if with_outcome {
         header.extend([
@@ -276,6 +286,7 @@ pub fn cost(rows: &[CostRow], label: &str) -> Result<String, CsvError> {
                 format!("{:.6}", x.estimated_usd),
                 x.unpriced_requests.to_string(),
                 x.premium_requests.to_string(),
+                credits(x.ai_credits),
             ];
             if with_outcome {
                 cells.extend([
@@ -321,6 +332,7 @@ pub fn session_cost(rows: &[SessionCost]) -> Result<String, CsvError> {
         "unpriced_requests",
         "subagent_usd",
         "subagent_share",
+        "ai_credits",
         "commits",
         "pull_requests",
         "outcome_measured",
@@ -363,6 +375,7 @@ pub fn session_cost(rows: &[SessionCost]) -> Result<String, CsvError> {
                 s.subagent_share()
                     .map(|v| format!("{v:.4}"))
                     .unwrap_or_default(),
+                credits(s.ai_credits),
                 s.commits.map(|v| v.to_string()).unwrap_or_default(),
                 s.pull_requests.map(|v| v.to_string()).unwrap_or_default(),
                 // Empty for a source that records neither: no data, not "estimated".

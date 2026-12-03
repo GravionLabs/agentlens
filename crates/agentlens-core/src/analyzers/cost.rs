@@ -28,6 +28,9 @@ pub struct CostRow {
     pub unpriced_requests: u64,
     /// Premium requests (GitHub Copilot); a plan allowance, not money.
     pub premium_requests: f64,
+    /// AI credits (GitHub Copilot CLI), measured; their own unit, never added to the USD values.
+    #[serde(default)]
+    pub ai_credits: f64,
     /// How the issue of the row was found; only grouped by issue. With sessions of several
     /// sources, the weakest of them (`commit` before `branch`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -158,6 +161,7 @@ impl CostRow {
         self.estimated_usd += other.estimated_usd;
         self.unpriced_requests += other.unpriced_requests;
         self.premium_requests += other.premium_requests;
+        self.ai_credits += other.ai_credits;
     }
 }
 
@@ -202,6 +206,9 @@ pub struct SessionCost {
     pub unpriced_requests: u64,
     /// Cost of the requests made by subagents (measured and estimated).
     pub subagent_usd: f64,
+    /// AI credits (GitHub Copilot CLI), measured; their own unit, never added to the USD values.
+    #[serde(default)]
+    pub ai_credits: f64,
     /// Commits the session made ([`session_outcome`]); `None` for a source that does not record
     /// them (never 0).
     #[serde(default)]
@@ -415,6 +422,7 @@ pub fn analyze(sessions: &[SessionEvents], prices: &PriceTable, group: Grouping)
             row.cache_read += u.cache_read;
             row.cache_write += u.cache_write;
             row.premium_requests += u.premium_requests.unwrap_or(0.0);
+            row.ai_credits += u.ai_credits.unwrap_or(0.0);
             let mut usage = u.clone();
             usage.model = Some(model.clone());
             let cost = prices.cost(&usage);
@@ -433,6 +441,7 @@ pub fn analyze(sessions: &[SessionEvents], prices: &PriceTable, group: Grouping)
                 sc.output += u.output;
                 sc.cache_read += u.cache_read;
                 sc.cache_write += u.cache_write;
+                sc.ai_credits += u.ai_credits.unwrap_or(0.0);
                 if !u.subagent {
                     sc.main_requests += 1;
                     sc.peak_context = sc.peak_context.max(u.total_input());
@@ -529,6 +538,7 @@ fn session_cost(se: &SessionEvents) -> SessionCost {
         estimated_usd: 0.0,
         unpriced_requests: 0,
         subagent_usd: 0.0,
+        ai_credits: 0.0,
         commits: outcome.map(|o| o.commits),
         pull_requests: outcome.map(|o| o.pull_requests),
         outcome_measured: outcome.is_some_and(|o| o.measured),
@@ -660,6 +670,34 @@ mod tests {
         assert_eq!(r.total.requests, 4);
         assert_eq!(r.total.premium_requests, 4.0);
         assert_eq!(r.rows[0].key, "claude-sonnet-5-5", "sorted by cost");
+    }
+
+    #[test]
+    fn ai_credits_are_summed_apart_from_usd_and_a_request_without_a_price_stays_unpriced() {
+        let credits = |model: &str, c: Option<f64>| {
+            EventKind::Usage(Usage {
+                model: Some(model.into()),
+                input: 10,
+                ai_credits: c,
+                ..Usage::default()
+            })
+        };
+        let se = session(vec![
+            credits("mystery", Some(0.25)),
+            credits("mystery", Some(0.5)),
+            credits("mystery", None),
+            credits("other", Some(1.0)),
+        ]);
+        let r = analyze(&[se], &PriceTable::bundled(), Grouping::Model);
+        let mystery = r.rows.iter().find(|x| x.key == "mystery").unwrap();
+        assert!((mystery.ai_credits - 0.75).abs() < 1e-9);
+        assert_eq!(mystery.unpriced_requests, 3);
+        assert_eq!(mystery.measured_usd + mystery.estimated_usd, 0.0);
+        assert!((r.total.ai_credits - 1.75).abs() < 1e-9);
+        assert_eq!(r.total.total_usd(), 0.0, "credits are not USD");
+        let se = session(vec![credits("mystery", Some(2.0))]);
+        let r = analyze(&[se], &PriceTable::bundled(), Grouping::Session);
+        assert!((r.sessions[0].ai_credits - 2.0).abs() < 1e-9);
     }
 
     #[test]

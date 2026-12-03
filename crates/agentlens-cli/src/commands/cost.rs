@@ -157,6 +157,15 @@ fn session_money(s: &SessionCost) -> String {
     }
 }
 
+/// AI credits (their own unit, never USD); nothing when the client recorded none.
+fn credits(v: f64) -> String {
+    if v > 0.0 {
+        format!("{v:.2}")
+    } else {
+        String::new()
+    }
+}
+
 fn duration(ms: Option<u64>) -> String {
     let Some(ms) = ms else {
         return "n/a".into();
@@ -179,12 +188,13 @@ fn session_table(
     } else {
         top.min(r.sessions.len())
     };
+    let with_credits = r.sessions.iter().any(|s| s.ai_credits > 0.0);
     let rows: Vec<Vec<String>> = r
         .sessions
         .iter()
         .take(shown)
         .map(|s| {
-            vec![
+            let mut row = vec![
                 s.session.clone(),
                 s.source.id().to_owned(),
                 s.project
@@ -208,42 +218,40 @@ fn session_table(
                 s.subagent_share()
                     .map(|v| format!("{:.0}%", v * 100.0))
                     .unwrap_or_else(|| "n/a".into()),
-                output::bound(s.commits, s.outcome_measured),
-                output::bound(s.pull_requests, s.outcome_measured),
-                per_result(s.usd_per_commit, s.outcome_estimated()),
-                per_result(s.usd_per_pull_request, s.outcome_estimated()),
-            ]
+            ];
+            if with_credits {
+                row.push(credits(s.ai_credits));
+            }
+            row.push(output::bound(s.commits, s.outcome_measured));
+            row.push(output::bound(s.pull_requests, s.outcome_measured));
+            row.push(per_result(s.usd_per_commit, s.outcome_estimated()));
+            row.push(per_result(s.usd_per_pull_request, s.outcome_estimated()));
+            row
         })
         .collect();
-    println!(
-        "{}",
-        output::table(
-            &[
-                "session",
-                "source",
-                "project",
-                "started",
-                "issue",
-                "models",
-                "duration",
-                "requests",
-                "main",
-                "peak context",
-                "input",
-                "cache read",
-                "cache write",
-                "output",
-                "cost",
-                "subagent share",
-                "commits",
-                "pull requests",
-                "per commit",
-                "per pull request",
-            ],
-            rows,
-            6
-        )
-    );
+    let mut header = vec![
+        "session",
+        "source",
+        "project",
+        "started",
+        "issue",
+        "models",
+        "duration",
+        "requests",
+        "main",
+        "peak context",
+        "input",
+        "cache read",
+        "cache write",
+        "output",
+        "cost",
+        "subagent share",
+    ];
+    if with_credits {
+        header.push("AI credits");
+    }
+    header.extend(["commits", "pull requests", "per commit", "per pull request"]);
+    println!("{}", output::table(&header, rows, 6));
     if shown < r.sessions.len() {
         println!(
             "{} more rows; use --top 0, --format json or csv to see them all.",
@@ -352,6 +360,7 @@ pub fn run(
         }
         Format::Table => {
             let total = r.total.total_usd();
+            let with_credits = r.total.ai_credits > 0.0;
             // A session delivers once however many models it used: no outcome by model.
             let with_outcome = group != Grouping::Model;
             let cells = |x: &CostRow, key: String, share: String| {
@@ -368,6 +377,9 @@ pub fn run(
                         String::new()
                     },
                 ];
+                if with_credits {
+                    cells.push(credits(x.ai_credits));
+                }
                 if with_outcome {
                     cells.extend(outcome_cells(x));
                 }
@@ -388,6 +400,9 @@ pub fn run(
                 "share",
                 "premium requests",
             ];
+            if with_credits {
+                header.push("AI credits");
+            }
             if with_outcome {
                 header.extend(["commits", "pull requests", "per commit", "per pull request"]);
             }
@@ -429,6 +444,11 @@ pub fn run(
             if r.total.premium_requests > 0.0 {
                 println!(
                     "Premium requests are a plan allowance, not money, and are not part of the cost."
+                );
+            }
+            if with_credits {
+                println!(
+                    "AI credits were reported by the client (measured). They are not USD and are not part of the cost."
                 );
             }
         }

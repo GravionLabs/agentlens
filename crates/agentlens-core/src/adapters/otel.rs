@@ -457,6 +457,7 @@ fn copilot_spans(spans: &[Value], sessions: &mut Sessions, skipped: &mut BTreeMa
                         // An agent started by the main agent is nested in it.
                         subagent: agent_depth(span_id, &index) >= 2,
                         premium_requests: attrs.get("github.copilot.cost").and_then(Value::as_f64),
+                        ai_credits: None,
                         skill: None,
                         // A request made inside a subagent belongs to the run of that agent span.
                         agent: if agent_depth(span_id, &index) >= 2 {

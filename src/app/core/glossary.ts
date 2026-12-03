@@ -225,6 +225,13 @@ export const GLOSSARY: GlossaryEntry[] = [
     long: "Copilot counts requests against a monthly allowance instead of billing tokens. They are shown next to the cost, never added to it.",
   },
   {
+    id: "ai-credits",
+    term: "AI credits",
+    group: "Cost",
+    short: "What Copilot CLI charged for a request, as the client recorded it.",
+    long: "Copilot CLI records the AI credits of every request (one credit is 1e9 nano units). They are measured, are not USD and are shown next to the cost, never added to it. A request without a recorded value shows nothing, not 0.",
+  },
+  {
     id: "unpriced",
     term: "Unpriced",
     group: "Cost",
@@ -381,6 +388,14 @@ export const GLOSSARY: GlossaryEntry[] = [
     short:
       "Signs in the order of events that a skill misfires, is loaded twice or leads into failing work.",
     long: "The Skill quality finding lists skills whose signals pass a minimum: loaded again into the same context (a repeat load), loaded by the model without any work after it (a misfire: at least 2 and 20% of its model loads), only ever started by the user as /name (at least 3 times, never by the model), followed by failing calls (at least 5, at twice the rate of the rest of its sessions), followed by a retry loop, or followed by a compaction (at least 2 and 25% of its loads). Only loads by the main agent count. These are signals, not proof. The saving covers repeat loads, misfires and the listing of a skill only the user starts; the other signals have none. It can overlap with Costly descriptions and Large skill bodies, so the savings are not additive.",
+  },
+  {
+    id: "stuck-session",
+    term: "Stuck session",
+    group: "Flow",
+    short:
+      "A long session without a commit or a pull request that failed or rewrote the same file again and again.",
+    long: "The Stuck sessions finding lists sessions without a commit or a pull request that have at least 100 main-agent requests and at least 3 times the period's median per session, and either at least 10 failed tool calls at a rate of 20% of the calls with a known outcome, or one file written at least 5 times. Writes are counted per file, never per region, and nothing of a file is read. The signal is a proxy from the order and outcome of tool calls, not proof. VS Code Copilot and OpenTelemetry sessions are not judged. No saving is estimated; its token share is not additive with Retry loops or Context size.",
   },
   {
     id: "ttl",

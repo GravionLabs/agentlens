@@ -197,7 +197,7 @@ fn read_usage_rows(path: &Path) -> (HashMap<String, Vec<UsageRow>>, Option<Strin
     let has = |c: &str| have.iter().any(|h| h == c);
     let sql = format!(
         "SELECT session_id, model, input_tokens, output_tokens, cache_read_tokens, \
-         cache_write_tokens, reasoning_tokens, created_at, {}, {}, {}, {} \
+         cache_write_tokens, reasoning_tokens, created_at, {}, {}, {}, {}, {} \
          FROM assistant_usage_events ORDER BY created_at, id",
         if subagent_cols {
             "(agent_id IS NOT NULL OR parent_tool_call_id IS NOT NULL)"
@@ -216,6 +216,12 @@ fn read_usage_rows(path: &Path) -> (HashMap<String, Vec<UsageRow>>, Option<Strin
         },
         if has("parent_tool_call_id") {
             "parent_tool_call_id"
+        } else {
+            "NULL"
+        },
+        // Optional: stores of older CLI versions have no AI credits.
+        if has("total_nano_aiu") {
+            "total_nano_aiu"
         } else {
             "NULL"
         },
@@ -257,6 +263,7 @@ fn read_usage_rows(path: &Path) -> (HashMap<String, Vec<UsageRow>>, Option<Strin
                                 Some(_) => 0.0,
                             }
                         }),
+                        ai_credits: credits_from_nano(r.get::<_, Option<f64>>(12)?),
                     },
                 },
             ))
@@ -406,6 +413,13 @@ fn parse_time(s: &str) -> Option<Timestamp> {
 
 fn str_of<'v>(v: &'v Value, key: &str) -> Option<&'v str> {
     v.get(key).and_then(Value::as_str).filter(|s| !s.is_empty())
+}
+
+/// AI credits from nano AI units (`1e9` nano units are one credit). `None`, `0` and a negative or
+/// non-finite value mean "no credits recorded" (requests from before the client billed in credits).
+fn credits_from_nano(nano: Option<f64>) -> Option<f64> {
+    nano.filter(|n| n.is_finite() && *n > 0.0)
+        .map(|n| n / 1_000_000_000.0)
 }
 
 fn u64_of(v: &Value, key: &str) -> u64 {
@@ -791,6 +805,11 @@ fn record_usage(u: &Value) -> Option<Usage> {
                 Some(_) => 0.0,
             }
         }),
+        ai_credits: credits_from_nano(
+            u.get("copilotUsage")
+                .and_then(|c| c.get("totalNanoAiu"))
+                .and_then(Value::as_f64),
+        ),
     })
 }
 
@@ -827,6 +846,7 @@ fn shutdown_usage(data: &Value) -> Vec<Usage> {
                     .get("requests")
                     .and_then(|r| r.get("cost"))
                     .and_then(Value::as_f64),
+                ai_credits: credits_from_nano(m.get("totalNanoAiu").and_then(Value::as_f64)),
             }
         })
         .collect()

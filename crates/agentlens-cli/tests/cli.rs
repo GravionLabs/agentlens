@@ -2023,7 +2023,7 @@ fn cost_by_session_has_a_row_per_session_and_top_limits_only_the_table() {
             .next()
             .unwrap()
             .ends_with(
-                "subagent_share,commits,pull_requests,outcome_measured,usd_per_commit,usd_per_pull_request"
+                "subagent_share,ai_credits,commits,pull_requests,outcome_measured,usd_per_commit,usd_per_pull_request"
             ),
         "{csv}"
     );
