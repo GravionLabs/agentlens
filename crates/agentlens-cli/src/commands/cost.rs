@@ -201,6 +201,8 @@ fn session_table(
             if with_credits {
                 row.push(credits(s.ai_credits));
             }
+            row.push(output::bound(s.commits, s.outcome_measured));
+            row.push(output::bound(s.pull_requests, s.outcome_measured));
             row
         })
         .collect();
@@ -225,6 +227,8 @@ fn session_table(
     if with_credits {
         header.push("AI credits");
     }
+    header.push("commits");
+    header.push("pull requests");
     println!("{}", output::table(&header, rows, 6));
     if shown < r.sessions.len() {
         println!(
@@ -233,7 +237,7 @@ fn session_table(
         );
     }
     println!(
-        "Total {} over {} sessions. Cost without `~` was reported by the client; `~` was computed from the price table (ADR 0002). `n/a` means the cost is unknown, not zero.",
+        "Total {} over {} sessions. Cost without `~` was reported by the client; `~` was computed from the price table (ADR 0002). `n/a` means the cost is unknown, not zero. Commits and pull requests are what the session delivered; `~` means they were read from its `git commit` and `gh pr create` tool calls, so at least that many.",
         money(&r.total),
         r.sessions.len()
     );

@@ -15,7 +15,10 @@
           "compactions": [],
           "window": null,
           "window_basis": null,
-          "near_limit": false
+          "near_limit": false,
+          "files_written": 0,
+          "files_read": 1,
+          "files_measured": false
         },
         {
           "source": "claude-code",
@@ -31,7 +34,10 @@
           ],
           "window": 200000,
           "window_basis": "documented",
-          "near_limit": false
+          "near_limit": false,
+          "files_written": 0,
+          "files_read": 0,
+          "files_measured": false
         }
       ]
     },

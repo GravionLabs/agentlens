@@ -281,7 +281,8 @@ pub fn cost(rows: &[CostRow], label: &str) -> Result<String, CsvError> {
     write(&header, body)
 }
 
-/// `cost --by session`: one row per session; an unknown cost is an empty field, never 0.
+/// `cost --by session`: one row per session; an unknown cost, and the commits and pull requests of a
+/// source that does not record them, are empty fields, never 0.
 pub fn session_cost(rows: &[SessionCost]) -> Result<String, CsvError> {
     let header = [
         "session",
@@ -304,6 +305,9 @@ pub fn session_cost(rows: &[SessionCost]) -> Result<String, CsvError> {
         "subagent_usd",
         "subagent_share",
         "ai_credits",
+        "commits",
+        "pull_requests",
+        "outcome_measured",
     ];
     let body = rows
         .iter()
@@ -342,6 +346,12 @@ pub fn session_cost(rows: &[SessionCost]) -> Result<String, CsvError> {
                     .map(|v| format!("{v:.4}"))
                     .unwrap_or_default(),
                 credits(s.ai_credits),
+                s.commits.map(|v| v.to_string()).unwrap_or_default(),
+                s.pull_requests.map(|v| v.to_string()).unwrap_or_default(),
+                // Empty for a source that records neither: no data, not "estimated".
+                s.commits
+                    .map(|_| s.outcome_measured.to_string())
+                    .unwrap_or_default(),
             ]
         })
         .collect();
@@ -527,6 +537,9 @@ pub fn growth(growth: &[SessionGrowth]) -> Result<String, CsvError> {
         "compactions",
         "compaction_tokens",
         "near_limit",
+        "files_written",
+        "files_read",
+        "files_measured",
     ];
     let rows = growth
         .iter()
@@ -547,6 +560,12 @@ pub fn growth(growth: &[SessionGrowth]) -> Result<String, CsvError> {
                     .collect::<Vec<_>>()
                     .join(" "),
                 g.near_limit.to_string(),
+                // Empty for a source that does not record files: no data, not 0.
+                g.files_written.map(|v| v.to_string()).unwrap_or_default(),
+                g.files_read.map(|v| v.to_string()).unwrap_or_default(),
+                g.files_written
+                    .map(|_| g.files_measured.to_string())
+                    .unwrap_or_default(),
             ]
         })
         .collect();

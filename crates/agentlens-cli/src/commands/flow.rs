@@ -60,6 +60,8 @@ fn growth_table(growth: &[SessionGrowth], top: usize, display: output::Display) 
                     .collect::<Vec<_>>()
                     .join(" "),
                 if g.near_limit { "yes" } else { "" }.to_owned(),
+                output::bound(g.files_written, g.files_measured),
+                output::bound(g.files_read, false),
             ]
         })
         .collect();
@@ -78,6 +80,8 @@ fn growth_table(growth: &[SessionGrowth], top: usize, display: output::Display) 
                 "peak",
                 "size before compaction",
                 "near limit",
+                "files written",
+                "files read",
             ],
             rows,
             4
@@ -85,6 +89,9 @@ fn growth_table(growth: &[SessionGrowth], top: usize, display: output::Display) 
     );
     println!(
         "Measured context size (input + cache) of main-agent requests; sorted by peak. `near limit` = at least 90% of the model's documented window, or of the largest size at which that model was compacted if the window does not fit."
+    );
+    println!(
+        "Files: distinct files the session wrote and read. ~ = counted from tool calls, a lower bound (a file changed by a shell command is not seen); n/a = the source does not record them."
     );
     more(top, growth.len());
 }

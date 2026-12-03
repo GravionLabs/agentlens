@@ -9,7 +9,10 @@
       "started_at": "2026-10-02T09:00:00Z",
       "ended_at": "2026-10-02T09:00:30Z",
       "requests": 3,
-      "peak_tokens": 1060
+      "peak_tokens": 1060,
+      "files_written": 0,
+      "files_read": 0,
+      "files_measured": false
     },
     {
       "source": "copilot-cli",
@@ -19,7 +22,10 @@
       "started_at": "2026-07-15T04:00:00Z",
       "ended_at": "2026-07-15T04:00:10Z",
       "requests": 1,
-      "peak_tokens": 99999
+      "peak_tokens": 99999,
+      "files_written": 0,
+      "files_read": 1,
+      "files_measured": false
     }
   ],
   "warnings": 0,

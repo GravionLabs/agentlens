@@ -11,6 +11,7 @@ pub mod commit;
 pub mod env;
 pub mod exact;
 pub mod export;
+pub mod files;
 pub mod instructions;
 pub mod inventory;
 pub mod mcp_setup;

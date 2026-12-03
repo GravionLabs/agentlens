@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
+use crate::analyzers::flow;
 use crate::model::{EventKind, SessionEvents, SkillTrigger, Source, ToolStatus};
 use crate::prices::PriceTable;
 
@@ -24,6 +25,16 @@ pub struct SessionSummary {
     pub requests: u64,
     /// Largest context size of a main-agent request.
     pub peak_tokens: u64,
+    /// Distinct files the session wrote ([`flow::files`]); `None` for a source that does not
+    /// record them (never 0).
+    #[serde(default)]
+    pub files_written: Option<u64>,
+    /// Distinct files the session read; `None` as `files_written`.
+    #[serde(default)]
+    pub files_read: Option<u64>,
+    /// Whether `files_written` is the client's own list. Otherwise it is a lower bound.
+    #[serde(default)]
+    pub files_measured: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -96,7 +107,11 @@ pub fn summary(se: &SessionEvents) -> SessionSummary {
         }
     }
     let times = se.events.iter().filter_map(|e| e.at);
+    let touched = flow::files(se);
     SessionSummary {
+        files_written: touched.map(|f| f.written),
+        files_read: touched.map(|f| f.read),
+        files_measured: touched.is_some_and(|f| f.measured),
         source: se.session.source,
         id: se.session.id.clone(),
         project: se.session.project_dir.clone(),

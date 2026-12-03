@@ -14,11 +14,12 @@ use jiff::Timestamp;
 use serde_json::Value;
 
 use crate::adapter::{Adapter, AdapterError, Detection, SessionFilter, SessionIter};
-use crate::commit::commit_issue;
+use crate::commit::{commit_issue, delivered, insert_delivered};
 use crate::env::Env;
+use crate::files;
 use crate::model::{
-    AgentInfo, ContextItem, ContextKind, Event, EventKind, Session, SessionEvents, SkillInvoked,
-    SkillTrigger, Source, ToolCall, ToolStatus, Usage, Warning,
+    AgentInfo, ContextItem, ContextKind, DeliveredKind, Event, EventKind, Session, SessionEvents,
+    SkillInvoked, SkillTrigger, Source, ToolCall, ToolStatus, Usage, Warning,
 };
 
 /// Slash commands that control the client itself and never load a skill.
@@ -491,6 +492,9 @@ struct Parser<'a> {
     skill_idx: HashMap<String, usize>,
     /// A user-typed skill waiting for the content message that follows.
     pending_slash: Option<usize>,
+    /// Shell calls that commit or open a pull request, by index of their `ToolCall`; checked for a
+    /// failed result once the file is read.
+    deliveries: Vec<(usize, DeliveredKind)>,
 }
 
 fn parse_file(
@@ -515,6 +519,7 @@ fn parse_file(
         tool_idx: HashMap::new(),
         skill_idx: HashMap::new(),
         pending_slash: None,
+        deliveries: Vec::new(),
     };
     for (n, line) in reader.lines().enumerate() {
         let line = line.map_err(|e| io_err(path, e))?;
@@ -532,6 +537,8 @@ fn parse_file(
                 ))),
         }
     }
+    let deliveries = std::mem::take(&mut p.deliveries);
+    insert_delivered(p.events, deliveries);
     Ok(())
 }
 
@@ -700,6 +707,15 @@ impl Parser<'_> {
                 && let Some(issue) = str_of(input, "command").and_then(commit_issue)
             {
                 self.push(at, EventKind::CommitIssue { issue });
+            }
+            if name == "Bash"
+                && let Some(command) = str_of(input, "command")
+            {
+                self.deliveries
+                    .extend(delivered(command).into_iter().map(|k| (idx, k)));
+            }
+            if let Some(kind) = files::event(Source::ClaudeCode, &name, input) {
+                self.push(at, kind);
             }
             for skill in skill_folders_touched(&name, input) {
                 self.push(at, EventKind::SkillFileUse(skill));

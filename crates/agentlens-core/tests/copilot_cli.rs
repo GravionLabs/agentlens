@@ -2,7 +2,9 @@ mod support;
 
 use agentlens_core::adapter::{Adapter, SessionFilter};
 use agentlens_core::adapters::copilot_cli::CopilotCliAdapter;
-use agentlens_core::model::{EventKind, SessionEvents, SkillTrigger, ToolStatus, Usage};
+use agentlens_core::model::{
+    DeliveredKind, EventKind, SessionEvents, SkillTrigger, ToolStatus, Usage,
+};
 use rusqlite::Connection;
 use support::TempHome;
 
@@ -612,6 +614,115 @@ fn a_commit_message_keeps_only_its_issue_number() {
     assert!(!json.contains("fix: y"), "the message is not kept");
 }
 
+fn delivered(se: &SessionEvents) -> Vec<(DeliveredKind, bool)> {
+    se.events
+        .iter()
+        .filter_map(|e| match e.kind {
+            EventKind::Delivered { kind, measured } => Some((kind, measured)),
+            _ => None,
+        })
+        .collect()
+}
+
+fn bash_session(id: &str, commands: &[&str]) -> String {
+    let mut lines = vec![format!(
+        r#"{{"type":"session.start","data":{{"sessionId":"{id}","version":1,"context":{{"cwd":"/work/demo","branch":"main"}}}},"id":"g0","timestamp":"2026-07-16T04:00:00.000Z","parentId":null}}"#
+    )];
+    for (n, command) in commands.iter().enumerate() {
+        let args = serde_json::json!({"command": command});
+        lines.push(format!(
+            r#"{{"type":"tool.execution_start","data":{{"toolCallId":"c{n}","toolName":"bash","arguments":{args}}},"id":"s{n}","timestamp":"2026-07-16T04:00:{:02}.000Z","parentId":"g0"}}"#,
+            n + 1
+        ));
+        lines.push(format!(
+            r#"{{"type":"tool.execution_complete","data":{{"toolCallId":"c{n}","success":true}},"id":"e{n}","timestamp":"2026-07-16T04:00:{:02}.500Z","parentId":"g0"}}"#,
+            n + 1
+        ));
+    }
+    lines.join("\n")
+}
+
+fn write_refs(home: &TempHome, rows: &str) {
+    let path = home.path().join(".copilot/session-store.db");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let conn = Connection::open(path).unwrap();
+    conn.execute_batch(&format!(
+        "CREATE TABLE session_refs (
+           id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT NOT NULL,
+           ref_type TEXT NOT NULL, ref_value TEXT NOT NULL, turn_index INTEGER,
+           created_at TEXT, UNIQUE(session_id, ref_type, ref_value));
+         INSERT INTO session_refs (session_id, ref_type, ref_value, created_at) VALUES {rows};"
+    ))
+    .unwrap();
+}
+
+#[test]
+fn store_refs_are_the_measured_commits_and_pull_requests_of_a_session() {
+    let home = TempHome::new();
+    home.write(
+        &format!("{STATE}/cp-7/events.jsonl"),
+        bash_session("cp-7", &["git commit -m 'feat: tool call'"]),
+    );
+    write_refs(
+        &home,
+        "('cp-7', 'commit', 'abc1234', '2026-07-16T04:00:05.000Z'),
+         ('cp-7', 'commit', 'def5678', '2026-07-16T04:00:06.000Z'),
+         ('cp-7', 'pr', '4242', '2026-07-16T04:00:07.000Z'),
+         ('cp-7', 'issue', '12', '2026-07-16T04:00:08.000Z'),
+         ('other', 'commit', 'fff0000', '2026-07-16T04:00:09.000Z')",
+    );
+    let se = session(&home, "cp-7");
+    assert_eq!(
+        delivered(&se),
+        [
+            (DeliveredKind::Commit, true),
+            (DeliveredKind::Commit, true),
+            (DeliveredKind::PullRequest, true),
+        ],
+        "the issue ref is ignored and the `git commit` tool call is not counted as well"
+    );
+    assert!(se.warnings.is_empty(), "{:?}", se.warnings);
+    let json = serde_json::to_string(&se.events).unwrap();
+    for hidden in ["abc1234", "def5678", "4242"] {
+        assert!(!json.contains(hidden), "{hidden} is not kept");
+    }
+}
+
+#[test]
+fn without_refs_the_tool_calls_give_estimated_counts_and_no_warning() {
+    let commands = [
+        "git commit -m 'MARKER-MESSAGE'",
+        "git commit --amend --no-edit",
+        "gh pr create --title MARKER-TITLE",
+        "gh pr list",
+    ];
+    // No store at all, a store without the table, and a store without rows for the session.
+    for store in [0, 1, 2] {
+        let home = TempHome::new();
+        home.write(
+            &format!("{STATE}/cp-8/events.jsonl"),
+            bash_session("cp-8", &commands),
+        );
+        match store {
+            1 => write_store(&home),
+            2 => write_refs(&home, "('someone-else', 'commit', 'abc1234', NULL)"),
+            _ => {}
+        }
+        let se = session(&home, "cp-8");
+        assert_eq!(
+            delivered(&se),
+            [
+                (DeliveredKind::Commit, false),
+                (DeliveredKind::PullRequest, false)
+            ],
+            "store {store}"
+        );
+        assert!(se.warnings.is_empty(), "store {store}: {:?}", se.warnings);
+        let json = serde_json::to_string(&se.events).unwrap();
+        assert!(!json.contains("MARKER-"), "{json}");
+    }
+}
+
 fn runs(se: &SessionEvents) -> Vec<&EventKind> {
     se.events
         .iter()
@@ -730,4 +841,126 @@ fn a_started_event_without_id_or_time_warns_and_gives_no_run() {
     let se = session(&home, "cp-9");
     assert!(runs(&se).is_empty());
     assert_eq!(se.warnings.len(), 2, "{:?}", se.warnings);
+}
+
+fn file_session(id: &str, calls: &[(&str, &str)]) -> String {
+    let mut lines = vec![format!(
+        r#"{{"type":"session.start","data":{{"sessionId":"{id}","version":1,"context":{{"cwd":"/work/demo","branch":"main"}}}},"id":"g0","timestamp":"2026-07-16T04:00:00.000Z","parentId":null}}"#
+    )];
+    for (n, (tool, path)) in calls.iter().enumerate() {
+        let args = serde_json::json!({"path": path});
+        lines.push(format!(
+            r#"{{"type":"tool.execution_start","data":{{"toolCallId":"c{n}","toolName":"{tool}","arguments":{args}}},"id":"s{n}","timestamp":"2026-07-16T04:00:{:02}.000Z","parentId":"g0"}}"#,
+            n + 1
+        ));
+    }
+    lines.join("\n")
+}
+
+fn write_session_files(home: &TempHome, rows: &str) {
+    let path = home.path().join(".copilot/session-store.db");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let conn = Connection::open(path).unwrap();
+    conn.execute_batch(&format!(
+        "CREATE TABLE session_files (
+           id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT NOT NULL,
+           file_path TEXT NOT NULL, tool_name TEXT, turn_index INTEGER, first_seen_at TEXT,
+           UNIQUE(session_id, file_path));
+         INSERT INTO session_files (session_id, file_path, tool_name, first_seen_at) VALUES {rows};"
+    ))
+    .unwrap();
+}
+
+fn files_of(se: &SessionEvents) -> Vec<(String, bool, bool)> {
+    se.events
+        .iter()
+        .filter_map(|e| match &e.kind {
+            EventKind::FileTouched {
+                path,
+                write,
+                measured,
+            } => Some((path.clone(), *write, *measured)),
+            _ => None,
+        })
+        .collect()
+}
+
+const CALLS: [(&str, &str); 5] = [
+    ("edit", "/work/demo/a.rs"),
+    ("edit", "/work/demo/a.rs"),
+    ("create", "/work/demo/b.rs"),
+    ("view", "/work/demo/c.rs"),
+    ("grep", "/work/demo"),
+];
+
+#[test]
+fn the_store_list_of_files_is_the_measured_written_count() {
+    let home = TempHome::new();
+    home.write(
+        &format!("{STATE}/cp-9/events.jsonl"),
+        file_session("cp-9", &CALLS),
+    );
+    write_session_files(
+        &home,
+        "('cp-9', '/work/demo/a.rs', 'edit', '2026-07-16T04:00:01.000Z'),
+         ('cp-9', '/work/demo/b.rs', 'create', '2026-07-16T04:00:03.000Z'),
+         ('cp-9', '/work/demo/p.rs', 'apply_patch', '2026-07-16T04:00:05.000Z'),
+         ('other', '/work/demo/z.rs', 'edit', '2026-07-16T04:00:06.000Z')",
+    );
+    let se = session(&home, "cp-9");
+    assert!(se.warnings.is_empty(), "{:?}", se.warnings);
+    let measured: Vec<String> = files_of(&se)
+        .into_iter()
+        .filter(|(_, _, m)| *m)
+        .map(|(p, w, _)| {
+            assert!(w);
+            p
+        })
+        .collect();
+    assert_eq!(
+        measured,
+        ["/work/demo/a.rs", "/work/demo/b.rs", "/work/demo/p.rs"]
+    );
+    let files = agentlens_core::analyzers::flow::files(&se).unwrap();
+    assert_eq!(
+        (files.written, files.read, files.measured),
+        (3, 1, true),
+        "apply_patch names its file only in the store; the read stays estimated"
+    );
+    let repeated = files_of(&se)
+        .iter()
+        .filter(|(p, w, m)| p == "/work/demo/a.rs" && *w && !*m)
+        .count();
+    assert_eq!(repeated, 2, "one event per writing tool call stays");
+}
+
+#[test]
+fn without_the_table_the_tool_calls_give_estimated_files_and_no_warning() {
+    // No store, a store without the table, and a store without rows for the session.
+    for store in [0, 1, 2] {
+        let home = TempHome::new();
+        home.write(
+            &format!("{STATE}/cp-9/events.jsonl"),
+            file_session("cp-9", &CALLS),
+        );
+        match store {
+            1 => write_store(&home),
+            2 => write_session_files(&home, "('someone-else', '/x/y.rs', 'edit', NULL)"),
+            _ => {}
+        }
+        let se = session(&home, "cp-9");
+        assert!(se.warnings.is_empty(), "store {store}: {:?}", se.warnings);
+        assert_eq!(
+            files_of(&se),
+            [
+                ("/work/demo/a.rs".to_owned(), true, false),
+                ("/work/demo/a.rs".to_owned(), true, false),
+                ("/work/demo/b.rs".to_owned(), true, false),
+                ("/work/demo/c.rs".to_owned(), false, false),
+            ],
+            "store {store}"
+        );
+        let files = agentlens_core::analyzers::flow::files(&se).unwrap();
+        assert_eq!((files.written, files.read, files.measured), (2, 1, false));
+    }
 }

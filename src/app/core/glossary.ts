@@ -196,6 +196,20 @@ export const GLOSSARY: GlossaryEntry[] = [
     long: "Reported cost is shown as is. Otherwise the tokens are priced with the price table. Cache writes are priced as 5-minute writes. Add prices for unknown models to ~/.config/agentlens/prices.json.",
   },
   {
+    id: "delivered",
+    term: "Delivered",
+    group: "Cost",
+    short: "The commits and pull requests a session produced; ~ means read from its tool calls.",
+    long: "What a session delivered: its commits and pull requests. Copilot CLI records them in its session store (measured). For Claude Code and OpenCode, and for a Copilot CLI session without store rows, they are the shell calls that ran git commit (not --amend) or gh pr create and did not fail: a lower bound, marked with a tilde, because a commit made by a script or outside the session is not seen. VS Code Copilot and OpenTelemetry record neither: n/a. Only the counts are kept, never a message, hash or title.",
+  },
+  {
+    id: "files-touched",
+    term: "Files of a session",
+    group: "Flow",
+    short: "The distinct files a session wrote and read; ~ means counted from its tool calls.",
+    long: "Written: files edited or created (Claude Code Edit, Write, MultiEdit and NotebookEdit; OpenCode edit and write; Copilot CLI edit and create). Read: Claude Code Read, OpenCode read, Copilot CLI view. A file that was read and written counts in both, and paths are compared in full. Copilot CLI also keeps its own list of written files in its session store (measured, and it names the files of apply_patch). Everything else comes from tool calls and is a lower bound, marked with a tilde, because a file changed by a shell command is not seen; reads are always counted from tool calls. VS Code Copilot and OpenTelemetry record neither: n/a. Only the counts are shown, never a path or file content.",
+  },
+  {
     id: "premium",
     term: "Premium requests",
     group: "Cost",
@@ -298,7 +312,7 @@ export const GLOSSARY: GlossaryEntry[] = [
     term: "Compaction",
     group: "Flow",
     short: "The client summarizes the conversation to free up the context window.",
-    long: "After a compaction, content that was carried along (such as loaded skills) is gone from the context. A session compacted two or more times, or one that came near the limit without a compaction, carried its context on after the task was done: the Context hygiene finding lists it, with the average context right before a compaction next to the context at the start.",
+    long: "After a compaction, content that was carried along (such as loaded skills) is gone from the context. A session compacted two or more times, one that came near the limit without a compaction, or one that never compacted while its average context grew at least 3 times from the first to the last quarter of its main-agent requests (at least 20 requests, a late average of at least 50,000 tokens), carried its context on after the task was done: the Context hygiene finding lists it, with the average context right before a compaction next to the context at the start, or the early and the late average for a growth.",
   },
   {
     id: "clear",

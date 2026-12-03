@@ -4,7 +4,9 @@ use std::path::Path;
 
 use agentlens_core::adapter::{Adapter, SessionFilter};
 use agentlens_core::adapters::opencode::OpenCodeAdapter;
-use agentlens_core::model::{EventKind, SessionEvents, SkillTrigger, ToolStatus, Usage};
+use agentlens_core::model::{
+    DeliveredKind, EventKind, SessionEvents, SkillTrigger, ToolStatus, Usage,
+};
 use rusqlite::Connection;
 use support::TempHome;
 
@@ -425,6 +427,51 @@ fn a_commit_message_keeps_only_its_issue_number() {
     assert_eq!(issues, [502]);
 }
 
+#[test]
+fn commits_and_pull_requests_come_from_shell_calls_that_did_not_fail() {
+    let part = |id: &str, status: &str, command: &str| {
+        let input = serde_json::json!({"command": command});
+        format!(
+            r#"INSERT INTO part VALUES ('{id}', 'm2', 'ses_root', 1780000008000, 1780000008000,
+            '{{"type":"tool","tool":"bash","callID":"{id}","state":{{"status":"{status}","input":{input},"output":"ok","time":{{"start":1780000008000,"end":1780000008100}}}}}}');"#
+        )
+    };
+    let sql = [
+        part(
+            "pz1",
+            "completed",
+            "git add . && git commit -m \"feat: MARKER-MESSAGE\"",
+        ),
+        part("pz2", "error", "git commit -m \"feat: failed\""),
+        part("pz3", "completed", "git commit --amend"),
+        part("pz4", "completed", "gh pr create --title MARKER-TITLE"),
+        part("pz5", "completed", "git log && gh pr view 3"),
+    ]
+    .join("\n");
+    let (home, _conn) = home_with_db(&sql);
+    let se = read(&home, &SessionFilter::default())
+        .into_iter()
+        .find(|s| s.session.id == "ses_root")
+        .unwrap();
+    let delivered: Vec<(DeliveredKind, bool)> = se
+        .events
+        .iter()
+        .filter_map(|e| match e.kind {
+            EventKind::Delivered { kind, measured } => Some((kind, measured)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        delivered,
+        [
+            (DeliveredKind::Commit, false),
+            (DeliveredKind::PullRequest, false)
+        ]
+    );
+    let json = serde_json::to_string(&se).unwrap();
+    assert!(!json.contains("MARKER-"), "{json}");
+}
+
 fn runs(se: &SessionEvents) -> Vec<&EventKind> {
     se.events
         .iter()
@@ -560,4 +607,55 @@ fn skill_loads_in_a_child_session_are_flagged_as_subagent() {
         .collect();
     assert!(flags.contains(&("demo-skill", false)));
     assert!(flags.contains(&("child-skill", true)));
+}
+
+#[test]
+fn edits_writes_and_reads_are_files_touched() {
+    let part = |id: &str, tool: &str, path: &str| {
+        let input = serde_json::json!({"filePath": path});
+        format!(
+            r#"INSERT INTO part VALUES ('{id}', 'm2', 'ses_root', 1780000008000, 1780000008000,
+            '{{"type":"tool","tool":"{tool}","callID":"{id}","state":{{"status":"completed","input":{input},"output":"ok","time":{{"start":1780000008000,"end":1780000008100}}}}}}');"#
+        )
+    };
+    let sql = [
+        part("pf1", "edit", "/work/demo/a.rs"),
+        part("pf2", "edit", "/work/demo/a.rs"),
+        part("pf3", "write", "/work/demo/b.rs"),
+        part("pf4", "read", "/work/demo/c.rs"),
+        part("pf5", "read", "/work/demo/a.rs"),
+        part("pf6", "glob", "/work/demo"),
+    ]
+    .join("\n");
+    let (home, _conn) = home_with_db(&sql);
+    let se = read(&home, &SessionFilter::default())
+        .into_iter()
+        .find(|s| s.session.id == "ses_root")
+        .unwrap();
+    let touched: Vec<(&str, bool, bool)> = se
+        .events
+        .iter()
+        .filter_map(|e| match &e.kind {
+            EventKind::FileTouched {
+                path,
+                write,
+                measured,
+            } => Some((path.as_str(), *write, *measured)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        &touched[1..],
+        [
+            ("/work/demo/a.rs", true, false),
+            ("/work/demo/a.rs", true, false),
+            ("/work/demo/b.rs", true, false),
+            ("/work/demo/c.rs", false, false),
+            ("/work/demo/a.rs", false, false),
+        ]
+    );
+    // The fixture session already read `missing.txt` before the parts above.
+    assert_eq!(touched[0], ("/work/demo/missing.txt", false, false));
+    let files = agentlens_core::analyzers::flow::files(&se).unwrap();
+    assert_eq!((files.written, files.read, files.measured), (2, 3, false));
 }

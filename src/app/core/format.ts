@@ -6,6 +6,12 @@ export function number(n: number | null | undefined): string {
   return Math.round(n).toLocaleString("en-US");
 }
 
+/** A count the client may not record: `n/a` when unknown, `~3` when read from tool calls (at least that many). */
+export function bound(count: number | null | undefined, measured: boolean): string {
+  if (count === null || count === undefined) return "n/a";
+  return measured ? number(count) : `~${number(count)}`;
+}
+
 /** Token counts: `~` marks an estimate, like the CLI. */
 export function tokens(n: number | null | undefined, estimated = false): string {
   if (n === null || n === undefined) return "n/a";

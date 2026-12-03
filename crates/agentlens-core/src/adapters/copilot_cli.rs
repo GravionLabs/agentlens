@@ -15,11 +15,12 @@ use rusqlite::{Connection, OpenFlags};
 use serde_json::Value;
 
 use crate::adapter::{Adapter, AdapterError, Detection, SessionFilter, SessionIter};
-use crate::commit::commit_issue;
+use crate::commit::{commit_issue, delivered, insert_delivered};
 use crate::env::Env;
+use crate::files;
 use crate::model::{
-    AgentInfo, EventKind, Hook, PermissionPrompt, Session, SessionEvents, SkillInvoked,
-    SkillTrigger, Source, ToolCall, ToolStatus, Usage, Warning,
+    AgentInfo, DeliveredKind, EventKind, Hook, PermissionPrompt, Session, SessionEvents,
+    SkillInvoked, SkillTrigger, Source, ToolCall, ToolStatus, Usage, Warning,
 };
 
 pub struct CopilotCliAdapter;
@@ -109,9 +110,18 @@ impl Adapter for CopilotCliAdapter {
             .collect();
         files.sort();
 
-        let (mut usage, db_warning) = read_usage_rows(&copilot_home(env).join("session-store.db"));
+        let store = copilot_home(env).join("session-store.db");
+        let (mut usage, db_warning) = read_usage_rows(&store);
+        let mut refs = read_refs(&store);
+        let mut touched = read_session_files(&store);
         Box::new(files.into_iter().map(move |(id, path)| {
-            let mut se = parse_session(&id, &path, usage.remove(&id).unwrap_or_default())?;
+            let mut se = parse_session(
+                &id,
+                &path,
+                usage.remove(&id).unwrap_or_default(),
+                refs.remove(&id).unwrap_or_default(),
+                touched.remove(&id).unwrap_or_default(),
+            )?;
             if let Some(w) = &db_warning {
                 se.warn(Warning::new(w.clone()));
             }
@@ -271,6 +281,128 @@ fn read_usage_rows(path: &Path) -> (HashMap<String, Vec<UsageRow>>, Option<Strin
     }
 }
 
+/// The commits and pull requests the store recorded per session (`session_refs` with `ref_type`
+/// `commit` and `pr`), measured. Only the kind and the time are read, never the value (hash or
+/// number). A missing database or table, and a row that cannot be read, are skipped without a
+/// warning: the session falls back to its tool calls.
+fn read_refs(path: &Path) -> HashMap<String, Vec<(Option<Timestamp>, DeliveredKind)>> {
+    let mut out: HashMap<String, Vec<(Option<Timestamp>, DeliveredKind)>> = HashMap::new();
+    if !path.is_file() {
+        return out;
+    }
+    let Ok(conn) = Connection::open_with_flags(
+        path,
+        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    ) else {
+        return out;
+    };
+    let _ = conn.busy_timeout(std::time::Duration::from_secs(2));
+    let have: Vec<String> = match conn.prepare("PRAGMA table_info(session_refs)") {
+        Ok(mut s) => match s.query_map([], |r| r.get::<_, String>(1)) {
+            Ok(rows) => rows.filter_map(Result::ok).collect(),
+            Err(_) => Vec::new(),
+        },
+        Err(_) => Vec::new(),
+    };
+    if ["session_id", "ref_type"]
+        .iter()
+        .any(|c| !have.iter().any(|h| h == c))
+    {
+        return out;
+    }
+    let created = if have.iter().any(|h| h == "created_at") {
+        "created_at"
+    } else {
+        "NULL"
+    };
+    let sql = format!(
+        "SELECT session_id, ref_type, {created} FROM session_refs \
+         WHERE ref_type IN ('commit', 'pr') ORDER BY {created}, id"
+    );
+    let Ok(mut stmt) = conn.prepare(&sql) else {
+        return out;
+    };
+    let Ok(rows) = stmt.query_map([], |r| {
+        Ok((
+            r.get::<_, String>(0)?,
+            r.get::<_, String>(1)?,
+            r.get::<_, Option<String>>(2)?,
+        ))
+    }) else {
+        return out;
+    };
+    for (session, ref_type, at) in rows.filter_map(Result::ok) {
+        let kind = match ref_type.as_str() {
+            "commit" => DeliveredKind::Commit,
+            "pr" => DeliveredKind::PullRequest,
+            _ => continue,
+        };
+        out.entry(session)
+            .or_default()
+            .push((at.and_then(|s| parse_time(&s)), kind));
+    }
+    out
+}
+
+/// The files the store recorded per session (`session_files`), measured: the path and the time it
+/// was first seen. Only these two columns are read, never a file. A missing database or table, and
+/// a row that cannot be read, are skipped without a warning: the session falls back to its tool
+/// calls.
+fn read_session_files(path: &Path) -> HashMap<String, Vec<(Option<Timestamp>, String)>> {
+    let mut out: HashMap<String, Vec<(Option<Timestamp>, String)>> = HashMap::new();
+    if !path.is_file() {
+        return out;
+    }
+    let Ok(conn) = Connection::open_with_flags(
+        path,
+        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    ) else {
+        return out;
+    };
+    let _ = conn.busy_timeout(std::time::Duration::from_secs(2));
+    let have: Vec<String> = match conn.prepare("PRAGMA table_info(session_files)") {
+        Ok(mut s) => match s.query_map([], |r| r.get::<_, String>(1)) {
+            Ok(rows) => rows.filter_map(Result::ok).collect(),
+            Err(_) => Vec::new(),
+        },
+        Err(_) => Vec::new(),
+    };
+    if ["session_id", "file_path"]
+        .iter()
+        .any(|c| !have.iter().any(|h| h == c))
+    {
+        return out;
+    }
+    let seen = if have.iter().any(|h| h == "first_seen_at") {
+        "first_seen_at"
+    } else {
+        "NULL"
+    };
+    let sql =
+        format!("SELECT session_id, file_path, {seen} FROM session_files ORDER BY {seen}, rowid");
+    let Ok(mut stmt) = conn.prepare(&sql) else {
+        return out;
+    };
+    let Ok(rows) = stmt.query_map([], |r| {
+        Ok((
+            r.get::<_, String>(0)?,
+            r.get::<_, String>(1)?,
+            r.get::<_, Option<String>>(2)?,
+        ))
+    }) else {
+        return out;
+    };
+    for (session, file, at) in rows.filter_map(Result::ok) {
+        if file.trim().is_empty() {
+            continue;
+        }
+        out.entry(session)
+            .or_default()
+            .push((at.and_then(|s| parse_time(&s)), file));
+    }
+    out
+}
+
 /// RFC 3339, or SQLite's `YYYY-MM-DD HH:MM:SS` (UTC).
 fn parse_time(s: &str) -> Option<Timestamp> {
     if let Ok(t) = s.parse::<Timestamp>() {
@@ -318,6 +450,8 @@ fn parse_session(
     id: &str,
     path: &Path,
     rows: Vec<UsageRow>,
+    refs: Vec<(Option<Timestamp>, DeliveredKind)>,
+    stored_files: Vec<(Option<Timestamp>, String)>,
 ) -> Result<SessionEvents, AdapterError> {
     let io = |source| AdapterError::Io {
         path: path.to_path_buf(),
@@ -333,6 +467,9 @@ fn parse_session(
     let mut records: Vec<UsageRow> = Vec::new();
     // `toolCallId` of a subagent -> index of its `AgentRun` event and the caller it names, if any.
     let mut runs: HashMap<String, (usize, Option<String>)> = HashMap::new();
+    // Shell calls that commit or open a pull request, by index of their `ToolCall`; used only when
+    // the store has no refs for the session.
+    let mut deliveries: Vec<(usize, DeliveredKind)> = Vec::new();
     let mut first: Option<Timestamp> = None;
     let mut last: Option<Timestamp> = None;
     let mut model: Option<String> = None;
@@ -396,10 +533,18 @@ fn parse_session(
                 if let Some(call_id) = str_of(data, "toolCallId") {
                     pending.insert(call_id.to_owned(), (idx, at));
                 }
+                if let Some(kind) = files::event(Source::CopilotCli, name, args) {
+                    se.push(at, kind);
+                }
                 if name == "bash"
                     && let Some(issue) = str_of(args, "command").and_then(commit_issue)
                 {
                     se.push(at, EventKind::CommitIssue { issue });
+                }
+                if name == "bash"
+                    && let Some(command) = str_of(args, "command")
+                {
+                    deliveries.extend(delivered(command).into_iter().map(|k| (idx, k)));
                 }
             }
             "tool.execution_complete" => {
@@ -524,6 +669,34 @@ fn parse_session(
     }
 
     link_runs(&mut se, &runs);
+
+    // The client's own list of written files is measured and includes what only it names
+    // (`apply_patch`); the tool calls stay as the estimated events, one per call.
+    for (at, path) in stored_files {
+        se.push(
+            at,
+            EventKind::FileTouched {
+                path,
+                write: true,
+                measured: true,
+            },
+        );
+    }
+
+    // What the store recorded is measured and complete; without it the tool calls give a lower bound.
+    if refs.is_empty() {
+        insert_delivered(&mut se.events, deliveries);
+    } else {
+        for (at, kind) in refs {
+            se.push(
+                at,
+                EventKind::Delivered {
+                    kind,
+                    measured: true,
+                },
+            );
+        }
+    }
 
     // Per-request rows when the store has them, else the usage records of the event log, else the
     // shutdown totals (which the records add up to, so they are not read as well).

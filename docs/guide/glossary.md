@@ -120,6 +120,10 @@ Cost of the requests made by subagents divided by the cost of all requests of th
 
 Reported cost is shown as is. Otherwise the tokens are priced with the price table. Cache writes are priced as 5-minute writes. Add prices for unknown models to ~/.config/agentlens/prices.json.
 
+### Delivered
+
+What a session delivered: its commits and pull requests. Copilot CLI records them in its session store (measured). For Claude Code and OpenCode, and for a Copilot CLI session without store rows, they are the shell calls that ran git commit (not --amend) or gh pr create and did not fail: a lower bound, marked with a tilde, because a commit made by a script or outside the session is not seen. VS Code Copilot and OpenTelemetry record neither: n/a. Only the counts are kept, never a message, hash or title.
+
 ### Premium requests
 
 Copilot counts requests against a monthly allowance instead of billing tokens. They are shown next to the cost, never added to it.
@@ -196,6 +200,10 @@ Measured. “n/a” means the client reports no cache tokens.
 
 ## Flow
 
+### Files of a session
+
+Written: files edited or created (Claude Code Edit, Write, MultiEdit and NotebookEdit; OpenCode edit and write; Copilot CLI edit and create). Read: Claude Code Read, OpenCode read, Copilot CLI view. A file that was read and written counts in both, and paths are compared in full. Copilot CLI also keeps its own list of written files in its session store (measured, and it names the files of apply_patch). Everything else comes from tool calls and is a lower bound, marked with a tilde, because a file changed by a shell command is not seen; reads are always counted from tool calls. VS Code Copilot and OpenTelemetry record neither: n/a. Only the counts are shown, never a path or file content.
+
 ### Peak
 
 Measured over the main agent's requests.
@@ -206,7 +214,7 @@ Of the model's documented window, or, if the window does not fit the data, of th
 
 ### Compaction
 
-After a compaction, content that was carried along (such as loaded skills) is gone from the context. A session compacted two or more times, or one that came near the limit without a compaction, carried its context on after the task was done: the Context hygiene finding lists it, with the average context right before a compaction next to the context at the start.
+After a compaction, content that was carried along (such as loaded skills) is gone from the context. A session compacted two or more times, one that came near the limit without a compaction, or one that never compacted while its average context grew at least 3 times from the first to the last quarter of its main-agent requests (at least 20 requests, a late average of at least 50,000 tokens), carried its context on after the task was done: the Context hygiene finding lists it, with the average context right before a compaction next to the context at the start, or the early and the late average for a growth.
 
 ### Clear
 
