@@ -3,7 +3,7 @@
 {
   $schema: "https://docs.renovatebot.com/renovate-schema.json",
   // github>GravionLabs/ci: 7 days minimum release age (security fixes and GravionLabs/ci exempt), actions pinned to
-  // commit SHAs. The pins of GravionLabs/ci in the workflows are raised by Renovate like any other action.
+  // commit SHAs. GravionLabs/ci itself is followed at the major tag @v1 in the workflows and not pinned.
   extends: [
     "config:recommended",
     ":semanticCommits",
@@ -12,8 +12,7 @@
   ],
   // `chore(deps): ...` keeps dependency updates out of the release notes.
   // Issue titles start with their level (AGENTS.md): the dashboard is a PBI.
-  dependencyDashboard: true,
-  dependencyDashboardTitle: "[PBI] chore: Dependency Dashboard",
+  dependencyDashboard: { enabled: true, title: "[PBI] chore: Dependency Dashboard" },
   semanticCommitType: "chore",
   semanticCommitScope: "deps",
   timezone: "Europe/Zurich",

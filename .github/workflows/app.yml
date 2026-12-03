@@ -96,7 +96,7 @@ jobs:
       CARGO_PROFILE_TEST_DEBUG: 0
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: GravionLabs/ci/rust/setup@f4af8fd1e191d5cf36a3daa50320e4176b1b0929 # v1.20.0
+      - uses: GravionLabs/ci/rust/setup@v1
         with:
           tauri-linux-deps: 'true'
       # The Tauri macros read the built frontend.

@@ -18,7 +18,7 @@ jobs:
   issues:
     permissions:
       issues: write
-    uses: GravionLabs/ci/.github/workflows/issues.yml@f4af8fd1e191d5cf36a3daa50320e4176b1b0929 # v1.20.0
+    uses: GravionLabs/ci/.github/workflows/issues.yml@v1
     with:
       project-url: https://github.com/users/GravionLabs/projects/17
       needs: true

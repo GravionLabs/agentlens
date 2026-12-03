@@ -21,7 +21,7 @@ permissions:
 
 jobs:
   release:
-    uses: GravionLabs/ci/.github/workflows/tauri-app.yml@f4af8fd1e191d5cf36a3daa50320e4176b1b0929 # v1.20.0
+    uses: GravionLabs/ci/.github/workflows/tauri-app.yml@v1
     permissions:
       contents: write
       issues: write
