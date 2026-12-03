@@ -2071,8 +2071,7 @@ pub fn analyze_with(
 
     // The scale of it all: the context of every request, not the skills.
     let totals = &report.totals;
-    if totals.requests > 0 {
-        let average = totals.context_tokens / totals.requests;
+    if let Some(average) = totals.context_tokens.checked_div(totals.requests) {
         let items: Vec<Item> = totals
             .largest_sessions
             .iter()
