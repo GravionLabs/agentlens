@@ -748,6 +748,7 @@ impl Parser<'_> {
             measured: true,
             subagent,
             premium_requests: None,
+            ai_credits: None,
             skill: None,
             agent: self.agent.clone(),
         };

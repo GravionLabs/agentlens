@@ -17,7 +17,8 @@ description: "A change here changes the CLI JSON, the MCP results and the applic
           "measured_usd": 0.0,
           "estimated_usd": 0.27149999999999996,
           "unpriced_requests": 0,
-          "premium_requests": 0.0
+          "premium_requests": 0.0,
+          "ai_credits": 0.0
         },
         {
           "key": "clear_at_start",
@@ -29,7 +30,8 @@ description: "A change here changes the CLI JSON, the MCP results and the applic
           "measured_usd": 0.0,
           "estimated_usd": 0.0,
           "unpriced_requests": 6,
-          "premium_requests": 0.0
+          "premium_requests": 0.0,
+          "ai_credits": 0.0
         },
         {
           "key": "context",
@@ -41,7 +43,8 @@ description: "A change here changes the CLI JSON, the MCP results and the applic
           "measured_usd": 0.0,
           "estimated_usd": 0.0,
           "unpriced_requests": 3,
-          "premium_requests": 0.0
+          "premium_requests": 0.0,
+          "ai_credits": 0.0
         },
         {
           "key": "cp-1",
@@ -53,7 +56,8 @@ description: "A change here changes the CLI JSON, the MCP results and the applic
           "measured_usd": 0.0,
           "estimated_usd": 0.0,
           "unpriced_requests": 1,
-          "premium_requests": 1.0
+          "premium_requests": 1.0,
+          "ai_credits": 0.0
         },
         {
           "key": "near_limit",
@@ -65,7 +69,8 @@ description: "A change here changes the CLI JSON, the MCP results and the applic
           "measured_usd": 0.0,
           "estimated_usd": 0.0,
           "unpriced_requests": 3,
-          "premium_requests": 0.0
+          "premium_requests": 0.0,
+          "ai_credits": 0.0
         },
         {
           "key": "retry_loop",
@@ -77,7 +82,8 @@ description: "A change here changes the CLI JSON, the MCP results and the applic
           "measured_usd": 0.0,
           "estimated_usd": 0.0,
           "unpriced_requests": 4,
-          "premium_requests": 0.0
+          "premium_requests": 0.0,
+          "ai_credits": 0.0
         },
         {
           "key": "skill_files",
@@ -89,7 +95,8 @@ description: "A change here changes the CLI JSON, the MCP results and the applic
           "measured_usd": 0.0,
           "estimated_usd": 0.0,
           "unpriced_requests": 6,
-          "premium_requests": 0.0
+          "premium_requests": 0.0,
+          "ai_credits": 0.0
         },
         {
           "key": "two_compactions",
@@ -101,7 +108,8 @@ description: "A change here changes the CLI JSON, the MCP results and the applic
           "measured_usd": 0.0,
           "estimated_usd": 0.0,
           "unpriced_requests": 6,
-          "premium_requests": 0.0
+          "premium_requests": 0.0,
+          "ai_credits": 0.0
         },
         {
           "key": "typed_skill",
@@ -113,7 +121,8 @@ description: "A change here changes the CLI JSON, the MCP results and the applic
           "measured_usd": 0.0,
           "estimated_usd": 0.0,
           "unpriced_requests": 1,
-          "premium_requests": 0.0
+          "premium_requests": 0.0,
+          "ai_credits": 0.0
         }
       ],
       "total": {
@@ -126,7 +135,8 @@ description: "A change here changes the CLI JSON, the MCP results and the applic
         "measured_usd": 0.0,
         "estimated_usd": 0.27149999999999996,
         "unpriced_requests": 30,
-        "premium_requests": 1.0
+        "premium_requests": 1.0,
+        "ai_credits": 0.0
       },
       "unpriced_models": {
         "claude-test-1": 29,
@@ -154,7 +164,8 @@ description: "A change here changes the CLI JSON, the MCP results and the applic
           "measured_usd": 0.0,
           "estimated_usd": 0.27149999999999996,
           "unpriced_requests": 0,
-          "subagent_usd": 0.0
+          "subagent_usd": 0.0,
+          "ai_credits": 0.0
         },
         {
           "source": "claude-code",
@@ -177,7 +188,8 @@ description: "A change here changes the CLI JSON, the MCP results and the applic
           "measured_usd": 0.0,
           "estimated_usd": 0.0,
           "unpriced_requests": 6,
-          "subagent_usd": 0.0
+          "subagent_usd": 0.0,
+          "ai_credits": 0.0
         },
         {
           "source": "claude-code",
@@ -200,7 +212,8 @@ description: "A change here changes the CLI JSON, the MCP results and the applic
           "measured_usd": 0.0,
           "estimated_usd": 0.0,
           "unpriced_requests": 3,
-          "subagent_usd": 0.0
+          "subagent_usd": 0.0,
+          "ai_credits": 0.0
         },
         {
           "source": "copilot-cli",
@@ -223,7 +236,8 @@ description: "A change here changes the CLI JSON, the MCP results and the applic
           "measured_usd": 0.0,
           "estimated_usd": 0.0,
           "unpriced_requests": 1,
-          "subagent_usd": 0.0
+          "subagent_usd": 0.0,
+          "ai_credits": 0.0
         },
         {
           "source": "claude-code",
@@ -246,7 +260,8 @@ description: "A change here changes the CLI JSON, the MCP results and the applic
           "measured_usd": 0.0,
           "estimated_usd": 0.0,
           "unpriced_requests": 3,
-          "subagent_usd": 0.0
+          "subagent_usd": 0.0,
+          "ai_credits": 0.0
         },
         {
           "source": "claude-code",
@@ -269,7 +284,8 @@ description: "A change here changes the CLI JSON, the MCP results and the applic
           "measured_usd": 0.0,
           "estimated_usd": 0.0,
           "unpriced_requests": 4,
-          "subagent_usd": 0.0
+          "subagent_usd": 0.0,
+          "ai_credits": 0.0
         },
         {
           "source": "claude-code",
@@ -292,7 +308,8 @@ description: "A change here changes the CLI JSON, the MCP results and the applic
           "measured_usd": 0.0,
           "estimated_usd": 0.0,
           "unpriced_requests": 6,
-          "subagent_usd": 0.0
+          "subagent_usd": 0.0,
+          "ai_credits": 0.0
         },
         {
           "source": "claude-code",
@@ -315,7 +332,8 @@ description: "A change here changes the CLI JSON, the MCP results and the applic
           "measured_usd": 0.0,
           "estimated_usd": 0.0,
           "unpriced_requests": 6,
-          "subagent_usd": 0.0
+          "subagent_usd": 0.0,
+          "ai_credits": 0.0
         },
         {
           "source": "claude-code",
@@ -338,7 +356,8 @@ description: "A change here changes the CLI JSON, the MCP results and the applic
           "measured_usd": 0.0,
           "estimated_usd": 0.0,
           "unpriced_requests": 1,
-          "subagent_usd": 0.0
+          "subagent_usd": 0.0,
+          "ai_credits": 0.0
         }
       ]
     },

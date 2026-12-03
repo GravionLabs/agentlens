@@ -203,6 +203,13 @@ export const GLOSSARY: GlossaryEntry[] = [
     long: "Copilot counts requests against a monthly allowance instead of billing tokens. They are shown next to the cost, never added to it.",
   },
   {
+    id: "ai-credits",
+    term: "AI credits",
+    group: "Cost",
+    short: "What Copilot CLI charged for a request, as the client recorded it.",
+    long: "Copilot CLI records the AI credits of every request (one credit is 1e9 nano units). They are measured, are not USD and are shown next to the cost, never added to it. A request without a recorded value shows nothing, not 0.",
+  },
+  {
     id: "unpriced",
     term: "Unpriced",
     group: "Cost",

@@ -529,6 +529,7 @@ fn usage_of(
         measured: true,
         subagent: run.is_some(),
         premium_requests: None,
+        ai_credits: None,
         skill: None,
         // A request of a subagent session belongs to the run of that session.
         agent: run.map(|_| AgentInfo {

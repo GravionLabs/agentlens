@@ -124,6 +124,10 @@ Reported cost is shown as is. Otherwise the tokens are priced with the price tab
 
 Copilot counts requests against a monthly allowance instead of billing tokens. They are shown next to the cost, never added to it.
 
+### AI credits
+
+Copilot CLI records the AI credits of every request (one credit is 1e9 nano units). They are measured, are not USD and are shown next to the cost, never added to it. A request without a recorded value shows nothing, not 0.
+
 ### Unpriced
 
 They are left out of totals and shares instead of being counted as free.

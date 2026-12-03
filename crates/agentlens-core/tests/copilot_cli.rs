@@ -314,6 +314,151 @@ fn premium_requests_are_carried_separately_from_tokens() {
     );
 }
 
+/// Writes the events of one session (a start event and `events`) to `home`.
+fn write_events(home: &TempHome, id: &str, events: &[&str]) {
+    let start = format!(
+        r#"{{"type":"session.start","data":{{"sessionId":"{id}","context":{{"cwd":"/work/x"}}}},"id":"a","timestamp":"2026-10-05T08:00:00.000Z","parentId":null}}"#
+    );
+    let mut lines = vec![start.as_str()];
+    lines.extend_from_slice(events);
+    let path = home.path().join(format!("{STATE}/{id}/events.jsonl"));
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, lines.join("\n")).unwrap();
+}
+
+#[test]
+fn ai_credits_come_from_the_store_as_measured_credits() {
+    let h = home(true);
+    let conn = Connection::open(h.path().join(".copilot/session-store.db")).unwrap();
+    // A request of 0.26 credits, one from before the client billed in credits (0) and one without a value.
+    conn.execute_batch(
+        "UPDATE assistant_usage_events SET total_nano_aiu = 260000000 WHERE id = 1;
+         UPDATE assistant_usage_events SET total_nano_aiu = 0 WHERE id = 2;
+         UPDATE assistant_usage_events SET total_nano_aiu = NULL WHERE id = 3;",
+    )
+    .unwrap();
+    drop(conn);
+    let se = session(&h, "cp-1");
+    let u = usages(&se);
+    assert_eq!(
+        u.iter().map(|u| u.ai_credits).collect::<Vec<_>>(),
+        [Some(0.26), None, None],
+        "0 and NULL mean no credits recorded"
+    );
+    assert!(u.iter().all(|u| u.measured && u.cost_usd.is_none()));
+    assert!(
+        !se.warnings
+            .iter()
+            .any(|w| w.message.contains("session-store")),
+        "{:?}",
+        se.warnings
+    );
+}
+
+#[test]
+fn a_store_without_the_credits_column_is_read_without_credits_and_without_a_warning() {
+    let h = home(false);
+    let path = h.path().join(".copilot/session-store.db");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let conn = Connection::open(path).unwrap();
+    conn.execute_batch(
+        "CREATE TABLE assistant_usage_events (
+           id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT NOT NULL, model TEXT NOT NULL,
+           input_tokens INTEGER, output_tokens INTEGER, cache_read_tokens INTEGER,
+           cache_write_tokens INTEGER, reasoning_tokens INTEGER, request_multiplier REAL,
+           initiator TEXT, created_at TEXT);
+         INSERT INTO assistant_usage_events
+           (session_id, model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens,
+            reasoning_tokens, request_multiplier, initiator, created_at)
+         VALUES ('cp-1', 'model-a', 1000, 50, 600, 100, 5, 1.0, 'user', '2026-07-15T04:00:02.000Z');",
+    )
+    .unwrap();
+    drop(conn);
+    let se = session(&h, "cp-1");
+    let u = usages(&se);
+    assert_eq!((u.len(), u[0].input, u[0].ai_credits), (1, 300, None));
+    assert_eq!(u[0].premium_requests, Some(1.0));
+    assert!(
+        !se.warnings
+            .iter()
+            .any(|w| w.message.contains("session-store")),
+        "{:?}",
+        se.warnings
+    );
+}
+
+#[test]
+fn ai_credits_come_from_the_usage_records_and_the_store_wins() {
+    let home = TempHome::new();
+    write_events(
+        &home,
+        "cp-6",
+        &[
+            r#"{"type":"session.usage_record","data":{"usage":{"model":"m","inputTokens":100,"outputTokens":10,"copilotUsage":{"totalNanoAiu":500000000}}},"id":"b","timestamp":"2026-10-05T08:00:02.000Z","parentId":null}"#,
+            r#"{"type":"session.usage_record","data":{"usage":{"model":"m","inputTokens":100,"outputTokens":10,"copilotUsage":{"totalNanoAiu":0}}},"id":"c","timestamp":"2026-10-05T08:00:03.000Z","parentId":null}"#,
+            r#"{"type":"session.usage_record","data":{"usage":{"model":"m","inputTokens":100,"outputTokens":10}},"id":"d","timestamp":"2026-10-05T08:00:04.000Z","parentId":null}"#,
+        ],
+    );
+    let se = read_all(&home).remove(0);
+    assert_eq!(
+        usages(&se).iter().map(|u| u.ai_credits).collect::<Vec<_>>(),
+        [Some(0.5), None, None]
+    );
+    // With store rows for the session, the records are not read at all: no request is counted twice.
+    write_store(&home);
+    let conn = Connection::open(home.path().join(".copilot/session-store.db")).unwrap();
+    conn.execute_batch(
+        "INSERT INTO assistant_usage_events
+           (session_id, turn_index, model, input_tokens, output_tokens, cache_read_tokens,
+            cache_write_tokens, reasoning_tokens, total_nano_aiu, request_multiplier, initiator,
+            created_at)
+         VALUES ('cp-6', 0, 'm', 100, 10, 0, 0, 0, 2000000000, 1.0, 'user', '2026-10-05T08:00:02.500Z');",
+    )
+    .unwrap();
+    drop(conn);
+    let se = session(&home, "cp-6");
+    let u = usages(&se);
+    assert_eq!(u.len(), 1);
+    assert_eq!(u[0].ai_credits, Some(2.0), "the row of the store");
+}
+
+#[test]
+fn ai_credits_come_from_the_shutdown_totals_only_without_rows_and_records() {
+    let home = TempHome::new();
+    let shutdown = |id: &str, nano: &str| {
+        format!(
+            r#"{{"type":"session.shutdown","data":{{"modelMetrics":{{"m":{{"usage":{{"inputTokens":100,"outputTokens":10}},"requests":{{"cost":1}}{nano}}},"n":{{"usage":{{"inputTokens":10,"outputTokens":1}}}}}}}},"id":"{id}","timestamp":"2026-10-05T08:00:09.000Z","parentId":null}}"#
+        )
+    };
+    write_events(
+        &home,
+        "cp-7",
+        &[shutdown("z", r#","totalNanoAiu":1500000000"#).as_str()],
+    );
+    let se = read_all(&home).remove(0);
+    let mut credits: Vec<_> = usages(&se)
+        .iter()
+        .map(|u| (u.model.clone().unwrap(), u.ai_credits))
+        .collect();
+    credits.sort_by(|a, b| a.0.cmp(&b.0));
+    assert_eq!(
+        credits,
+        [("m".to_owned(), Some(1.5)), ("n".to_owned(), None)]
+    );
+    // A record in the session wins over the totals, which are then not added.
+    write_events(
+        &home,
+        "cp-8",
+        &[
+            r#"{"type":"session.usage_record","data":{"usage":{"model":"m","inputTokens":100,"outputTokens":10,"copilotUsage":{"totalNanoAiu":250000000}}},"id":"b","timestamp":"2026-10-05T08:00:02.000Z","parentId":null}"#,
+            shutdown("z", r#","totalNanoAiu":9000000000"#).as_str(),
+        ],
+    );
+    let se = session(&home, "cp-8");
+    let u = usages(&se);
+    assert_eq!((u.len(), u[0].ai_credits), (1, Some(0.25)));
+}
+
 #[test]
 fn the_event_types_of_newer_versions_are_known_and_do_not_warn() {
     let home = TempHome::new();

@@ -317,6 +317,12 @@ pub struct Usage {
     /// A count against a plan allowance, never money.
     #[serde(default)]
     pub premium_requests: Option<f64>,
+    /// AI credits the client charged for this request (GitHub Copilot CLI,
+    /// `total_nano_aiu` / 1e9). Measured, its own unit: never USD and never
+    /// added to a USD value. `None` when the client recorded none (absent,
+    /// `NULL` or `0`).
+    #[serde(default)]
+    pub ai_credits: Option<f64>,
     /// The skill the client attributes this request to (OpenTelemetry
     /// `skill.name`), if it reports one.
     #[serde(default)]
@@ -361,6 +367,7 @@ impl Default for Usage {
             measured: true,
             subagent: false,
             premium_requests: None,
+            ai_credits: None,
             skill: None,
             agent: None,
         }

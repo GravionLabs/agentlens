@@ -433,6 +433,8 @@ export interface CostRow {
   estimated_usd: number;
   unpriced_requests: number;
   premium_requests: number;
+  /** AI credits (Copilot CLI), measured; their own unit, never USD and never in the cost. */
+  ai_credits: number;
   /** Only when grouped by issue; the weakest source of the row's sessions. */
   issue_source?: IssueSource;
 }
@@ -491,6 +493,8 @@ export interface SessionCost {
   estimated_usd: number;
   unpriced_requests: number;
   subagent_usd: number;
+  /** AI credits (Copilot CLI), measured; their own unit, never USD and never in the cost. */
+  ai_credits: number;
 }
 
 export interface CostData {
