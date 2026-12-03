@@ -48,6 +48,7 @@ const TITLES: Record<FindingKind, string> = {
   "context-hygiene": "Context hygiene",
   "cache-expiry": "Cache expiry",
   "skill-quality": "Skill quality",
+  "no-outcome": "No outcome",
 };
 
 /** An advice item with the sortable token count and the estimate flag next to the display text. */

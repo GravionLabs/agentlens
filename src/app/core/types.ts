@@ -133,7 +133,8 @@ export type FindingKind =
   | "delegation"
   | "context-hygiene"
   | "cache-expiry"
-  | "skill-quality";
+  | "skill-quality"
+  | "no-outcome";
 
 export interface Reference {
   kind: "agent" | "command" | "skill";
