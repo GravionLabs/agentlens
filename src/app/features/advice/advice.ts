@@ -265,7 +265,10 @@ export class Advice {
   protected readonly views = (items: AdviceItem[]): ItemView[] => items.map(itemView);
 
   protected readonly columnsFor = (kind: FindingKind): HxColumn[] =>
-    kind === "context-size" || kind === "context-hygiene" || kind === "cache-expiry"
+    kind === "context-size" ||
+    kind === "context-hygiene" ||
+    kind === "cache-expiry" ||
+    kind === "no-outcome"
       ? this.sessionColumns
       : this.skillColumns;
 

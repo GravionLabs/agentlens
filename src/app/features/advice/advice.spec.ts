@@ -271,6 +271,26 @@ describe("Advice table on helix", () => {
     expect(cell.getAttribute("title")).toBe("cad3c7a2-f626-4332-b1af-29291ebd5c7b");
   });
 
+  it("heads the no-outcome table Session", async () => {
+    payload.findings.push(
+      finding({
+        kind: "no-outcome",
+        items: [
+          {
+            name: "shop · cad3c7a2",
+            session_id: "cad3c7a2-f626-4332-b1af-29291ebd5c7b",
+            tokens: { count: 5, measured: true },
+            requests: 2,
+            detail: "d",
+          },
+        ],
+      }),
+    );
+    const { el } = await render();
+    const tables = [...el.querySelectorAll("hx-data-table")];
+    expect(tables[1].querySelector("th")!.textContent!.trim()).toBe("Session");
+  });
+
   it("marks an estimated token count with a tilde and the estimate colour", async () => {
     const { el } = await render();
     expect(column(el, 1)).toEqual(["100", "~900"]);
