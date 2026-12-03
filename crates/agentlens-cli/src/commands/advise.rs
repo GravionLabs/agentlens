@@ -27,6 +27,7 @@ fn title(f: &Finding) -> String {
         FindingKind::CacheExpiry => format!("Cache expiry ({})", f.count),
         FindingKind::SkillQuality => format!("Skill quality ({})", f.count),
         FindingKind::ContextHygiene => format!("Context hygiene ({})", f.count),
+        FindingKind::StuckSession => format!("Stuck sessions ({})", f.count),
     }
 }
 
