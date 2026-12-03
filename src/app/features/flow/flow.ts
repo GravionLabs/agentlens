@@ -16,6 +16,7 @@ import type { FlowData, SessionGrowth, ToolErrors } from "../../core/types";
 import { HelpLink, termTitle } from "../../ui/help-link";
 import { nullsLast } from "../../ui/sort";
 import { Status } from "../../ui/status";
+import { Term } from "../../ui/term";
 import {
   HxCell,
   HxColumnHeader,
@@ -74,10 +75,14 @@ export function errorRate(t: ToolErrors): number | null {
     HxTabPanel,
     HxTabContent,
     HelpLink,
+    Term,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: "./flow.html",
   styles: `
+    .est {
+      color: var(--h-tag-warn-color);
+    }
     h3 {
       margin: 20px 0 6px;
       font-size: var(--h-font-size-md);

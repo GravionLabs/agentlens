@@ -6,7 +6,10 @@
     title="Flow"
     summary="How sessions unfold: context growth, tool errors and permission waits."
   >
-    <p>Values come from what the clients report.</p>
+    <p>
+      Values come from what the clients report. A <span class="est">~</span> marks an estimate: a
+      <app-term id="files-touched">files touched</app-term> count taken from tool calls.
+    </p>
   </app-page-header>
   <app-status
     [loading]="res.isLoading()"
@@ -78,12 +81,14 @@
             <ng-template hxCell="near_limit" let-value="value">{{
               value ? "yes" : ""
             }}</ng-template>
-            <ng-template hxCell="files_written" let-row>{{
-              files(row.files_written, row.files_measured)
-            }}</ng-template>
-            <ng-template hxCell="files_read" let-row>{{
-              files(row.files_read, false)
-            }}</ng-template>
+            <ng-template hxCell="files_written" let-row>
+              <span [class.est]="row.files_written !== null && !row.files_measured">{{
+                files(row.files_written, row.files_measured)
+              }}</span>
+            </ng-template>
+            <ng-template hxCell="files_read" let-row>
+              <span [class.est]="row.files_read !== null">{{ files(row.files_read, false) }}</span>
+            </ng-template>
           </hx-data-table>
         </ng-template>
       </hx-tab-panel>

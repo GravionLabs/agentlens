@@ -45,6 +45,9 @@ const MARKER_LEGEND = [
       max-width: 100%;
       margin: var(--h-space-2) 0;
     }
+    .est {
+      color: var(--h-tag-warn-color);
+    }
     .meta {
       color: var(--h-text-muted-color);
       margin: 8px 0 0;
