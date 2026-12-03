@@ -139,6 +139,7 @@ pub fn advice_run_from(
     let model_mix = advice::model_mix_saving(sessions, prices);
     let hygiene = advice::hygiene_saving(sessions, prices);
     let delegation = advice::delegation_use(sessions);
+    let no_outcome = advice::no_outcome_use(sessions);
     let cache_expiry = advice::cache_expiry_use(sessions, prices);
     let stuck = advice::stuck_use(sessions);
     let pricing = advice::Pricing::from_sessions(sessions, prices);
@@ -157,6 +158,7 @@ pub fn advice_run_from(
             &model_mix,
             &hygiene,
             &delegation,
+            &no_outcome,
             &cache_expiry,
             &stuck,
             &pricing,

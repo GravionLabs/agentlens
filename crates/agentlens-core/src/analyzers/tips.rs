@@ -158,6 +158,10 @@ fn headline(f: &Finding, share: Option<f64>) -> String {
             "{} with signs of a problem: {s}{tail}",
             plural(c, "skill", "skills")
         ),
+        FindingKind::NoOutcome => format!(
+            "{} wrote files but ended without a commit or a pull request{tail}",
+            plural(c, "session", "sessions")
+        ),
     }
 }
 

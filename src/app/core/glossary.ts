@@ -374,6 +374,13 @@ export const GLOSSARY: GlossaryEntry[] = [
     long: "Research and long reads in the main context are carried on every later request; a subagent reads them in its own context and returns a summary. The finding appears for Claude Code, OpenCode and Copilot CLI when a client has a subagent share below 5% of its requests and at least 20 main-agent requests with 200,000 tokens of input or more. No saving is estimated.",
   },
   {
+    id: "no-outcome",
+    term: "No outcome",
+    group: "Cost",
+    short: "Sessions of some size that wrote files but ended without a commit or a pull request.",
+    long: "The finding lists sessions with at least 20 main-agent requests and at least one written file that have no commit and no pull request, largest first, with the share of the period's tokens. It appears with at least 3 such sessions that hold at least 5% of the period's tokens. No saving is estimated: the work was not wasted, it was not finished in the session. The signal is a proxy: commits and pull requests read from tool calls are a lower bound, a commit made by the user or by a later session is not seen, and a session that only explored is listed when it wrote a file. A session is judged by itself. Sessions of VS Code Copilot and OpenTelemetry record neither results nor files and are not judged.",
+  },
+  {
     id: "cache-expiry",
     term: "Cache expiry",
     group: "Cost",

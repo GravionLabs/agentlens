@@ -134,7 +134,8 @@ export type FindingKind =
   | "context-hygiene"
   | "cache-expiry"
   | "skill-quality"
-  | "stuck-session";
+  | "stuck-session"
+  | "no-outcome";
 
 export interface Reference {
   kind: "agent" | "command" | "skill";
