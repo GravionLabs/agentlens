@@ -136,6 +136,16 @@ fn session_money(s: &SessionCost) -> String {
     }
 }
 
+/// A count of delivered results: `n/a` for a source that does not record them, `~` when it was
+/// read from tool calls (a lower bound).
+fn outcome_count(count: Option<u64>, measured: bool) -> String {
+    match count {
+        None => "n/a".into(),
+        Some(n) if measured => output::number(n),
+        Some(n) => format!("~{}", output::number(n)),
+    }
+}
+
 fn duration(ms: Option<u64>) -> String {
     let Some(ms) = ms else {
         return "n/a".into();
@@ -187,6 +197,8 @@ fn session_table(
                 s.subagent_share()
                     .map(|v| format!("{:.0}%", v * 100.0))
                     .unwrap_or_else(|| "n/a".into()),
+                outcome_count(s.commits, s.outcome_measured),
+                outcome_count(s.pull_requests, s.outcome_measured),
             ]
         })
         .collect();
@@ -210,6 +222,8 @@ fn session_table(
                 "output",
                 "cost",
                 "subagent share",
+                "commits",
+                "pull requests",
             ],
             rows,
             6
@@ -222,7 +236,7 @@ fn session_table(
         );
     }
     println!(
-        "Total {} over {} sessions. Cost without `~` was reported by the client; `~` was computed from the price table (ADR 0002). `n/a` means the cost is unknown, not zero.",
+        "Total {} over {} sessions. Cost without `~` was reported by the client; `~` was computed from the price table (ADR 0002). `n/a` means the cost is unknown, not zero. Commits and pull requests are what the session delivered; `~` means they were read from its `git commit` and `gh pr create` tool calls, so at least that many.",
         money(&r.total),
         r.sessions.len()
     );

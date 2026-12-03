@@ -1939,6 +1939,12 @@ fn cost_by_session_has_a_row_per_session_and_top_limits_only_the_table() {
     for s in sessions {
         assert_eq!(s["project"], "/work/demo");
         assert!(s["peak_context"].as_u64().unwrap() > 0);
+        assert_eq!(
+            s["commits"], 0,
+            "a session without a commit call: 0, from tool calls"
+        );
+        assert_eq!(s["pull_requests"], 0);
+        assert_eq!(s["outcome_measured"], false);
     }
     let csv = agentlens(&home)
         .args(["cost", "--format", "csv", "--by", "session", "--prices"])
@@ -1948,7 +1954,15 @@ fn cost_by_session_has_a_row_per_session_and_top_limits_only_the_table() {
         .get_output()
         .stdout
         .clone();
-    assert_eq!(String::from_utf8(csv).unwrap().lines().count(), 3);
+    let csv = String::from_utf8(csv).unwrap();
+    assert_eq!(csv.lines().count(), 3);
+    assert!(
+        csv.lines()
+            .next()
+            .unwrap()
+            .ends_with("subagent_share,commits,pull_requests,outcome_measured"),
+        "{csv}"
+    );
     let table = agentlens(&home)
         .args(["cost", "--by", "session", "--top", "1", "--prices"])
         .arg(&file)
@@ -1959,6 +1973,11 @@ fn cost_by_session_has_a_row_per_session_and_top_limits_only_the_table() {
         .clone();
     let table = String::from_utf8(table).unwrap();
     assert!(table.contains("subagent share"), "{table}");
+    assert!(table.contains("pull requests"), "{table}");
+    assert!(
+        table.contains("~0"),
+        "an estimated count has a tilde: {table}"
+    );
     assert!(table.contains("1 more rows"), "{table}");
 }
 

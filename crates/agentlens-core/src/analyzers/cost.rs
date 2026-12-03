@@ -10,7 +10,7 @@ use std::path::PathBuf;
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
-use crate::model::{EventKind, SessionEvents, Source};
+use crate::model::{DeliveredKind, EventKind, SessionEvents, Source};
 use crate::prices::PriceTable;
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -100,6 +100,54 @@ pub struct SessionCost {
     pub unpriced_requests: u64,
     /// Cost of the requests made by subagents (measured and estimated).
     pub subagent_usd: f64,
+    /// Commits the session made ([`session_outcome`]); `None` for a source that does not record
+    /// them (never 0).
+    #[serde(default)]
+    pub commits: Option<u64>,
+    /// Pull requests the session opened; `None` as `commits`.
+    #[serde(default)]
+    pub pull_requests: Option<u64>,
+    /// Whether `commits` and `pull_requests` were recorded by the client. Otherwise they come from
+    /// tool calls and are a lower bound.
+    #[serde(default)]
+    pub outcome_measured: bool,
+}
+
+/// What a session delivered: its commits and pull requests.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SessionOutcome {
+    pub commits: u64,
+    pub pull_requests: u64,
+    /// The client recorded them (Copilot CLI's store). Otherwise they were read from the tool calls
+    /// that ran `git commit` or `gh pr create` without failing: a lower bound.
+    pub measured: bool,
+}
+
+/// The commits and pull requests of a session; `None` for a source that does not record them
+/// (VS Code Copilot, OpenTelemetry), so that "unknown" is never shown as 0.
+pub fn session_outcome(se: &SessionEvents) -> Option<SessionOutcome> {
+    if !matches!(
+        se.session.source,
+        Source::ClaudeCode | Source::OpenCode | Source::CopilotCli
+    ) {
+        return None;
+    }
+    let (mut commits, mut pull_requests, mut all_measured, mut any) = (0, 0, true, false);
+    for e in &se.events {
+        if let EventKind::Delivered { kind, measured } = e.kind {
+            any = true;
+            all_measured &= measured;
+            match kind {
+                DeliveredKind::Commit => commits += 1,
+                DeliveredKind::PullRequest => pull_requests += 1,
+            }
+        }
+    }
+    Some(SessionOutcome {
+        commits,
+        pull_requests,
+        measured: any && all_measured,
+    })
 }
 
 impl SessionCost {
@@ -326,6 +374,7 @@ pub fn analyze(sessions: &[SessionEvents], prices: &PriceTable, group: Grouping)
 fn session_cost(se: &SessionEvents) -> SessionCost {
     let s = &se.session;
     let issue = session_issue(se);
+    let outcome = session_outcome(se);
     SessionCost {
         source: s.source,
         session: s.id.clone(),
@@ -349,6 +398,9 @@ fn session_cost(se: &SessionEvents) -> SessionCost {
         estimated_usd: 0.0,
         unpriced_requests: 0,
         subagent_usd: 0.0,
+        commits: outcome.map(|o| o.commits),
+        pull_requests: outcome.map(|o| o.pull_requests),
+        outcome_measured: outcome.is_some_and(|o| o.measured),
     }
 }
 
@@ -510,6 +562,77 @@ mod tests {
             assert!(!unknown.cost_known(), "{} is n/a, not 0", unknown.session);
             assert_eq!(unknown.subagent_share(), None);
         }
+    }
+
+    #[test]
+    fn a_session_outcome_counts_its_delivered_results_and_is_unknown_for_unsupported_sources() {
+        let delivered = |kind, measured| EventKind::Delivered { kind, measured };
+        let make = |source, kinds: Vec<EventKind>| {
+            let mut se = SessionEvents::new(Session::new("s", source));
+            for k in kinds {
+                se.push(None, k);
+            }
+            se
+        };
+        let measured = make(
+            Source::CopilotCli,
+            vec![
+                delivered(DeliveredKind::Commit, true),
+                delivered(DeliveredKind::Commit, true),
+                delivered(DeliveredKind::PullRequest, true),
+            ],
+        );
+        assert_eq!(
+            session_outcome(&measured),
+            Some(SessionOutcome {
+                commits: 2,
+                pull_requests: 1,
+                measured: true
+            })
+        );
+        let estimated = make(
+            Source::ClaudeCode,
+            vec![delivered(DeliveredKind::Commit, false)],
+        );
+        assert_eq!(
+            session_outcome(&estimated),
+            Some(SessionOutcome {
+                commits: 1,
+                pull_requests: 0,
+                measured: false
+            })
+        );
+        let none = make(Source::OpenCode, Vec::new());
+        assert_eq!(
+            session_outcome(&none),
+            Some(SessionOutcome {
+                commits: 0,
+                pull_requests: 0,
+                measured: false
+            }),
+            "a supported source without results delivered nothing: 0, estimated"
+        );
+        for source in [Source::VsCodeCopilot, Source::Otel] {
+            assert_eq!(session_outcome(&make(source, Vec::new())), None);
+        }
+        let r = analyze(
+            &[measured, make(Source::Otel, Vec::new())],
+            &PriceTable::bundled(),
+            Grouping::Session,
+        );
+        let row = |source| r.sessions.iter().find(|s| s.source == source).unwrap();
+        let copilot = row(Source::CopilotCli);
+        assert_eq!(
+            (
+                copilot.commits,
+                copilot.pull_requests,
+                copilot.outcome_measured
+            ),
+            (Some(2), Some(1), true)
+        );
+        let otel = row(Source::Otel);
+        assert_eq!((otel.commits, otel.pull_requests), (None, None));
+        assert!(!otel.outcome_measured);
     }
 
     #[test]

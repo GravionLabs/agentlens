@@ -4,7 +4,9 @@ use std::path::Path;
 
 use agentlens_core::adapter::{Adapter, SessionFilter};
 use agentlens_core::adapters::claude_code::ClaudeCodeAdapter;
-use agentlens_core::model::{EventKind, SessionEvents, SkillTrigger, ToolStatus, Usage};
+use agentlens_core::model::{
+    DeliveredKind, EventKind, SessionEvents, SkillTrigger, ToolStatus, Usage,
+};
 use support::TempHome;
 
 const SLUG: &str = ".claude/projects/-work-demo";
@@ -912,4 +914,64 @@ fn a_pause_longer_than_the_cache_lifetime_is_found_in_a_fixture_session() {
     assert_eq!((row.min_gap_secs, row.max_gap_secs), (1_800, 1_800));
     // 20,500 tokens × ($6.25 - $0.50) per million
     assert!((row.usd - 0.117875).abs() < 1e-9);
+}
+
+fn delivered(se: &SessionEvents) -> Vec<(DeliveredKind, bool)> {
+    se.events
+        .iter()
+        .filter_map(|e| match e.kind {
+            EventKind::Delivered { kind, measured } => Some((kind, measured)),
+            _ => None,
+        })
+        .collect()
+}
+
+fn bash_call(id: &str, command: &str) -> String {
+    let input = serde_json::json!({"command": command});
+    format!(
+        r#"{{"sessionId":"s9","cwd":"/work/demo","timestamp":"2026-10-01T10:00:00Z","type":"assistant","message":{{"id":"m-{id}","role":"assistant","content":[{{"type":"tool_use","id":"{id}","name":"Bash","input":{input}}}]}}}}"#
+    )
+}
+
+fn bash_result(id: &str, failed: bool) -> String {
+    format!(
+        r#"{{"sessionId":"s9","cwd":"/work/demo","timestamp":"2026-10-01T10:00:01Z","type":"user","message":{{"role":"user","content":[{{"type":"tool_result","tool_use_id":"{id}","content":"ok","is_error":{failed}}}]}}}}"#
+    )
+}
+
+#[test]
+fn commits_and_pull_requests_come_from_shell_calls_that_did_not_fail() {
+    let home = TempHome::new();
+    let lines = [
+        bash_call(
+            "c1",
+            "git add . && git commit -m 'feat: MARKER-MESSAGE (#5)'",
+        ),
+        bash_result("c1", false),
+        bash_call("c2", "git commit -m 'feat: failed'"),
+        bash_result("c2", true),
+        bash_call("c3", "git commit --amend --no-edit"),
+        bash_result("c3", false),
+        bash_call("c4", "gh pr create --title 'MARKER-TITLE' --body x"),
+        bash_result("c4", false),
+        bash_call("c5", "git log --oneline"),
+        bash_result("c5", false),
+        bash_call("c6", "gh pr view 12"),
+        bash_result("c6", false),
+        bash_call("c7", "echo $(git commit -m 'chore: nested')"),
+    ];
+    home.write(&format!("{SLUG}/s9.jsonl"), lines.join("\n"));
+    let se = read_all(&home).remove(0);
+    assert_eq!(
+        delivered(&se),
+        [
+            (DeliveredKind::Commit, false),
+            (DeliveredKind::PullRequest, false),
+            (DeliveredKind::Commit, false),
+        ],
+        "a commit, a pull request, and a commit in `$(...)` whose call has no result yet"
+    );
+    let json = serde_json::to_string(&se).unwrap();
+    assert!(!json.contains("MARKER-MESSAGE"), "{json}");
+    assert!(!json.contains("MARKER-TITLE"), "{json}");
 }

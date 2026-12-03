@@ -4,7 +4,9 @@ use std::path::Path;
 
 use agentlens_core::adapter::{Adapter, SessionFilter};
 use agentlens_core::adapters::opencode::OpenCodeAdapter;
-use agentlens_core::model::{EventKind, SessionEvents, SkillTrigger, ToolStatus, Usage};
+use agentlens_core::model::{
+    DeliveredKind, EventKind, SessionEvents, SkillTrigger, ToolStatus, Usage,
+};
 use rusqlite::Connection;
 use support::TempHome;
 
@@ -423,6 +425,51 @@ fn a_commit_message_keeps_only_its_issue_number() {
         })
         .collect();
     assert_eq!(issues, [502]);
+}
+
+#[test]
+fn commits_and_pull_requests_come_from_shell_calls_that_did_not_fail() {
+    let part = |id: &str, status: &str, command: &str| {
+        let input = serde_json::json!({"command": command});
+        format!(
+            r#"INSERT INTO part VALUES ('{id}', 'm2', 'ses_root', 1780000008000, 1780000008000,
+            '{{"type":"tool","tool":"bash","callID":"{id}","state":{{"status":"{status}","input":{input},"output":"ok","time":{{"start":1780000008000,"end":1780000008100}}}}}}');"#
+        )
+    };
+    let sql = [
+        part(
+            "pz1",
+            "completed",
+            "git add . && git commit -m \"feat: MARKER-MESSAGE\"",
+        ),
+        part("pz2", "error", "git commit -m \"feat: failed\""),
+        part("pz3", "completed", "git commit --amend"),
+        part("pz4", "completed", "gh pr create --title MARKER-TITLE"),
+        part("pz5", "completed", "git log && gh pr view 3"),
+    ]
+    .join("\n");
+    let (home, _conn) = home_with_db(&sql);
+    let se = read(&home, &SessionFilter::default())
+        .into_iter()
+        .find(|s| s.session.id == "ses_root")
+        .unwrap();
+    let delivered: Vec<(DeliveredKind, bool)> = se
+        .events
+        .iter()
+        .filter_map(|e| match e.kind {
+            EventKind::Delivered { kind, measured } => Some((kind, measured)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        delivered,
+        [
+            (DeliveredKind::Commit, false),
+            (DeliveredKind::PullRequest, false)
+        ]
+    );
+    let json = serde_json::to_string(&se).unwrap();
+    assert!(!json.contains("MARKER-"), "{json}");
 }
 
 fn runs(se: &SessionEvents) -> Vec<&EventKind> {

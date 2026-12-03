@@ -120,6 +120,10 @@ Cost of the requests made by subagents divided by the cost of all requests of th
 
 Reported cost is shown as is. Otherwise the tokens are priced with the price table. Cache writes are priced as 5-minute writes. Add prices for unknown models to ~/.config/agentlens/prices.json.
 
+### Delivered
+
+What a session delivered: its commits and pull requests. Copilot CLI records them in its session store (measured). For Claude Code and OpenCode, and for a Copilot CLI session without store rows, they are the shell calls that ran git commit (not --amend) or gh pr create and did not fail: a lower bound, marked with a tilde, because a commit made by a script or outside the session is not seen. VS Code Copilot and OpenTelemetry record neither: n/a. Only the counts are kept, never a message, hash or title.
+
 ### Premium requests
 
 Copilot counts requests against a monthly allowance instead of billing tokens. They are shown next to the cost, never added to it.

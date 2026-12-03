@@ -491,6 +491,11 @@ export interface SessionCost {
   estimated_usd: number;
   unpriced_requests: number;
   subagent_usd: number;
+  /** Commits of the session; `null` for a source that does not record them (never 0). */
+  commits: number | null;
+  pull_requests: number | null;
+  /** The client recorded the two counts; otherwise they come from tool calls (at least that many). */
+  outcome_measured: boolean;
 }
 
 export interface CostData {
