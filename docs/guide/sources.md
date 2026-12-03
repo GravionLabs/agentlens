@@ -43,6 +43,19 @@ A session carries how many commits and pull requests it produced (`cost --by ses
 | Claude Code, OpenCode (and Copilot CLI in the fallback) | **From tool calls, estimated (`~`).** Shell calls that run `git commit` or `gh pr create` and did not fail. `git commit --amend` and `--dry-run` are not a new commit; a `git commit` in an `&&` chain or a `$(…)` counts; `git log` and `gh pr view` count as nothing. A commit made by a script or outside the session is not seen, so the count is a lower bound. |
 | VS Code Copilot, OpenTelemetry | **Not supported**: `n/a`, never 0. |
 
+## Files of a session
+
+A session carries how many distinct files it wrote and read (`flow --section growth`, `sessions`, the timeline header). Paths are compared in full and a file that was read and written counts in both. The counts are all that reaches a report: the paths stay in the normalized events (one event per tool call, so repeated writes of a file can be counted) and no file content is read.
+
+| Source | Written | Read |
+| ------ | ------- | ---- |
+| Copilot CLI | **Measured** when the store has rows: the distinct `file_path` values of `session_files` in `session-store.db` (it also names the files of `apply_patch`). A store without the table, and a session without rows in it, fall back to the `edit` and `create` tool calls (`path`, estimated `~`), without a warning. | **From tool calls, estimated (`~`).** `view` (`path`); the store records written files only. |
+| Claude Code | **From tool calls, estimated (`~`).** `Edit`, `Write` and `MultiEdit` (`file_path`), `NotebookEdit` (`notebook_path`). | **Estimated (`~`).** `Read` (`file_path`). |
+| OpenCode | **From tool calls, estimated (`~`).** `edit` and `write` (`filePath`). | **Estimated (`~`).** `read` (`filePath`). |
+| VS Code Copilot, OpenTelemetry | **Not supported**: `n/a`, never 0. | **Not supported**: `n/a`. |
+
+A count from tool calls is a lower bound: a file changed by a shell command (`sed`, `git apply`, a formatter) is not seen.
+
 ## Adding an OpenTelemetry export
 
 An [export](../telemetry.md) adds what the local files do not hold, such as the cost Claude Code computed per request and the skill each request is attributed to. A session that is in the local data and in an export is counted once.

@@ -524,6 +524,9 @@ pub fn growth(growth: &[SessionGrowth]) -> Result<String, CsvError> {
         "compactions",
         "compaction_tokens",
         "near_limit",
+        "files_written",
+        "files_read",
+        "files_measured",
     ];
     let rows = growth
         .iter()
@@ -544,6 +547,12 @@ pub fn growth(growth: &[SessionGrowth]) -> Result<String, CsvError> {
                     .collect::<Vec<_>>()
                     .join(" "),
                 g.near_limit.to_string(),
+                // Empty for a source that does not record files: no data, not 0.
+                g.files_written.map(|v| v.to_string()).unwrap_or_default(),
+                g.files_read.map(|v| v.to_string()).unwrap_or_default(),
+                g.files_written
+                    .map(|_| g.files_measured.to_string())
+                    .unwrap_or_default(),
             ]
         })
         .collect();

@@ -203,6 +203,13 @@ export const GLOSSARY: GlossaryEntry[] = [
     long: "What a session delivered: its commits and pull requests. Copilot CLI records them in its session store (measured). For Claude Code and OpenCode, and for a Copilot CLI session without store rows, they are the shell calls that ran git commit (not --amend) or gh pr create and did not fail: a lower bound, marked with a tilde, because a commit made by a script or outside the session is not seen. VS Code Copilot and OpenTelemetry record neither: n/a. Only the counts are kept, never a message, hash or title.",
   },
   {
+    id: "files-touched",
+    term: "Files of a session",
+    group: "Flow",
+    short: "The distinct files a session wrote and read; ~ means counted from its tool calls.",
+    long: "Written: files edited or created (Claude Code Edit, Write, MultiEdit and NotebookEdit; OpenCode edit and write; Copilot CLI edit and create). Read: Claude Code Read, OpenCode read, Copilot CLI view. A file that was read and written counts in both, and paths are compared in full. Copilot CLI also keeps its own list of written files in its session store (measured, and it names the files of apply_patch). Everything else comes from tool calls and is a lower bound, marked with a tilde, because a file changed by a shell command is not seen; reads are always counted from tool calls. VS Code Copilot and OpenTelemetry record neither: n/a. Only the counts are shown, never a path or file content.",
+  },
+  {
     id: "premium",
     term: "Premium requests",
     group: "Cost",

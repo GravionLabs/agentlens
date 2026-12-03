@@ -17,13 +17,14 @@ class HeaderStub {
 }
 
 let list: unknown = sessions;
+let timelineData: unknown = timeline;
 const requested: string[] = [];
 
 class FakeIpc extends Ipc {
   override async invoke<T>(command: string, args?: Record<string, unknown>): Promise<T> {
     if (command === "timeline")
       requested.push(`${String(args?.["source"])}|${String(args?.["id"])}`);
-    return (command === "sessions" ? list : timeline) as T;
+    return (command === "sessions" ? list : timelineData) as T;
   }
 }
 
@@ -55,6 +56,7 @@ beforeAll(() => {
 });
 afterEach(() => {
   list = sessions;
+  timelineData = timeline;
   requested.length = 0;
   TestBed.resetTestingModule();
   document.querySelectorAll(".cdk-overlay-container").forEach((e) => e.remove());
@@ -73,6 +75,25 @@ describe("Timeline", () => {
     expect(el.querySelector(".meta")!.textContent!.replace(/\s+/g, " ")).toContain(
       "Claude Code · claude-test-1 · 3 requests · peak 1,060 tokens",
     );
+  });
+
+  it("shows the files of the session, with a tilde from tool calls and n/a without data", async () => {
+    const withFiles = (files: object) => ({
+      ...timeline,
+      data: { ...timeline.data, session: { ...timeline.data.session, ...files } },
+    });
+    const header = async () => {
+      const { el } = await render();
+      return el.querySelector(".meta")!.textContent!.replace(/\s+/g, " ");
+    };
+    timelineData = withFiles({ files_written: 2, files_read: 1, files_measured: false });
+    expect(await header()).toContain("~2 files written · ~1 files read");
+    TestBed.resetTestingModule();
+    timelineData = withFiles({ files_written: 24, files_read: 3, files_measured: true });
+    expect(await header()).toContain("24 files written · ~3 files read");
+    TestBed.resetTestingModule();
+    timelineData = withFiles({ files_written: null, files_read: null, files_measured: false });
+    expect(await header()).toContain("n/a files written · n/a files read");
   });
 
   it("loads the timeline of the session chosen in the select", async () => {

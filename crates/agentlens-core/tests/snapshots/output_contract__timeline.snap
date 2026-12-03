@@ -13,7 +13,10 @@ description: "A change here changes the CLI JSON, the MCP results and the applic
       "started_at": "2026-10-02T09:00:00Z",
       "ended_at": "2026-10-02T09:00:30Z",
       "requests": 3,
-      "peak_tokens": 1060
+      "peak_tokens": 1060,
+      "files_written": 0,
+      "files_read": 0,
+      "files_measured": false
     },
     "points": [
       {

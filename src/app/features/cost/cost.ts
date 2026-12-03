@@ -12,7 +12,7 @@ import { answerOf, analysis, messageOf, trendAnalysis } from "../../core/analysi
 import { trendNote } from "../../core/delta";
 import { FiltersService } from "../../core/filters.service";
 import { WithoutService } from "../../core/without.service";
-import { exactTokens, number, pathLabel, tokens, usd } from "../../core/format";
+import { bound, exactTokens, number, pathLabel, tokens, usd } from "../../core/format";
 import type { CostData, CostRow, SessionCost, WhatIfRow, WithoutReport } from "../../core/types";
 import { trendStat } from "../../ui/stat-cards";
 import { nullsLast } from "../../ui/sort";
@@ -50,8 +50,7 @@ export interface CostView {
 
 /** `n/a` for a source that records no results, `~2` when read from tool calls (at least that many). */
 export function outcomeText(count: number | null, measured: boolean): string {
-  if (count === null) return "n/a";
-  return measured ? number(count) : `~${number(count)}`;
+  return bound(count, measured);
 }
 
 /** A session row of the cost report in the shape of the table. */

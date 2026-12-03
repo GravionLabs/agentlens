@@ -13,7 +13,7 @@ description: "A change here changes the CLI JSON, the MCP results and the applic
       ],
       "note": null,
       "sessions": 8,
-      "events": 80,
+      "events": 82,
       "warnings": 0,
       "errors": []
     },
@@ -35,7 +35,7 @@ description: "A change here changes the CLI JSON, the MCP results and the applic
       ],
       "note": null,
       "sessions": 1,
-      "events": 13,
+      "events": 14,
       "warnings": 2,
       "errors": []
     },

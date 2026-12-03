@@ -2,7 +2,9 @@
   <app-page-header title="Timeline" summary="Context size of every request of one session.">
     <p>
       The <app-term id="context-size">context size</app-term> (input + cache, measured) of every
-      main-agent request of one session, with what happened in between.
+      main-agent request of one session, with what happened in between. A
+      <span class="est">~</span> marks an estimate: a
+      <app-term id="files-touched">files touched</app-term> count taken from tool calls.
     </p>
   </app-page-header>
   <app-status
@@ -34,6 +36,14 @@
     <p class="meta">
       {{ label(t.session.source) }} · {{ t.session.model ?? "unknown model" }} ·
       {{ n(t.session.requests) }} requests · peak {{ n(t.session.peak_tokens) }} tokens ·
+      <span [class.est]="t.session.files_written !== null && !t.session.files_measured">{{
+        files(t.session.files_written, t.session.files_measured)
+      }}</span>
+      files written ·
+      <span [class.est]="t.session.files_read !== null">{{
+        files(t.session.files_read, false)
+      }}</span>
+      files read ·
       {{ day(t.session.started_at) }}
       @if (t.thinned_from) {
         · thinned from {{ n(t.thinned_from) }} to {{ n(t.points.length) }} points (peaks are kept)

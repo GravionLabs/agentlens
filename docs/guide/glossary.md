@@ -196,6 +196,10 @@ Measured. “n/a” means the client reports no cache tokens.
 
 ## Flow
 
+### Files of a session
+
+Written: files edited or created (Claude Code Edit, Write, MultiEdit and NotebookEdit; OpenCode edit and write; Copilot CLI edit and create). Read: Claude Code Read, OpenCode read, Copilot CLI view. A file that was read and written counts in both, and paths are compared in full. Copilot CLI also keeps its own list of written files in its session store (measured, and it names the files of apply_patch). Everything else comes from tool calls and is a lower bound, marked with a tilde, because a file changed by a shell command is not seen; reads are always counted from tool calls. VS Code Copilot and OpenTelemetry record neither: n/a. Only the counts are shown, never a path or file content.
+
 ### Peak
 
 Measured over the main agent's requests.

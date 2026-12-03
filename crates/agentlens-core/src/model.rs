@@ -174,6 +174,17 @@ pub enum EventKind {
         kind: DeliveredKind,
         measured: bool,
     },
+    /// One file access of a tool call or of the client's own list of touched files: the full path
+    /// (never cut, never the content), whether the file was written (edited or created) or only
+    /// read, and `measured`: true when the client recorded it in its own list (the
+    /// `session_files` table of Copilot CLI), false when it was read from a tool call, which is a
+    /// lower bound (a file changed by a shell command is not seen). One event per tool call, so a
+    /// file that was edited three times has three events.
+    FileTouched {
+        path: String,
+        write: bool,
+        measured: bool,
+    },
     /// One run of an agent (a subagent, a forked skill or a workflow run) and what ties it to its
     /// caller. `parent_agent_id: None` with `depth: Some(1)` means the main session called it;
     /// `depth: None` means the caller is unknown (never a guess).

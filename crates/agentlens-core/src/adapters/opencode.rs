@@ -18,6 +18,7 @@ use serde_json::Value;
 use crate::adapter::{Adapter, AdapterError, Detection, SessionFilter, SessionIter};
 use crate::commit::{commit_issue, delivered};
 use crate::env::Env;
+use crate::files;
 use crate::model::{
     AgentInfo, EventKind, Session, SessionEvents, SkillInvoked, SkillTrigger, Source, ToolCall,
     ToolStatus, Usage, Warning,
@@ -691,6 +692,9 @@ fn tool_part(part: &Value, subagent: bool, se: &mut SessionEvents) {
         duration_ms,
     };
     se.push(at, EventKind::ToolCall(call));
+    if let Some(kind) = files::event(Source::OpenCode, name, input) {
+        se.push(at, kind);
+    }
     if name == "bash"
         && let Some(issue) = str_of(input, "command").and_then(commit_issue)
     {

@@ -975,3 +975,95 @@ fn commits_and_pull_requests_come_from_shell_calls_that_did_not_fail() {
     assert!(!json.contains("MARKER-MESSAGE"), "{json}");
     assert!(!json.contains("MARKER-TITLE"), "{json}");
 }
+
+fn tool_call(id: &str, name: &str, input: serde_json::Value) -> String {
+    format!(
+        r#"{{"sessionId":"s10","cwd":"/work/demo","timestamp":"2026-10-01T10:00:00Z","type":"assistant","message":{{"id":"m-{id}","role":"assistant","content":[{{"type":"tool_use","id":"{id}","name":"{name}","input":{input}}}]}}}}"#
+    )
+}
+
+fn touched(se: &SessionEvents) -> Vec<(String, bool, bool)> {
+    se.events
+        .iter()
+        .filter_map(|e| match &e.kind {
+            EventKind::FileTouched {
+                path,
+                write,
+                measured,
+            } => Some((path.clone(), *write, *measured)),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn edits_writes_and_reads_are_files_touched_one_event_per_call() {
+    let home = TempHome::new();
+    let long = format!("/work/demo/{}", "d/".repeat(60));
+    let lines = [
+        tool_call(
+            "t1",
+            "Edit",
+            serde_json::json!({"file_path": "/work/demo/a.rs"}),
+        ),
+        tool_call(
+            "t2",
+            "Edit",
+            serde_json::json!({"file_path": "/work/demo/a.rs"}),
+        ),
+        tool_call(
+            "t3",
+            "Write",
+            serde_json::json!({"file_path": "/work/demo/b.rs"}),
+        ),
+        tool_call(
+            "t4",
+            "Read",
+            serde_json::json!({"file_path": "/work/demo/c.rs"}),
+        ),
+        tool_call(
+            "t5",
+            "NotebookEdit",
+            serde_json::json!({"notebook_path": "/work/demo/n.ipynb"}),
+        ),
+        tool_call(
+            "t6",
+            "Read",
+            serde_json::json!({"file_path": format!("{long}one.rs")}),
+        ),
+        tool_call(
+            "t7",
+            "Read",
+            serde_json::json!({"file_path": format!("{long}two.rs")}),
+        ),
+        tool_call(
+            "t8",
+            "Grep",
+            serde_json::json!({"pattern": "x", "path": "/work/demo"}),
+        ),
+        tool_call(
+            "t9",
+            "Bash",
+            serde_json::json!({"command": "sed -i s/a/b/ MARKER.rs"}),
+        ),
+    ];
+    home.write(&format!("{SLUG}/s10.jsonl"), lines.join("\n"));
+    let se = read_all(&home).remove(0);
+    let got = touched(&se);
+    assert_eq!(
+        &got[..5],
+        [
+            ("/work/demo/a.rs".to_owned(), true, false),
+            ("/work/demo/a.rs".to_owned(), true, false),
+            ("/work/demo/b.rs".to_owned(), true, false),
+            ("/work/demo/c.rs".to_owned(), false, false),
+            ("/work/demo/n.ipynb".to_owned(), true, false),
+        ],
+        "the repeated edit of a.rs is two events"
+    );
+    assert_eq!(got.len(), 7, "a search and a shell call touch nothing");
+    assert_ne!(got[5].0, got[6].0, "paths are kept whole, not cut at 80");
+    assert!(got[5].0.len() > 80);
+    let files = agentlens_core::analyzers::flow::files(&se).unwrap();
+    assert_eq!((files.written, files.read, files.measured), (3, 3, false));
+}
