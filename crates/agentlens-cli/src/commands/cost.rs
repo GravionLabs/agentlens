@@ -136,6 +136,15 @@ fn session_money(s: &SessionCost) -> String {
     }
 }
 
+/// AI credits (their own unit, never USD); nothing when the client recorded none.
+fn credits(v: f64) -> String {
+    if v > 0.0 {
+        format!("{v:.2}")
+    } else {
+        String::new()
+    }
+}
+
 fn duration(ms: Option<u64>) -> String {
     let Some(ms) = ms else {
         return "n/a".into();
@@ -158,12 +167,13 @@ fn session_table(
     } else {
         top.min(r.sessions.len())
     };
+    let with_credits = r.sessions.iter().any(|s| s.ai_credits > 0.0);
     let rows: Vec<Vec<String>> = r
         .sessions
         .iter()
         .take(shown)
         .map(|s| {
-            vec![
+            let mut row = vec![
                 s.session.clone(),
                 s.source.id().to_owned(),
                 s.project
@@ -187,38 +197,39 @@ fn session_table(
                 s.subagent_share()
                     .map(|v| format!("{:.0}%", v * 100.0))
                     .unwrap_or_else(|| "n/a".into()),
-                output::bound(s.commits, s.outcome_measured),
-                output::bound(s.pull_requests, s.outcome_measured),
-            ]
+            ];
+            if with_credits {
+                row.push(credits(s.ai_credits));
+            }
+            row.push(output::bound(s.commits, s.outcome_measured));
+            row.push(output::bound(s.pull_requests, s.outcome_measured));
+            row
         })
         .collect();
-    println!(
-        "{}",
-        output::table(
-            &[
-                "session",
-                "source",
-                "project",
-                "started",
-                "issue",
-                "models",
-                "duration",
-                "requests",
-                "main",
-                "peak context",
-                "input",
-                "cache read",
-                "cache write",
-                "output",
-                "cost",
-                "subagent share",
-                "commits",
-                "pull requests",
-            ],
-            rows,
-            6
-        )
-    );
+    let mut header = vec![
+        "session",
+        "source",
+        "project",
+        "started",
+        "issue",
+        "models",
+        "duration",
+        "requests",
+        "main",
+        "peak context",
+        "input",
+        "cache read",
+        "cache write",
+        "output",
+        "cost",
+        "subagent share",
+    ];
+    if with_credits {
+        header.push("AI credits");
+    }
+    header.push("commits");
+    header.push("pull requests");
+    println!("{}", output::table(&header, rows, 6));
     if shown < r.sessions.len() {
         println!(
             "{} more rows; use --top 0, --format json or csv to see them all.",
@@ -327,11 +338,12 @@ pub fn run(
         }
         Format::Table => {
             let total = r.total.total_usd();
+            let with_credits = r.total.ai_credits > 0.0;
             let mut rows: Vec<Vec<String>> = r
                 .rows
                 .iter()
                 .map(|x| {
-                    vec![
+                    let mut row = vec![
                         x.key.clone(),
                         output::number(x.requests),
                         display.count(x.input + x.cache_read + x.cache_write),
@@ -343,10 +355,14 @@ pub fn run(
                         } else {
                             String::new()
                         },
-                    ]
+                    ];
+                    if with_credits {
+                        row.push(credits(x.ai_credits));
+                    }
+                    row
                 })
                 .collect();
-            rows.push(vec![
+            let mut total_row = vec![
                 "total".into(),
                 output::number(r.total.requests),
                 display.count(r.total.input + r.total.cache_read + r.total.cache_write),
@@ -358,23 +374,22 @@ pub fn run(
                 } else {
                     String::new()
                 },
-            ]);
-            println!(
-                "{}",
-                output::table(
-                    &[
-                        label,
-                        "requests",
-                        "input",
-                        "output",
-                        "cost",
-                        "share",
-                        "premium requests"
-                    ],
-                    rows,
-                    1
-                )
-            );
+            ];
+            let mut header = vec![
+                label,
+                "requests",
+                "input",
+                "output",
+                "cost",
+                "share",
+                "premium requests",
+            ];
+            if with_credits {
+                total_row.push(credits(r.total.ai_credits));
+                header.push("AI credits");
+            }
+            rows.push(total_row);
+            println!("{}", output::table(&header, rows, 1));
             println!(
                 "Cost without `~` was reported by the client; `~` was computed from the price table (ADR 0002). Cache writes are priced as 5-minute cache writes."
             );
@@ -402,6 +417,11 @@ pub fn run(
             if r.total.premium_requests > 0.0 {
                 println!(
                     "Premium requests are a plan allowance, not money, and are not part of the cost."
+                );
+            }
+            if with_credits {
+                println!(
+                    "AI credits were reported by the client (measured). They are not USD and are not part of the cost."
                 );
             }
         }

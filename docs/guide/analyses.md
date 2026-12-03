@@ -191,6 +191,8 @@ Requests, tokens and cost per model. Cost the client reported (OpenCode) is show
 
 GitHub Copilot premium requests are shown separately; they are a plan allowance, not money, so treat Copilot cost as a comparison figure, not an invoice.
 
+GitHub Copilot CLI AI credits are shown apart too: the `ai_credits` field of every row (per model, project, branch, issue and session, and in the total), a column in the table, CSV and the application, and the MCP tool `cost`. They are measured (the client recorded them), they are not USD, and they are never added to the measured or estimated cost. A request without credits (the client recorded none, or `0`) shows nothing, not 0; the column appears only when a row has credits. A request with credits whose model has no list price still counts as unpriced for the USD columns.
+
 ## Efficiency
 
 ```sh

@@ -17,7 +17,8 @@ description: "A change here changes the CLI JSON, the MCP results and the applic
           "measured_usd": 0.0,
           "estimated_usd": 0.27149999999999996,
           "unpriced_requests": 30,
-          "premium_requests": 1.0
+          "premium_requests": 1.0,
+          "ai_credits": 0.0
         }
       ],
       "total": {
@@ -30,7 +31,8 @@ description: "A change here changes the CLI JSON, the MCP results and the applic
         "measured_usd": 0.0,
         "estimated_usd": 0.27149999999999996,
         "unpriced_requests": 30,
-        "premium_requests": 1.0
+        "premium_requests": 1.0,
+        "ai_credits": 0.0
       },
       "unpriced_models": {
         "claude-test-1": 29,

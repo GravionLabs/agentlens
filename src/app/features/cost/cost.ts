@@ -41,6 +41,7 @@ export interface CostView {
   /** Only computed prices: shown with the estimate colour (the tilde is in `costText`). */
   estimated: boolean;
   premium: number;
+  credits: number;
   /** Only grouped by session: raw counts to sort by (`null` is n/a) and the text with a tilde. */
   commits?: number | null;
   commitsText?: string;
@@ -66,6 +67,7 @@ export function sessionView(s: SessionCost): CostView {
     estimated_usd: s.estimated_usd,
     unpriced_requests: s.unpriced_requests,
     premium_requests: 0,
+    ai_credits: s.ai_credits,
   });
   return {
     ...base,
@@ -87,6 +89,7 @@ export function costView(r: CostRow): CostView {
     costText: money(r),
     estimated: r.estimated_usd > 0 && r.measured_usd === 0,
     premium: r.premium_requests,
+    credits: r.ai_credits,
   };
 }
 
@@ -161,6 +164,11 @@ const GROUPS: { id: By; label: string }[] = [
 
 /** How the core starts the error of a what-if model it cannot price. */
 const WHAT_IF_ERROR = "no price for the what-if model";
+
+/** AI credits with two decimals; nothing when the client recorded none (never `0.00`). */
+export function credits(v: number): string {
+  return v > 0 ? v.toFixed(2) : "";
+}
 
 /** `$1.50`, `~$1.50` for computed values, `$1.50 + ~$2.00` for a mix, `unpriced` without any price. */
 export function money(r: CostRow): string {
@@ -322,6 +330,9 @@ export class Cost {
     ...(this.rows().some((r) => r.premium_requests > 0)
       ? [{ field: "premium", header: "Premium requests", align: "right" as const, sortable: true }]
       : []),
+    ...(this.rows().some((r) => r.ai_credits > 0)
+      ? [{ field: "credits", header: "AI credits", align: "right" as const, sortable: true }]
+      : []),
     ...(this.by() === "session"
       ? [
           { field: "commits", header: "Commits", align: "right" as const, sortable: true },
@@ -336,6 +347,7 @@ export class Cost {
   ]);
 
   protected readonly usd = usd;
+  protected readonly credits = credits;
   protected readonly signedUsd = signedUsd;
   protected readonly sort = nullsLast;
 

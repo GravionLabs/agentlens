@@ -1972,7 +1972,7 @@ fn cost_by_session_has_a_row_per_session_and_top_limits_only_the_table() {
         csv.lines()
             .next()
             .unwrap()
-            .ends_with("subagent_share,commits,pull_requests,outcome_measured"),
+            .ends_with("subagent_share,ai_credits,commits,pull_requests,outcome_measured"),
         "{csv}"
     );
     let table = agentlens(&home)
