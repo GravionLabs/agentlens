@@ -61,11 +61,13 @@ import { SOURCES, type Answer, type EfficiencyReport, type SourceId } from "../c
     /*
      * The header height is fixed, so the bar cannot wrap. Where the fields no longer fit side by
      * side (the custom period adds two more), they give up their minimum widths and shrink
-     * together, and the switch drops its text: nothing is clipped or overlaps.
+     * together, and the switch drops its text: nothing is clipped or overlaps. The container is
+     * the bar itself, not the window (it shares the header with the nav rail, the title and the
+     * refresh button), so the directory field keeps its 16rem minimum here: its placeholder
+     * stays whole at a 1280 px window and the other fields shrink around it.
      */
     @container (max-width: 70rem) {
-      .field,
-      .field.project,
+      .field:not(.project),
       .field.last,
       .range {
         flex: 1 1 0;
