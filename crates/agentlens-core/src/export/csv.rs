@@ -245,9 +245,12 @@ fn credits(v: f64) -> String {
     }
 }
 
-/// `cost`: one row per group; `label` names the first column (`model`, `project`, ...).
+/// `cost`: one row per group; `label` names the first column (`model`, `project`, ...). Every
+/// grouping but `model` has the commits, pull requests and the cost per result; an unknown value is
+/// an empty field, never 0.
 pub fn cost(rows: &[CostRow], label: &str) -> Result<String, CsvError> {
-    let header = [
+    let with_outcome = label != "model";
+    let mut header = vec![
         label,
         "requests",
         "input_tokens",
@@ -260,10 +263,19 @@ pub fn cost(rows: &[CostRow], label: &str) -> Result<String, CsvError> {
         "premium_requests",
         "ai_credits",
     ];
+    if with_outcome {
+        header.extend([
+            "commits",
+            "pull_requests",
+            "outcome_measured",
+            "usd_per_commit",
+            "usd_per_pull_request",
+        ]);
+    }
     let body = rows
         .iter()
         .map(|x| {
-            vec![
+            let mut cells = vec![
                 x.key.clone(),
                 x.requests.to_string(),
                 x.input.to_string(),
@@ -275,7 +287,23 @@ pub fn cost(rows: &[CostRow], label: &str) -> Result<String, CsvError> {
                 x.unpriced_requests.to_string(),
                 x.premium_requests.to_string(),
                 credits(x.ai_credits),
-            ]
+            ];
+            if with_outcome {
+                cells.extend([
+                    x.commits.map(|v| v.to_string()).unwrap_or_default(),
+                    x.pull_requests.map(|v| v.to_string()).unwrap_or_default(),
+                    x.outcome_measured
+                        .map(|v| v.to_string())
+                        .unwrap_or_default(),
+                    x.usd_per_commit
+                        .map(|v| format!("{v:.6}"))
+                        .unwrap_or_default(),
+                    x.usd_per_pull_request
+                        .map(|v| format!("{v:.6}"))
+                        .unwrap_or_default(),
+                ]);
+            }
+            cells
         })
         .collect();
     write(&header, body)
@@ -308,6 +336,8 @@ pub fn session_cost(rows: &[SessionCost]) -> Result<String, CsvError> {
         "commits",
         "pull_requests",
         "outcome_measured",
+        "usd_per_commit",
+        "usd_per_pull_request",
     ];
     let body = rows
         .iter()
@@ -351,6 +381,12 @@ pub fn session_cost(rows: &[SessionCost]) -> Result<String, CsvError> {
                 // Empty for a source that records neither: no data, not "estimated".
                 s.commits
                     .map(|_| s.outcome_measured.to_string())
+                    .unwrap_or_default(),
+                s.usd_per_commit
+                    .map(|v| format!("{v:.6}"))
+                    .unwrap_or_default(),
+                s.usd_per_pull_request
+                    .map(|v| format!("{v:.6}"))
                     .unwrap_or_default(),
             ]
         })

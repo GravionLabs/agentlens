@@ -203,6 +203,14 @@ export const GLOSSARY: GlossaryEntry[] = [
     long: "What a session delivered: its commits and pull requests. Copilot CLI records them in its session store (measured). For Claude Code and OpenCode, and for a Copilot CLI session without store rows, they are the shell calls that ran git commit (not --amend) or gh pr create and did not fail: a lower bound, marked with a tilde, because a commit made by a script or outside the session is not seen. VS Code Copilot and OpenTelemetry record neither: n/a. Only the counts are kept, never a message, hash or title.",
   },
   {
+    id: "cost-per-commit",
+    term: "Cost per commit",
+    group: "Cost",
+    short:
+      "The cost of a row divided by its commits (or pull requests); ~ means an estimate, n/a means unknown.",
+    long: "The cost of the row (measured plus estimated) divided by the commits its sessions delivered, and the same per pull request. n/a when there is no commit or no request has a price, never 0. A tilde marks it when a part of the cost is estimated or a count was read from tool calls (a lower bound, so the cost per result is an upper bound). A squash merge and a commit made outside the session are not seen. Shown for the groupings by project, branch, issue and session, not by model. In a row that mixes in VS Code Copilot or OpenTelemetry sessions, the counts leave those sessions out and the cost does not.",
+  },
+  {
     id: "files-touched",
     term: "Files of a session",
     group: "Flow",
