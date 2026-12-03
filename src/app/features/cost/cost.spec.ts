@@ -31,6 +31,7 @@ const row = (over: Partial<CostRow>): CostRow => ({
   estimated_usd: 0,
   unpriced_requests: 0,
   premium_requests: 0,
+  ai_credits: 0,
   ...over,
 });
 
@@ -229,6 +230,26 @@ describe("Cost table on helix", () => {
     expect(withPremium.el.querySelector("hx-data-table thead")!.textContent).toContain(
       "Premium requests",
     );
+  });
+
+  it("shows the AI credits column and the total only when a row has credits, apart from the cost", async () => {
+    const without = await render();
+    expect(without.el.querySelector("hx-data-table thead")!.textContent).not.toContain(
+      "AI credits",
+    );
+    expect(without.el.querySelector(".total")!.textContent).not.toContain("AI credits");
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({
+      providers: [{ provide: Ipc, useClass: FakeIpc }, provideRouter([])],
+    });
+    rows = [row({ key: "model-d", requests: 3, ai_credits: 0.256 }), ...baseRows];
+    const withCredits = await render();
+    const text = withCredits.el.querySelector("hx-data-table")!.textContent!;
+    expect(withCredits.el.querySelector("hx-data-table thead")!.textContent).toContain(
+      "AI credits",
+    );
+    expect(text).toContain("0.26");
+    expect(withCredits.el.querySelector(".total")!.textContent).toContain("0.26 AI credits");
   });
 
   it("pages above 50 rows and shows everything on one page below", async () => {

@@ -12,7 +12,8 @@
       from the session's <code>git commit</code> and <code>gh pr create</code> tool calls, so at
       least that many (<app-term id="delivered">delivered</app-term>). Cache writes are priced as
       5-minute writes. <app-term id="premium">Premium requests</app-term> are a plan allowance, not
-      money.
+      money. <app-term id="ai-credits">AI credits</app-term> are measured and shown apart from the
+      cost.
     </p>
   </app-page-header>
   <form class="controls" (submit)="apply($event)">
@@ -113,6 +114,7 @@
       <span [class.est]="row.estimated">{{ row.costText }}</span>
     </ng-template>
     <ng-template hxCell="premium" let-value="value">{{ value > 0 ? value : "" }}</ng-template>
+    <ng-template hxCell="credits" let-value="value">{{ credits(value) }}</ng-template>
     <ng-template hxCell="commits" let-row>
       <span [class.est]="row.commits !== null && row.commitsText.startsWith('~')">{{
         row.commitsText
@@ -130,6 +132,9 @@
       <span [class.est]="t.estimated_usd > 0 && t.measured_usd === 0">{{ money(t) }}</span>
       @if (t.premium_requests > 0) {
         , {{ t.premium_requests }} premium requests
+      }
+      @if (t.ai_credits > 0) {
+        , {{ credits(t.ai_credits) }} AI credits
       }
     </p>
   }

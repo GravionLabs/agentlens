@@ -17,7 +17,7 @@ Every token or cost value in AgentLens is either **measured** or **estimated**, 
 
 ## What is measured
 
-Token usage of a request (input, output, cache read and write), the context size at each request, cost that the client reported, tool outcomes and durations.
+Token usage of a request (input, output, cache read and write), the context size at each request, cost that the client reported, tool outcomes and durations. The AI credits that Copilot CLI records per request are measured too, but they are their own unit, not USD: `cost` shows them apart (the `ai_credits` field and column) and they are never added to `measured_usd` or `estimated_usd`.
 
 ## In files and in the MCP server
 

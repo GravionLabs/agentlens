@@ -48,6 +48,7 @@ const TITLES: Record<FindingKind, string> = {
   "context-hygiene": "Context hygiene",
   "cache-expiry": "Cache expiry",
   "skill-quality": "Skill quality",
+  "stuck-session": "Stuck sessions",
   "no-outcome": "No outcome",
 };
 

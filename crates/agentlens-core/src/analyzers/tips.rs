@@ -150,6 +150,10 @@ fn headline(f: &Finding, share: Option<f64>) -> String {
         FindingKind::CacheExpiry => {
             format!("Context written to the cache again after a pause: {s}{tail}")
         }
+        FindingKind::StuckSession => format!(
+            "{} that ran long without a result: {s}{tail}",
+            plural(c, "session", "sessions")
+        ),
         FindingKind::SkillQuality => format!(
             "{} with signs of a problem: {s}{tail}",
             plural(c, "skill", "skills")
@@ -706,6 +710,14 @@ mod tests {
         let t = &tips(&a, &[], Some(10.0), 0, 5).tips[0];
         assert_eq!(t.action, FindingKind::CacheExpiry.action());
         assert!(t.targets[0].steps.is_empty());
+    }
+
+    #[test]
+    fn a_stuck_session_finding_has_a_headline_without_a_saving() {
+        let f = finding(1, FindingKind::StuckSession, 0, None, &["a", "b"]);
+        assert!(headline(&f, None).starts_with("2 sessions that ran long without a result"));
+        let one = finding(1, FindingKind::StuckSession, 0, None, &["a"]);
+        assert!(headline(&one, None).starts_with("1 session that ran long without a result"));
     }
 
     #[test]

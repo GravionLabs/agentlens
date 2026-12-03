@@ -28,6 +28,7 @@ fn title(f: &Finding) -> String {
         FindingKind::SkillQuality => format!("Skill quality ({})", f.count),
         FindingKind::NoOutcome => format!("No outcome ({})", f.count),
         FindingKind::ContextHygiene => format!("Context hygiene ({})", f.count),
+        FindingKind::StuckSession => format!("Stuck sessions ({})", f.count),
     }
 }
 
