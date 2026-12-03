@@ -1346,14 +1346,31 @@ pub fn no_outcome_use(sessions: &[SessionEvents]) -> NoOutcomeUse {
     out
 }
 
+/// What a [`ModelMixRow`] ranks its models by.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum MixBasis {
+    /// The list input price of the price table; the row has a saving in USD.
+    #[default]
+    ListPrice,
+    /// The measured AI credits per weighted input token; the row has no saving in USD.
+    Credits,
+}
+
 /// The small requests of the costliest model of one client, and what the next cheaper model would have cost.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ModelMixRow {
     pub source: Option<Source>,
-    /// The model with the highest list input price that ran at this client.
+    pub basis: MixBasis,
+    /// The model with the highest list input price (or, for [`MixBasis::Credits`], the highest rate of
+    /// measured AI credits per token) that ran at this client.
     pub model: String,
-    /// The next lower list price among the models that ran at this client.
+    /// The next lower list price (or credit rate) among the models that ran at this client.
     pub cheaper: String,
+    /// For [`MixBasis::Credits`]: the rate of `model` divided by the rate of `cheaper`.
+    pub ratio: f64,
+    /// For [`MixBasis::Credits`]: the AI credits of the small requests, and of all requests of the client.
+    pub credits: f64,
+    pub client_credits: f64,
     /// All requests of `model`, main agent and subagents.
     pub requests: u64,
     /// Those with `output < SMALL_OUTPUT_TOKENS` and `total_input() < SMALL_CONTEXT_TOKENS`.
@@ -1408,7 +1425,8 @@ fn priciest(models: &BTreeMap<String, f64>, below: Option<f64>) -> Option<(&Stri
 /// ran in the period, the cheaper one the next lower list price among the priced models that ran there; a
 /// client with one priced model has no pair. A request's model is `Usage.model`, else the session's. The
 /// saving of a small request is `PriceTable::compute(costliest) - PriceTable::compute(cheaper)` on its own
-/// tokens.
+/// tokens. A client without such a pair is ranked by measured AI credits per weighted input token
+/// instead (no USD saving); the two bases are never mixed.
 pub fn model_mix_saving(sessions: &[SessionEvents], prices: &PriceTable) -> ModelMixUse {
     let model_of =
         |se: &SessionEvents, u: &Usage| u.model.clone().or_else(|| se.session.model.clone());
@@ -1443,6 +1461,52 @@ pub fn model_mix_saving(sessions: &[SessionEvents], prices: &PriceTable) -> Mode
             pairs.insert(*source, (top.clone(), cheaper.clone()));
         }
     }
+    // A client without a pair of list-priced models: rank its models by measured credits per weighted
+    // input token. The two bases are never mixed within a client.
+    let weighted = |u: &Usage| {
+        u.input as f64 * INPUT_WEIGHT
+            + u.cache_write as f64 * CACHE_WRITE_WEIGHT
+            + u.cache_read as f64 * CACHE_READ_WEIGHT
+    };
+    // Per client and model: (credits, weighted input) of the requests that carry credits.
+    let mut spent: BTreeMap<Source, BTreeMap<String, (f64, f64)>> = BTreeMap::new();
+    let mut client_credits: BTreeMap<Source, f64> = BTreeMap::new();
+    for se in sessions {
+        let source = se.session.source;
+        if pairs.contains_key(&source) {
+            continue;
+        }
+        for e in &se.events {
+            let EventKind::Usage(u) = &e.kind else {
+                continue;
+            };
+            let (Some(credits), Some(model)) = (u.ai_credits, model_of(se, u)) else {
+                continue;
+            };
+            let entry = spent
+                .entry(source)
+                .or_default()
+                .entry(model)
+                .or_insert((0.0, 0.0));
+            entry.0 += credits;
+            entry.1 += weighted(u);
+            *client_credits.entry(source).or_insert(0.0) += credits;
+        }
+    }
+    // Per client: (costliest, cheaper, rate of the costliest / rate of the cheaper).
+    let mut credit_pairs: BTreeMap<Source, (String, String, f64)> = BTreeMap::new();
+    for (source, models) in &spent {
+        let rates: BTreeMap<String, f64> = models
+            .iter()
+            .filter(|(_, (c, w))| *c > 0.0 && *w > 0.0)
+            .map(|(m, (c, w))| (m.clone(), c / w))
+            .collect();
+        if let Some((top, rate)) = priciest(&rates, None)
+            && let Some((cheaper, lower)) = priciest(&rates, Some(rate))
+        {
+            credit_pairs.insert(*source, (top.clone(), cheaper.clone(), rate / lower));
+        }
+    }
     let mut rows: BTreeMap<Source, ModelMixRow> = BTreeMap::new();
     for se in sessions {
         let source = se.session.source;
@@ -1452,6 +1516,32 @@ pub fn model_mix_saving(sessions: &[SessionEvents], prices: &PriceTable) -> Mode
             };
             let small = u.output < SMALL_OUTPUT_TOKENS && u.total_input() < SMALL_CONTEXT_TOKENS;
             let model = model_of(se, u);
+            if let Some((top, cheaper, ratio)) = credit_pairs.get(&source) {
+                if model.as_deref() != Some(top.as_str()) {
+                    continue;
+                }
+                let row = rows.entry(source).or_insert_with(|| ModelMixRow {
+                    source: Some(source),
+                    basis: MixBasis::Credits,
+                    model: top.clone(),
+                    cheaper: cheaper.clone(),
+                    ratio: *ratio,
+                    client_credits: client_credits.get(&source).copied().unwrap_or(0.0),
+                    measured: true,
+                    ..ModelMixRow::default()
+                });
+                row.requests += 1;
+                if small {
+                    row.small_requests += 1;
+                    row.subagent_requests += u64::from(u.subagent);
+                    row.measured &= u.measured;
+                    row.input_tokens += u.input;
+                    row.cache_read += u.cache_read;
+                    row.cache_write += u.cache_write;
+                    row.credits += u.ai_credits.unwrap_or(0.0);
+                }
+                continue;
+            }
             if model.as_deref().and_then(list_price).is_none() {
                 out.unpriced_requests += u64::from(small);
                 continue;
@@ -2561,37 +2651,61 @@ pub fn analyze_with(
         findings.push((f, split.weight()));
     }
 
-    // Small requests on the costliest model of a client, next to the cheaper model it also ran.
-    let mut mix: Vec<&ModelMixRow> = model_mix
-        .rows
-        .iter()
-        .filter(|r| r.small_requests >= MIN_MODEL_MIX_REQUESTS)
-        .collect();
-    let mix_usd: f64 = mix.iter().map(|r| r.usd).sum();
-    if !mix.is_empty() && mix_usd > 0.0 && mix_usd >= MIN_MODEL_MIX_SHARE * model_mix.period_usd {
-        mix.sort_by(|a, b| b.usd.total_cmp(&a.usd).then_with(|| a.model.cmp(&b.model)));
+    // Small requests on the costliest model of a client, next to the cheaper model it also ran. A client
+    // whose models have a list price is ranked by USD; one without, by measured AI credits per token.
+    let small_rows = |basis: MixBasis| -> Vec<&ModelMixRow> {
+        model_mix
+            .rows
+            .iter()
+            .filter(|r| r.basis == basis && r.small_requests >= MIN_MODEL_MIX_REQUESTS)
+            .collect()
+    };
+    let mut list_rows = small_rows(MixBasis::ListPrice);
+    let list_usd: f64 = list_rows.iter().map(|r| r.usd).sum();
+    if !(list_usd > 0.0 && list_usd >= MIN_MODEL_MIX_SHARE * model_mix.period_usd) {
+        list_rows.clear();
+    }
+    let mix_usd = if list_rows.is_empty() { 0.0 } else { list_usd };
+    let mut credit_rows = small_rows(MixBasis::Credits);
+    credit_rows.retain(|r| r.credits > 0.0 && r.credits >= MIN_MODEL_MIX_SHARE * r.client_credits);
+    if !list_rows.is_empty() || !credit_rows.is_empty() {
+        list_rows.sort_by(|a, b| b.usd.total_cmp(&a.usd).then_with(|| a.model.cmp(&b.model)));
+        credit_rows.sort_by(|a, b| {
+            b.ratio
+                .total_cmp(&a.ratio)
+                .then_with(|| a.model.cmp(&b.model))
+        });
+        let mix: Vec<&ModelMixRow> = list_rows.iter().chain(&credit_rows).copied().collect();
         let pct = |part: u64, whole: u64| share(part, whole).unwrap_or(0.0) * 100.0;
         let items: Vec<Item> = mix
             .iter()
             .take(TOP)
-            .map(|r| Item {
-                name: r.model.clone(),
-                tokens: Tokens {
-                    count: r.tokens(),
-                    measured: r.measured,
-                },
-                requests: r.small_requests,
-                detail: format!(
-                    "{} of {} requests small ({:.1}%), {:.1}% of them by subagents; ~${:.2} saved on {}",
-                    n(r.small_requests),
-                    n(r.requests),
-                    pct(r.small_requests, r.requests),
-                    pct(r.subagent_requests, r.small_requests),
-                    r.usd,
-                    r.cheaper
-                ),
-                referenced_by: Vec::new(),
-                session_id: None,
+            .map(|r| {
+                let basis = match r.basis {
+                    MixBasis::ListPrice => format!("~${:.2} saved on {}", r.usd, r.cheaper),
+                    MixBasis::Credits => format!(
+                        "costliest by measured AI credits per token, {:.1} times {}",
+                        r.ratio, r.cheaper
+                    ),
+                };
+                Item {
+                    name: r.model.clone(),
+                    tokens: Tokens {
+                        count: r.tokens(),
+                        measured: r.measured,
+                    },
+                    requests: r.small_requests,
+                    detail: format!(
+                        "{} of {} requests small ({:.1}%), {:.1}% of them by subagents; {}",
+                        n(r.small_requests),
+                        n(r.requests),
+                        pct(r.small_requests, r.requests),
+                        pct(r.subagent_requests, r.small_requests),
+                        basis
+                    ),
+                    referenced_by: Vec::new(),
+                    session_id: None,
+                }
             })
             .collect();
         let tokens: u64 = mix.iter().map(|r| r.tokens()).sum();
@@ -2608,21 +2722,37 @@ pub fn analyze_with(
         f.share_of_total_tokens = share(tokens, total_tokens.count);
         f.impact = Impact {
             saving: Tokens::estimated(0),
-            saving_usd: Some(mix_usd),
+            saving_usd: (!list_rows.is_empty()).then_some(mix_usd),
             confidence: Confidence::Inferred,
         };
-        f.notes.push(format!(
-            "A request is small with fewer than {} output tokens and fewer than {} tokens of input. The saving is what the same tokens would have cost on the next cheaper model that ran in the same client, {:.1}% of the period's cost (~${:.2}); it assumes that model could have answered them, so it is inferred. A model switch saves cost, not tokens.",
+        let small_def = format!(
+            "A request is small with fewer than {} output tokens and fewer than {} tokens of input.",
             n(SMALL_OUTPUT_TOKENS),
-            n(SMALL_CONTEXT_TOKENS),
-            mix_usd / model_mix.period_usd * 100.0,
-            model_mix.period_usd
-        ));
+            n(SMALL_CONTEXT_TOKENS)
+        );
+        if !list_rows.is_empty() {
+            f.notes.push(format!(
+                "{small_def} The saving is what the same tokens would have cost on the next cheaper model that ran in the same client, {:.1}% of the period's cost (~${:.2}); it assumes that model could have answered them, so it is inferred. A model switch saves cost, not tokens.",
+                mix_usd / model_mix.period_usd * 100.0,
+                model_mix.period_usd
+            ));
+        }
+        if !credit_rows.is_empty() {
+            f.notes.push(format!(
+                "{}The ranking of {} rests on the AI credits the client measured per weighted input token, not on a list price. Credits are not USD, so there is no saving in USD for these rows. The same assumption holds: the cheaper model could have answered the small requests, so it is inferred. A model switch saves cost, not tokens.",
+                if list_rows.is_empty() {
+                    format!("{small_def} ")
+                } else {
+                    String::new()
+                },
+                if list_rows.is_empty() { "these rows" } else { "the rows by credits" },
+            ));
+        }
         if !measured {
             f.notes
                 .push("Some requests are estimated, not reported by the client.".to_owned());
         }
-        if model_mix.unpriced_requests > 0 {
+        if model_mix.unpriced_requests > 0 && !list_rows.is_empty() {
             f.notes.push(format!(
                 "{} small requests had no price for their model; they are not in the saving.",
                 n(model_mix.unpriced_requests)
@@ -4830,6 +4960,101 @@ mod tests {
         let m = model_mix_saving(&[requests("s", &reqs), other], &mix_prices());
         assert_eq!(m.rows.len(), 1);
         assert_eq!(m.rows[0].source, Some(Source::ClaudeCode));
+    }
+
+    /// A Copilot CLI session of requests of `input` tokens with these credits: (model, input, credits).
+    fn credited(id: &str, source: Source, reqs: &[(&str, u64, Option<f64>)]) -> SessionEvents {
+        let mut s = requests(
+            id,
+            &reqs
+                .iter()
+                .map(|&(m, i, _)| (m, i, 0, 0, false))
+                .collect::<Vec<_>>(),
+        );
+        s.session.source = source;
+        for (e, &(_, _, c)) in s.events.iter_mut().zip(reqs) {
+            if let EventKind::Usage(u) = &mut e.kind {
+                u.ai_credits = c;
+            }
+        }
+        s
+    }
+
+    /// 25 small requests on `gpt-6-luna` (0.003 credits per 1,000 tokens) and 5 on `mai-code-1.1-flash`
+    /// (0.001 per 1,000).
+    fn copilot_pair() -> Vec<(&'static str, u64, Option<f64>)> {
+        let mut reqs = vec![("gpt-6-luna", 1_000, Some(0.003)); 25];
+        reqs.extend(vec![("mai-code-1.1-flash", 1_000, Some(0.001)); 5]);
+        reqs
+    }
+
+    #[test]
+    fn models_without_a_list_price_are_ranked_by_measured_credits_per_token() {
+        let s = credited("c", Source::CopilotCli, &copilot_pair());
+        let a = mix_advice(&[s]);
+        let f = find(&a, FindingKind::ModelMix);
+        assert_eq!(f.impact.saving_usd, None);
+        assert_eq!(f.items[0].name, "gpt-6-luna");
+        let d = &f.items[0].detail;
+        assert!(d.contains("25 of 25 requests small"), "{d}");
+        assert!(
+            d.ends_with("costliest by measured AI credits per token, 3.0 times mai-code-1.1-flash"),
+            "{d}"
+        );
+        assert!(f.notes.iter().any(|n| n.contains("AI credits")
+            && n.contains("not USD")
+            && n.contains("could have answered")));
+        // No saving: it ranks after a finding with one.
+        assert_eq!(f.rank as usize, a.findings.len());
+    }
+
+    #[test]
+    fn the_credit_ranked_small_requests_are_not_counted_as_unpriced() {
+        let sessions = [credited("c", Source::CopilotCli, &copilot_pair())];
+        let m = model_mix_saving(&sessions, &mix_prices());
+        assert_eq!(m.unpriced_requests, 0);
+        assert_eq!(m.rows.len(), 1);
+        assert_eq!(m.rows[0].basis, MixBasis::Credits);
+    }
+
+    #[test]
+    fn a_list_priced_pair_and_a_credit_ranked_pair_show_both_rows() {
+        let mut reqs = small("big", 20, 0);
+        reqs.push(("mid", 1_000, 0, 0, false));
+        let a = mix_advice(&[
+            requests("s", &reqs),
+            credited("c", Source::CopilotCli, &copilot_pair()),
+        ]);
+        let f = find(&a, FindingKind::ModelMix);
+        assert_eq!(f.count, 2);
+        assert!(close(f.impact.saving_usd, 0.04), "{:?}", f.impact);
+        let names: Vec<&str> = f.items.iter().map(|i| i.name.as_str()).collect();
+        assert_eq!(names, ["big", "gpt-6-luna"]);
+    }
+
+    #[test]
+    fn credits_on_one_model_one_model_or_below_a_gate_are_no_credit_row() {
+        let none = |reqs: Vec<(&str, u64, Option<f64>)>| {
+            find_none(
+                &mix_advice(&[credited("c", Source::CopilotCli, &reqs)]),
+                FindingKind::ModelMix,
+            )
+        };
+        // One model.
+        assert!(none(vec![("gpt-6-luna", 1_000, Some(0.003)); 30]));
+        // Credits on one model only: the other has no rate.
+        let mut one = vec![("gpt-6-luna", 1_000, Some(0.003)); 25];
+        one.extend(vec![("mai-code-1.1-flash", 1_000, None); 5]);
+        assert!(none(one));
+        // Below 20 small requests on the costlier model.
+        let mut few = vec![("gpt-6-luna", 1_000, Some(0.003)); 19];
+        few.extend(vec![("mai-code-1.1-flash", 1_000, Some(0.001)); 5]);
+        assert!(none(few));
+        // The small requests are under 5% of the client's credits.
+        let mut share = vec![("gpt-6-luna", 1_000, Some(0.003)); 20];
+        share.push(("gpt-6-luna", 60_000, Some(180.0)));
+        share.push(("mai-code-1.1-flash", 1_000, Some(0.001)));
+        assert!(none(share));
     }
 
     // ---- context hygiene ----

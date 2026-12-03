@@ -166,7 +166,7 @@ Measured: every number behind the saving came from the client. Estimated: some w
 
 ### Model mix
 
-A request is small with fewer than 500 output tokens and fewer than 50,000 tokens of input. Per client, the costliest model is the one with the highest list input price among those that ran, the cheaper one the next lower price. The saving is what the same tokens would have cost on the cheaper model (an estimate, inferred), and the finding appears only with at least 20 small requests and a saving of at least 5% of the period's cost.
+A request is small with fewer than 500 output tokens and fewer than 50,000 tokens of input. Per client, the costliest model is the one with the highest list input price among those that ran, the cheaper one the next lower price. The saving is what the same tokens would have cost on the cheaper model (an estimate, inferred), and the finding appears only with at least 20 small requests and a saving of at least 5% of the period's cost. A client whose models have no list price (Copilot CLI, for example) is ranked by the AI credits the client measured per token instead: the costliest model is the one with the highest rate, and the row shows no saving in USD, because credits are not USD (it needs at least 20 small requests whose credits are at least 5% of the client's credits).
 
 ### Delegation
 
