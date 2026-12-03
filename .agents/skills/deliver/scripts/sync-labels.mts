@@ -11,9 +11,20 @@ export type Gh = (...args: string[]) => string;
 
 /** Returns the names of the labels it created. */
 export function syncLabels(gh: Gh, repo: string): string[] {
-  const list = JSON.parse(
-    gh('label', 'list', '--repo', repo, '--search', 'agent:', '--limit', '100', '--json', 'name'),
-  ) as { name: string }[];
+  // gh prints nothing (exit 0) when no label matches the search
+  const output = gh(
+    'label',
+    'list',
+    '--repo',
+    repo,
+    '--search',
+    'agent:',
+    '--limit',
+    '100',
+    '--json',
+    'name',
+  );
+  const list = (output.trim() ? JSON.parse(output) : []) as { name: string }[];
   const present = new Set(list.map((label) => label.name.toLowerCase()));
   const created: string[] = [];
   for (const stage of STAGES) {

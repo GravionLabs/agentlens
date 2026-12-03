@@ -1,6 +1,11 @@
 // The review of a delivered issue is its own session (`/deliver-review`, ADR 0009): its settings and the
 // verdict it writes to DELIVER_REVIEW_FILE. The file is written by an agent: it is validated, never trusted.
+import { mkdirSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import type { Executor } from './handover.mts';
 import { HARNESSES, type Harness } from './harness.mts';
+import { RISK_LEVELS } from './resolve-model.mts';
+import type { Item, Tracker } from './tracker.mts';
 
 export type Verdict = {
   verdict: 'approve' | 'changes';
@@ -35,6 +40,16 @@ export function parseVerdict(content: string): Verdict | undefined {
   return { verdict, findings, unmet } as Verdict;
 }
 
+/** The `comment` of the file content: the review text of a reviewer that posts none itself (`--no-comment`). */
+export function reviewerText(content: string): string | undefined {
+  try {
+    const value: unknown = JSON.parse(content);
+    return object(value) && text(value.comment) ? value.comment : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** The findings and unmet criteria as one line of the report, without control characters. */
 export function findingsLine(verdict: Verdict): string {
   const parts = [
@@ -45,8 +60,63 @@ export function findingsLine(verdict: Verdict): string {
   return line.length > 500 ? `${line.slice(0, 500)}…` : line;
 }
 
-/** The risk levels of an implementer result (`risk.level`). */
-export const RISK_LEVELS = ['low', 'medium', 'high'];
+// the sections of a Feature the review reads; `In scope` and `Out of scope` also come as headings of their own
+const FEATURE_SECTION = /^##\s+(scope|in scope|out of scope|acceptance criteria)\b/i;
+
+/**
+ * The text of `<nr>.feature.md`: title, URL and the Scope (with Out of scope) and Acceptance Criteria sections of
+ * the parent Feature. Everything else of its body is left out; a `## ` line in a code fence is no heading.
+ */
+export function featureText(feature: { title: string; url: string; body: string }): string {
+  const kept: string[] = [];
+  let keep = false;
+  let fence: string | undefined;
+  for (const line of feature.body.split(/\r?\n/)) {
+    const marker = /^\s*(`{3,}|~{3,})/.exec(line)?.[1];
+    if (marker) {
+      if (!fence) fence = marker;
+      else if (marker.startsWith(fence)) fence = undefined;
+    } else if (!fence && /^##?\s/.test(line)) keep = FEATURE_SECTION.test(line);
+    if (keep) kept.push(line);
+  }
+  const sections =
+    kept.join('\n').trim() || 'The Feature has no Scope or Acceptance Criteria section.';
+  return `# ${feature.title}\n\n${feature.url}\n\n${sections}\n`;
+}
+
+/**
+ * Writes the parent Feature of `item` to `<nr>.feature.md` in the run folder, for `--feature-file` of its review:
+ * the file, or `undefined` without a parent Feature. A failed read or write throws.
+ */
+export function writeFeatureFile(
+  tracker: Pick<Tracker, 'parentFeature'>,
+  item: Item,
+  runDir: string,
+): string | undefined {
+  const feature = tracker.parentFeature(item);
+  if (!feature) return undefined;
+  const file = path.join(runDir, `${item.id}.feature.md`);
+  mkdirSync(runDir, { recursive: true });
+  writeFileSync(file, featureText(feature));
+  return file;
+}
+
+export { RISK_LEVELS };
+
+/**
+ * The risk levels of review marks a resume may use (ADR 0013). A mark is no trusted source, so it may only raise: with
+ * a level from a result file every mark level counts (the highest wins), without one only a level above `medium`,
+ * the level a pull request without any counts as. A `low` mark is never the only source; a `high` one is never lost.
+ */
+export function markRisks(
+  marks: { risk?: string }[],
+  fromResult: (string | undefined)[],
+): string[] {
+  const known = fromResult.some((level) => level !== undefined);
+  return marks.flatMap(({ risk }) =>
+    risk && (known || RISK_LEVELS.indexOf(risk) > RISK_LEVELS.indexOf('medium')) ? [risk] : [],
+  );
+}
 
 /** A verdict the loop recorded on a pull request; `review` is the validated verdict of a `changes` mark. */
 export type ReviewMark = {
@@ -65,7 +135,12 @@ const VERDICT_LINE_MAX = 60_000;
  * The comment that records a verdict: the mark line, for `changes` the verdict as base64 JSON (agent text could
  * close an HTML comment), then one readable line. The risk token is left out without a level.
  */
-export function markBody(review: Verdict, head: string, risk?: string): string {
+export function markBody(
+  review: Verdict,
+  head: string,
+  risk?: string,
+  executor?: Executor,
+): string {
   const level = risk && RISK_LEVELS.includes(risk) ? ` risk=${risk}` : '';
   const lines = [`<!-- deliver-review: ${review.verdict} ${head}${level} -->`];
   if (review.verdict === 'changes') {
@@ -79,7 +154,8 @@ export function markBody(review: Verdict, head: string, risk?: string): string {
     if (encoded.length <= VERDICT_LINE_MAX)
       lines.push(`<!-- deliver-review-verdict: ${encoded} -->`);
   }
-  lines.push(`The deliver loop recorded the review verdict \`${review.verdict}\` for ${head}.`);
+  const writer = executor ? `${executor.name} run` : 'deliver loop';
+  lines.push(`The ${writer} recorded the review verdict \`${review.verdict}\` for ${head}.`);
   return lines.join('\n');
 }
 
@@ -102,21 +178,48 @@ export function parseMark(body: string): ReviewMark | undefined {
 
 export const REVIEW_KEYS = ['model', 'harness', 'effort'];
 
+export const RETRO_KEYS = ['enabled', 'model'];
+
+// a model name goes into the command line: never one that reads as an option
+const MODEL_NAME = /^[A-Za-z0-9][\w.:/[\]-]*$/;
+
+/**
+ * The settings of the retro session after a milestone: `--no-retro`, then `deliver.retro`; the model defaults to
+ * the one of the role `retro` (`defaultModel`). Throws an Error whose message names the wrong setting.
+ */
+export function retroSettings(input: {
+  disabled?: boolean;
+  config: unknown;
+  defaultModel: string;
+}): {
+  enabled: boolean;
+  model: string;
+} {
+  const config = object(input.config) ? input.config : {};
+  const enabled = config.enabled ?? true;
+  if (typeof enabled !== 'boolean') throw new Error('deliver.retro.enabled is true or false');
+  const model = config.model ?? input.defaultModel;
+  if (typeof model !== 'string' || !MODEL_NAME.test(model))
+    throw new Error('the retro model (deliver.retro.model) is no model name');
+  return { enabled: enabled && !input.disabled, model };
+}
+
 export type ReviewSettings = {
   harnessName: string;
   harness: Harness;
-  model: string;
+  /** Set by `--review-model` or `deliver.review.model`; else the role `review` decides per issue. */
+  model?: string;
   effort?: string;
 };
 
 /**
- * The settings of the review session: the flag, then `deliver.review`, else the harness of the implementer with
- * a model that is not the implementer's. Throws an Error whose message names the wrong setting.
+ * The settings of the review session: the flag, then `deliver.review`, else the harness of the implementer.
+ * Throws an Error whose message names the wrong setting.
  */
 export function reviewSettings(input: {
   flags: { model?: string; harness?: string };
   config: unknown;
-  implementer: { harnessName: string; model: string };
+  implementer: { harnessName: string };
 }): ReviewSettings {
   const config = object(input.config) ? input.config : {};
   const harnessName = String(
@@ -127,13 +230,8 @@ export function reviewSettings(input: {
       `unknown review harness "${harnessName}": one of ${Object.keys(HARNESSES).join(', ')}`,
     );
   const harness = HARNESSES[harnessName];
-  const [first, second] = harness.reviewModels;
-  // the same family counts as the same model: `claude-opus-…` and `opus`
-  const family = (model: string) => /fable|opus|sonnet|haiku/i.exec(model)?.[0].toLowerCase();
-  const other = family(input.implementer.model) === family(first) ? second : first;
-  const model = input.flags.model ?? config.model ?? other;
-  // a model name goes into the command line: never one that reads as an option
-  if (typeof model !== 'string' || !/^[A-Za-z0-9][\w.:/[\]-]*$/.test(model))
+  const model = input.flags.model ?? config.model;
+  if (model !== undefined && (typeof model !== 'string' || !MODEL_NAME.test(model)))
     throw new Error('the review model (--review-model, deliver.review.model) is no model name');
   const { effort } = config;
   if (effort !== undefined && !harness.efforts.includes(effort as string))

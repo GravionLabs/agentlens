@@ -167,8 +167,58 @@
         }
       }
     },
+    "models": {
+      "description": "Which model each role of a delivery run uses, also read from ~/.agents/config.json; read by resolve-model.mts of deliver.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "tiers": {
+          "description": "The model of each tier per harness.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "claude": { "$ref": "#/$defs/tierModels" },
+            "copilot": { "$ref": "#/$defs/tierModels" }
+          }
+        },
+        "roles": {
+          "description": "The tier of each role; tier = the tier of the issue.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "orchestrator": { "$ref": "#/$defs/roleTier" },
+            "triage": { "$ref": "#/$defs/roleTier" },
+            "planner": { "$ref": "#/$defs/roleTier" },
+            "implement": { "$ref": "#/$defs/roleTier" },
+            "review": { "$ref": "#/$defs/reviewRoleTier" },
+            "retro": { "$ref": "#/$defs/roleTier" },
+            "release": { "$ref": "#/$defs/roleTier" }
+          }
+        },
+        "effort": {
+          "description": "The reasoning effort of implementer sessions per tier (default: fast low, the others the harness default; none and minimal: copilot only).",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "fast": { "$ref": "#/$defs/effort" },
+            "standard": { "$ref": "#/$defs/effort" },
+            "strong": { "$ref": "#/$defs/effort" }
+          }
+        },
+        "reviewByRisk": {
+          "description": "The review tier per risk level of the pull request when roles.review is risk (default standard, standard, strong); a protected path, a large, binary or unreadable diff always gets strong.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "low": { "$ref": "#/$defs/tier" },
+            "medium": { "$ref": "#/$defs/tier" },
+            "high": { "$ref": "#/$defs/tier" }
+          }
+        }
+      }
+    },
     "deliver": {
-      "description": "Settings of deliver. Other keys of the old loop (roles, loopThreshold, parallel, sessionTimeoutMinutes) are ignored with a warning.",
+      "description": "Settings of deliver. Other keys of the old loop (roles, loopThreshold, sessionTimeoutMinutes) are ignored with a warning.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -186,8 +236,24 @@
           "description": "The agent CLI: claude (default) or copilot.",
           "enum": ["claude", "copilot"]
         },
+        "retro": {
+          "description": "The retro session of deliver-loop after the last merge of a milestone.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "description": "Run it (default true); --no-retro turns it off.",
+              "type": "boolean"
+            },
+            "model": {
+              "description": "Model of the retro session (default the model of the role retro).",
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
         "review": {
-          "description": "The review session of deliver-loop (deliver-review). Default: the implementer's harness with another model.",
+          "description": "The review session of deliver-loop (deliver-review). Default: the implementer's harness and the model of the role review.",
           "type": "object",
           "additionalProperties": false,
           "properties": {
@@ -211,6 +277,24 @@
           "type": "integer",
           "minimum": 0
         },
+        "parallel": {
+          "description": "How many role sessions (implementer, review, repair) deliver-loop runs at once per repository (per base branch), each issue in its own worktree; merges stay one at a time (default 1: one issue after the other). --parallel wins.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "maxSessions": {
+          "description": "The most role sessions an Objective run of deliver-loop runs at once across all its repositories (default 3); each repository also stays within parallel. A run of one repository ignores it. --max-sessions wins.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "leafFlow": {
+          "description": "How deliver-loop delivers one PBI or Bug: legacy (default) runs its own flow, step drives the step script of deliver-lead (leafStep) through child processes (references/orchestration.md of deliver, Leaf driver). Another value ends the run with exit 64 before a session starts.",
+          "enum": ["legacy", "step"]
+        },
+        "mergeRisk": {
+          "description": "The highest risk level of the implementer result the loop merges (default medium); a pull request above it is handed over. --merge-risk wins.",
+          "enum": ["low", "medium", "high"]
+        },
         "protectedPaths": {
           "description": "A pull request that changes one of these paths is not merged by the loop; replaces the default list.",
           "type": "array",
@@ -223,6 +307,31 @@
     }
   },
   "$defs": {
+    "modelName": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]*(\\[[A-Za-z0-9]+\\])?$"
+    },
+    "tier": {
+      "enum": ["fast", "standard", "strong"]
+    },
+    "effort": {
+      "enum": ["none", "minimal", "low", "medium", "high", "xhigh", "max"]
+    },
+    "roleTier": {
+      "enum": ["fast", "standard", "strong", "tier"]
+    },
+    "reviewRoleTier": {
+      "enum": ["fast", "standard", "strong", "tier", "risk"]
+    },
+    "tierModels": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "fast": { "$ref": "#/$defs/modelName" },
+        "standard": { "$ref": "#/$defs/modelName" },
+        "strong": { "$ref": "#/$defs/modelName" }
+      }
+    },
     "commands": {
       "oneOf": [
         {
