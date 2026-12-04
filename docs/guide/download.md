@@ -16,7 +16,7 @@ The [desktop application](application.md) comes as an installer. Their names car
 | macOS Apple silicon    | `.dmg`                             |
 | Windows x86_64         | setup `.exe`                       |
 
-The installers are not signed yet, so the systems warn on first start: on macOS open the app with a right click and choose Open (or allow it in System Settings, Privacy and Security), on Windows choose More info and Run anyway in SmartScreen, and make an AppImage executable (`chmod +x`) before running it. Once installed, the application [updates itself](../updater.md) when you click **Check for updates**.
+The macOS installer is signed and notarized, so macOS opens the application without a Gatekeeper warning. The Windows installer is not signed, so on Windows choose More info and Run anyway in SmartScreen on first start, and make an AppImage executable (`chmod +x`) before running it. Once installed, the application [updates itself](../updater.md) when you click **Check for updates**.
 
 ## The command line and the MCP server
 
