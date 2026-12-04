@@ -13,6 +13,7 @@
     ]
   },
   "deliver": {
-    "notifications": false
+    "notifications": false,
+    "requireReady": true
   }
 }
