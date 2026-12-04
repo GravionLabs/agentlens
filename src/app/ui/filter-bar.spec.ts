@@ -108,6 +108,14 @@ describe("FilterBar", () => {
     expect(filters.project()).toBe("/work/demo");
   });
 
+  it("gives the project field the wide slot and every control the small size", async () => {
+    const { el } = await render();
+    const project = el.querySelector<HTMLElement>("#filter-project")!;
+    expect(project.closest(".field")!.classList.contains("project")).toBe(true);
+    expect(project.getAttribute("placeholder")).toBe("Directory, or empty for all");
+    expect(project.classList.contains("hx-input-sm")).toBe(true);
+  });
+
   it("shows no custom inputs for a preset", async () => {
     const { el } = await render();
     expect(el.querySelector("hx-date-time-range-picker")).toBeNull();
@@ -222,6 +230,23 @@ describe("FilterBar", () => {
     clear[clear.length - 1].click();
     fixture.detectChanges();
     expect(filters.payload().roles).toEqual([]);
+  });
+
+  it("collapses at narrow widths: a container query frees the minimum widths", async () => {
+    const { fixture, el } = await render();
+    // jsdom has no layout; the rules live in the component styles, so check them there.
+    const css = [...document.querySelectorAll("style")].map((s) => s.textContent).join("\n");
+    expect(css).toMatch(/container-type:\s*inline-size/);
+    expect(css).toMatch(/@container \(max-width: 70rem\)[\s\S]*min-width:\s*0/);
+    // The query measures the bar, not the window: it must not release the directory field's
+    // 16rem minimum, or its placeholder clips at a 1280 px window.
+    const query = css.slice(css.indexOf("@container (max-width: 70rem)"));
+    const block = query.slice(0, query.indexOf("}") + 1);
+    expect(block).toMatch(/\.field(\[[^\]]*\])?:not\(\.project\)/);
+    expect(block).not.toMatch(/\.field\.project/);
+    // The switch keeps its text for assistive technology when it is visually hidden.
+    expect(el.querySelector(".compare-text")!.textContent).toContain("vs. previous period");
+    fixture.destroy();
   });
 
   it("hides the role select when the period has no runs", async () => {

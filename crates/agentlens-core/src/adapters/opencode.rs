@@ -16,8 +16,9 @@ use rusqlite::{Connection, OpenFlags};
 use serde_json::Value;
 
 use crate::adapter::{Adapter, AdapterError, Detection, SessionFilter, SessionIter};
-use crate::commit::commit_issue;
+use crate::commit::{commit_issue, delivered};
 use crate::env::Env;
+use crate::files;
 use crate::model::{
     AgentInfo, EventKind, Session, SessionEvents, SkillInvoked, SkillTrigger, Source, ToolCall,
     ToolStatus, Usage, Warning,
@@ -529,6 +530,7 @@ fn usage_of(
         measured: true,
         subagent: run.is_some(),
         premium_requests: None,
+        ai_credits: None,
         skill: None,
         // A request of a subagent session belongs to the run of that session.
         agent: run.map(|_| AgentInfo {
@@ -691,10 +693,27 @@ fn tool_part(part: &Value, subagent: bool, se: &mut SessionEvents) {
         duration_ms,
     };
     se.push(at, EventKind::ToolCall(call));
+    if let Some(kind) = files::event(Source::OpenCode, name, input) {
+        se.push(at, kind);
+    }
     if name == "bash"
         && let Some(issue) = str_of(input, "command").and_then(commit_issue)
     {
         se.push(at, EventKind::CommitIssue { issue });
+    }
+    if name == "bash"
+        && status != ToolStatus::Error
+        && let Some(command) = str_of(input, "command")
+    {
+        for kind in delivered(command) {
+            se.push(
+                at,
+                EventKind::Delivered {
+                    kind,
+                    measured: false,
+                },
+            );
+        }
     }
 
     if name == "skill"

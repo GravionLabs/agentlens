@@ -18,8 +18,8 @@ from the release; the signature does not match the public key.
 
 ## Signing
 
-Update packages are signed with a Tauri updater key (this is separate from operating system code
-signing, which the installers do not have yet):
+Update packages are signed with a Tauri updater key (this is separate from the operating system code
+signing of the macOS installer, see [releasing.md](releasing.md); the Windows installer has none):
 
 - the public key is in `src-tauri/tauri.conf.json` (`plugins.updater.pubkey`)
 - the private key and its password are the repository secrets `TAURI_SIGNING_PRIVATE_KEY` and

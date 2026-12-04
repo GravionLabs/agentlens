@@ -12,8 +12,8 @@ import { answerOf, analysis, messageOf, trendAnalysis } from "../../core/analysi
 import { trendNote } from "../../core/delta";
 import { FiltersService } from "../../core/filters.service";
 import { WithoutService } from "../../core/without.service";
-import { exactTokens, number, pathLabel, tokens, usd } from "../../core/format";
-import type { CostData, CostRow, WhatIfRow, WithoutReport } from "../../core/types";
+import { bound, exactTokens, number, pathLabel, tokens, usd } from "../../core/format";
+import type { CostData, CostRow, SessionCost, WhatIfRow, WithoutReport } from "../../core/types";
 import { trendStat } from "../../ui/stat-cards";
 import { nullsLast } from "../../ui/sort";
 import { Status } from "../../ui/status";
@@ -41,6 +41,77 @@ export interface CostView {
   /** Only computed prices: shown with the estimate colour (the tilde is in `costText`). */
   estimated: boolean;
   premium: number;
+  credits: number;
+  /** Not grouped by model: raw counts to sort by (`null` is n/a) and the text with a tilde. */
+  commits?: number | null;
+  commitsText?: string;
+  pullRequests?: number | null;
+  pullRequestsText?: string;
+  /** Cost per result to sort by (`null` is n/a) and the text; `~` when the result is an estimate. */
+  perCommit?: number | null;
+  perCommitText?: string;
+  perPullRequest?: number | null;
+  perPullRequestText?: string;
+  /** The cost per result is an estimate: shown with the estimate colour. */
+  outcomeEstimated?: boolean;
+}
+
+/** The cost per result: `n/a` without a value, `~$2.00` when a part is estimated. */
+export function perResultText(v: number | null | undefined, estimated: boolean): string {
+  return usd(v ?? null, estimated);
+}
+
+/** `n/a` for a source that records no results, `~2` when read from tool calls (at least that many). */
+export function outcomeText(count: number | null, measured: boolean): string {
+  return bound(count, measured);
+}
+
+/** A session row of the cost report in the shape of the table. */
+export function sessionView(s: SessionCost): CostView {
+  const base = costView({
+    key: s.session,
+    requests: s.requests,
+    input: s.input,
+    output: s.output,
+    cache_read: s.cache_read,
+    cache_write: s.cache_write,
+    measured_usd: s.measured_usd,
+    estimated_usd: s.estimated_usd,
+    unpriced_requests: s.unpriced_requests,
+    premium_requests: 0,
+    ai_credits: s.ai_credits,
+  });
+  const estimated = s.estimated_usd > 0 || !s.outcome_measured;
+  return {
+    ...base,
+    commits: s.commits,
+    commitsText: outcomeText(s.commits, s.outcome_measured),
+    pullRequests: s.pull_requests,
+    pullRequestsText: outcomeText(s.pull_requests, s.outcome_measured),
+    perCommit: s.usd_per_commit ?? null,
+    perCommitText: perResultText(s.usd_per_commit, estimated),
+    perPullRequest: s.usd_per_pull_request ?? null,
+    perPullRequestText: perResultText(s.usd_per_pull_request, estimated),
+    outcomeEstimated: estimated,
+  };
+}
+
+/** A row of a grouping by project, branch or issue with its outcome columns. */
+export function outcomeView(r: CostRow): CostView {
+  const measured = r.outcome_measured === true;
+  const estimated = r.estimated_usd > 0 || !measured;
+  return {
+    ...costView(r),
+    commits: r.commits ?? null,
+    commitsText: outcomeText(r.commits ?? null, measured),
+    pullRequests: r.pull_requests ?? null,
+    pullRequestsText: outcomeText(r.pull_requests ?? null, measured),
+    perCommit: r.usd_per_commit ?? null,
+    perCommitText: perResultText(r.usd_per_commit, estimated),
+    perPullRequest: r.usd_per_pull_request ?? null,
+    perPullRequestText: perResultText(r.usd_per_pull_request, estimated),
+    outcomeEstimated: estimated,
+  };
 }
 
 export function costView(r: CostRow): CostView {
@@ -54,6 +125,7 @@ export function costView(r: CostRow): CostView {
     costText: money(r),
     estimated: r.estimated_usd > 0 && r.measured_usd === 0,
     premium: r.premium_requests,
+    credits: r.ai_credits,
   };
 }
 
@@ -116,17 +188,23 @@ export function signedUsd(d: number | null, estimated = false): string {
   return `${d < 0 ? "-" : "+"}${usd(Math.abs(d), estimated)}`;
 }
 
-export type By = "model" | "project" | "branch" | "issue";
+export type By = "model" | "project" | "branch" | "issue" | "session";
 
 const GROUPS: { id: By; label: string }[] = [
   { id: "model", label: "Model" },
   { id: "project", label: "Project" },
   { id: "branch", label: "Branch" },
   { id: "issue", label: "Issue" },
+  { id: "session", label: "Session" },
 ];
 
 /** How the core starts the error of a what-if model it cannot price. */
 const WHAT_IF_ERROR = "no price for the what-if model";
+
+/** AI credits with two decimals; nothing when the client recorded none (never `0.00`). */
+export function credits(v: number): string {
+  return v > 0 ? v.toFixed(2) : "";
+}
 
 /** `$1.50`, `~$1.50` for computed values, `$1.50 + ~$2.00` for a mix, `unpriced` without any price. */
 export function money(r: CostRow): string {
@@ -268,7 +346,20 @@ export class Cost {
     return w ? withoutViews(w) : [];
   });
 
-  protected readonly views = computed(() => this.rows().map(costView));
+  protected readonly views = computed(() => {
+    const report = this.answer()?.data.report;
+    if (this.by() === "session" && report?.sessions) return report.sessions.map(sessionView);
+    return this.rows().map(this.by() === "model" ? costView : outcomeView);
+  });
+
+  /** The counts leave out sessions of sources without commit data (a mixed row). */
+  protected readonly partialOutcome = computed(
+    () =>
+      this.by() !== "model" &&
+      this.by() !== "session" &&
+      (this.rows().some((r) => r.outcome_partial) ||
+        this.answer()?.data.report.total.outcome_partial === true),
+  );
 
   protected readonly columns = computed<HxColumn[]>(() => [
     {
@@ -283,9 +374,37 @@ export class Cost {
     ...(this.rows().some((r) => r.premium_requests > 0)
       ? [{ field: "premium", header: "Premium requests", align: "right" as const, sortable: true }]
       : []),
+    ...(this.rows().some((r) => r.ai_credits > 0)
+      ? [{ field: "credits", header: "AI credits", align: "right" as const, sortable: true }]
+      : []),
+    ...(this.by() !== "model"
+      ? [
+          { field: "commits", header: "Commits", align: "right" as const, sortable: true },
+          {
+            field: "pullRequests",
+            header: "Pull requests",
+            align: "right" as const,
+            sortable: true,
+          },
+          { field: "perCommit", header: "Per commit", align: "right" as const, sortable: true },
+          {
+            field: "perPullRequest",
+            header: "Per pull request",
+            align: "right" as const,
+            sortable: true,
+          },
+        ]
+      : []),
   ]);
 
+  /** `3 commits (~$2.00 each), 1 pull request (~$6.00 each)` for the total of a grouping. */
+  protected outcomeTotal(t: CostRow): string {
+    const v = outcomeView(t);
+    return `${v.commitsText} commits (${v.perCommitText} each), ${v.pullRequestsText} pull requests (${v.perPullRequestText} each)`;
+  }
+
   protected readonly usd = usd;
+  protected readonly credits = credits;
   protected readonly signedUsd = signedUsd;
   protected readonly sort = nullsLast;
 

@@ -30,26 +30,56 @@ import { SOURCES, type Answer, type EfficiencyReport, type SourceId } from "../c
       display: block;
       flex: 1 1 auto;
       min-width: 0;
+      container-type: inline-size;
     }
     /* The page header has a fixed height: one row that shrinks, never wraps. */
     .bar {
       display: flex;
       flex-wrap: nowrap;
       align-items: center;
-      gap: 8px;
+      gap: var(--h-space-2, 8px);
       /* Where the fields do not fit side by side, the row scrolls inside the header. */
       overflow-x: auto;
       padding: 3px;
       scrollbar-width: thin;
     }
     .field {
-      flex: 1 1 11rem;
-      min-width: 7rem;
-      max-width: 18rem;
+      flex: 1 1 10rem;
+      min-width: 9rem;
+      max-width: 16rem;
+    }
+    /* Wide enough for the whole placeholder and a typical path (1280 px and up). */
+    .field.project {
+      flex: 2 1 16rem;
+      min-width: 16rem;
+      max-width: 28rem;
     }
     /* The number and the unit stay readable when the row scrolls. */
     .field.last {
       min-width: 11rem;
+    }
+    /*
+     * The header height is fixed, so the bar cannot wrap. Where the fields no longer fit side by
+     * side (the custom period adds two more), they give up their minimum widths and shrink
+     * together, and the switch drops its text: nothing is clipped or overlaps. The container is
+     * the bar itself, not the window (it shares the header with the nav rail, the title and the
+     * refresh button), so the directory field keeps its 16rem minimum here: its placeholder
+     * stays whole at a 1280 px window and the other fields shrink around it.
+     */
+    @container (max-width: 70rem) {
+      .field:not(.project),
+      .field.last,
+      .range {
+        flex: 1 1 0;
+        min-width: 0;
+      }
+      .compare-text {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+      }
     }
     .pair {
       display: grid;

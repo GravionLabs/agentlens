@@ -166,6 +166,25 @@ pub enum EventKind {
     CommitIssue {
         issue: u32,
     },
+    /// The session delivered a result: a commit or a pull request. Only the kind is kept, never a
+    /// message, hash, title or number. `measured` is true when the client recorded it (the store of
+    /// Copilot CLI), false when it was derived from a tool call that ran `git commit` or
+    /// `gh pr create` and did not fail: a lower bound.
+    Delivered {
+        kind: DeliveredKind,
+        measured: bool,
+    },
+    /// One file access of a tool call or of the client's own list of touched files: the full path
+    /// (never cut, never the content), whether the file was written (edited or created) or only
+    /// read, and `measured`: true when the client recorded it in its own list (the
+    /// `session_files` table of Copilot CLI), false when it was read from a tool call, which is a
+    /// lower bound (a file changed by a shell command is not seen). One event per tool call, so a
+    /// file that was edited three times has three events.
+    FileTouched {
+        path: String,
+        write: bool,
+        measured: bool,
+    },
     /// One run of an agent (a subagent, a forked skill or a workflow run) and what ties it to its
     /// caller. `parent_agent_id: None` with `depth: Some(1)` means the main session called it;
     /// `depth: None` means the caller is unknown (never a guess).
@@ -184,6 +203,14 @@ pub enum EventKind {
         started_at: Timestamp,
         ended_at: Option<Timestamp>,
     },
+}
+
+/// What a session delivered.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum DeliveredKind {
+    Commit,
+    PullRequest,
 }
 
 /// A hook run. Only the type and outcome are kept, never its input or command.
@@ -317,6 +344,12 @@ pub struct Usage {
     /// A count against a plan allowance, never money.
     #[serde(default)]
     pub premium_requests: Option<f64>,
+    /// AI credits the client charged for this request (GitHub Copilot CLI,
+    /// `total_nano_aiu` / 1e9). Measured, its own unit: never USD and never
+    /// added to a USD value. `None` when the client recorded none (absent,
+    /// `NULL` or `0`).
+    #[serde(default)]
+    pub ai_credits: Option<f64>,
     /// The skill the client attributes this request to (OpenTelemetry
     /// `skill.name`), if it reports one.
     #[serde(default)]
@@ -361,6 +394,7 @@ impl Default for Usage {
             measured: true,
             subagent: false,
             premium_requests: None,
+            ai_credits: None,
             skill: None,
             agent: None,
         }

@@ -190,6 +190,13 @@ fn the_json_of_every_analysis_keeps_its_shape() {
         ),
     );
     snap(
+        "cost_by_project",
+        text(
+            &home,
+            &api::cost(&ctx, &all(), "project", None, &[]).unwrap(),
+        ),
+    );
+    snap(
         "cost_what_if",
         text(
             &home,

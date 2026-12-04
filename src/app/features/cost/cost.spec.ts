@@ -15,10 +15,20 @@ import { provideRouter } from "@angular/router";
 import { beforeAll, beforeEach, afterEach, describe, expect, it } from "vitest";
 import { Ipc } from "../../core/ipc";
 import { tokenFormat } from "../../core/token-format.service";
-import type { CostRow } from "../../core/types";
+import type { CostRow, SessionCost } from "../../core/types";
 import type { CostData, WithoutReport } from "../../core/types";
 import { WithoutService } from "../../core/without.service";
-import { Cost, money, signedUsd, whatIfView, withoutViews } from "./cost";
+import {
+  Cost,
+  money,
+  outcomeText,
+  outcomeView,
+  perResultText,
+  sessionView,
+  signedUsd,
+  whatIfView,
+  withoutViews,
+} from "./cost";
 
 const row = (over: Partial<CostRow>): CostRow => ({
   key: "m",
@@ -31,6 +41,7 @@ const row = (over: Partial<CostRow>): CostRow => ({
   estimated_usd: 0,
   unpriced_requests: 0,
   premium_requests: 0,
+  ai_credits: 0,
   ...over,
 });
 
@@ -44,6 +55,102 @@ describe("cost money", () => {
   it("says unpriced instead of showing zero when nothing has a price", () => {
     expect(money(row({ unpriced_requests: 2 }))).toBe("unpriced");
     expect(money(row({ requests: 0 }))).toBe("$0.00");
+  });
+});
+
+const session = (over: Partial<SessionCost>): SessionCost => ({
+  source: "claude-code",
+  session: "s1",
+  project: null,
+  started_at: null,
+  duration_ms: null,
+  issue: null,
+  issue_source: null,
+  models: [],
+  requests: 2,
+  main_requests: 2,
+  peak_context: 0,
+  input: 10,
+  cache_read: 0,
+  cache_write: 0,
+  output: 5,
+  measured_usd: 0,
+  estimated_usd: 1,
+  unpriced_requests: 0,
+  subagent_usd: 0,
+  commits: 2,
+  pull_requests: 1,
+  outcome_measured: false,
+  ...over,
+});
+
+describe("cost per session", () => {
+  it("marks counts read from tool calls with a tilde and shows n/a for unsupported sources", () => {
+    expect(outcomeText(2, true)).toBe("2");
+    expect(outcomeText(2, false)).toBe("~2");
+    expect(outcomeText(0, false)).toBe("~0");
+    expect(outcomeText(null, false)).toBe("n/a");
+  });
+
+  it("keeps the raw counts for sorting next to their text", () => {
+    const v = sessionView(session({ commits: 3, pull_requests: null, outcome_measured: true }));
+    expect([v.commits, v.commitsText]).toEqual([3, "3"]);
+    expect([v.pullRequests, v.pullRequestsText]).toEqual([null, "n/a"]);
+  });
+});
+
+describe("cost per result", () => {
+  it("shows the cost per commit and per pull request of a measured row without a tilde", () => {
+    const v = outcomeView(
+      row({
+        measured_usd: 6,
+        commits: 3,
+        pull_requests: 1,
+        outcome_measured: true,
+        usd_per_commit: 2,
+        usd_per_pull_request: 6,
+      }),
+    );
+    expect([v.commitsText, v.pullRequestsText]).toEqual(["3", "1"]);
+    expect([v.perCommitText, v.perPullRequestText]).toEqual(["$2.00", "$6.00"]);
+    expect([v.perCommit, v.perPullRequest]).toEqual([2, 6]);
+    expect(v.outcomeEstimated).toBe(false);
+  });
+
+  it("marks the cost per result with a tilde for tool-call counts or estimated cost", () => {
+    const fromTools = outcomeView(
+      row({ measured_usd: 3, commits: 1, outcome_measured: false, usd_per_commit: 3 }),
+    );
+    expect([fromTools.commitsText, fromTools.perCommitText]).toEqual(["~1", "~$3.00"]);
+    const estimated = outcomeView(
+      row({ estimated_usd: 3, commits: 1, outcome_measured: true, usd_per_commit: 3 }),
+    );
+    expect([estimated.commitsText, estimated.perCommitText]).toEqual(["1", "~$3.00"]);
+  });
+
+  it("writes n/a, never zero, for a row without a count, a commit or a price", () => {
+    const noData = outcomeView(row({ measured_usd: 1 }));
+    expect([noData.commitsText, noData.perCommitText, noData.perCommit]).toEqual([
+      "n/a",
+      "n/a",
+      null,
+    ]);
+    const noCommit = outcomeView(
+      row({ measured_usd: 1, commits: 0, pull_requests: 0, outcome_measured: true }),
+    );
+    expect([noCommit.commitsText, noCommit.perCommitText, noCommit.perPullRequestText]).toEqual([
+      "0",
+      "n/a",
+      "n/a",
+    ]);
+    expect(perResultText(undefined, true)).toBe("n/a");
+  });
+
+  it("gives a session the two cost columns", () => {
+    const v = sessionView(
+      session({ estimated_usd: 4, commits: 2, outcome_measured: true, usd_per_commit: 2 }),
+    );
+    expect([v.perCommitText, v.perPullRequestText]).toEqual(["~$2.00", "n/a"]);
   });
 });
 
@@ -77,6 +184,7 @@ describe("cost what-if", () => {
 });
 
 let rows: CostRow[] = [];
+let sessions: SessionCost[] | undefined;
 const baseRows = [
   row({ key: "model-a", requests: 1, input: 99999, output: 9999, measured_usd: 0.5 }),
   row({ key: "model-b", requests: 7, input: 10, output: 5, estimated_usd: 2 }),
@@ -97,7 +205,7 @@ class FakeIpc extends Ipc {
     if (failure) throw failure;
     if (pending) await new Promise(() => undefined);
     const data = {
-      report: { rows, total: rows[0], unpriced_models: {} },
+      report: { rows, total: rows[0], unpriced_models: {}, sessions },
       what_if: whatIfReport,
       without: withoutReport,
     };
@@ -113,6 +221,7 @@ describe("Cost table on helix", () => {
     localStorage.clear();
     tokenFormat.set("rounded");
     rows = baseRows;
+    sessions = undefined;
     withoutReport = null;
     whatIfReport = null;
     pending = false;
@@ -186,6 +295,26 @@ describe("Cost table on helix", () => {
     expect(withPremium.el.querySelector("hx-data-table thead")!.textContent).toContain(
       "Premium requests",
     );
+  });
+
+  it("shows the AI credits column and the total only when a row has credits, apart from the cost", async () => {
+    const without = await render();
+    expect(without.el.querySelector("hx-data-table thead")!.textContent).not.toContain(
+      "AI credits",
+    );
+    expect(without.el.querySelector(".total")!.textContent).not.toContain("AI credits");
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({
+      providers: [{ provide: Ipc, useClass: FakeIpc }, provideRouter([])],
+    });
+    rows = [row({ key: "model-d", requests: 3, ai_credits: 0.256 }), ...baseRows];
+    const withCredits = await render();
+    const text = withCredits.el.querySelector("hx-data-table")!.textContent!;
+    expect(withCredits.el.querySelector("hx-data-table thead")!.textContent).toContain(
+      "AI credits",
+    );
+    expect(text).toContain("0.26");
+    expect(withCredits.el.querySelector(".total")!.textContent).toContain("0.26 AI credits");
   });
 
   it("pages above 50 rows and shows everything on one page below", async () => {
@@ -329,6 +458,93 @@ describe("Cost table on helix", () => {
       .click();
     await settle(view);
     expect(lastArgs["by"]).toBe("branch");
+  });
+
+  it("shows the commits and pull requests of each session when grouped by session", async () => {
+    sessions = [
+      session({
+        session: "s-measured",
+        estimated_usd: 3,
+        outcome_measured: true,
+        usd_per_commit: 1.5,
+        usd_per_pull_request: 3,
+      }),
+      session({
+        session: "s-estimated",
+        estimated_usd: 2,
+        commits: 1,
+        pull_requests: 0,
+        usd_per_commit: 2,
+      }),
+      session({
+        session: "s-unsupported",
+        source: "otel",
+        estimated_usd: 1,
+        commits: null,
+        pull_requests: null,
+      }),
+    ];
+    const view = await render();
+    view.el.querySelector<HTMLElement>('hx-select [role="combobox"]')!.click();
+    await settle(view);
+    [...document.querySelectorAll<HTMLElement>('[role="option"]')]
+      .find((o) => o.textContent!.trim() === "Session")!
+      .click();
+    await settle(view);
+    expect(lastArgs["by"]).toBe("session");
+    const header = view.el.querySelector("hx-data-table thead")!.textContent!;
+    expect(header).toContain("Commits");
+    expect(header).toContain("Pull requests");
+    const cells = [...view.el.querySelectorAll("hx-data-table tbody tr")].map((r) =>
+      [...r.querySelectorAll("td")].map((c) => c.textContent!.trim()).slice(-4),
+    );
+    expect(cells).toEqual([
+      ["2", "1", "~$1.50", "~$3.00"],
+      ["~1", "~0", "~$2.00", "n/a"],
+      ["n/a", "n/a", "n/a", "n/a"],
+    ]);
+  });
+
+  async function groupBy(view: Awaited<ReturnType<typeof render>>, label: string) {
+    view.el.querySelector<HTMLElement>('hx-select [role="combobox"]')!.click();
+    await settle(view);
+    [...document.querySelectorAll<HTMLElement>('[role="option"]')]
+      .find((o) => o.textContent!.trim() === label)!
+      .click();
+    await settle(view);
+  }
+
+  it("shows the outcome columns and the note for a mixed row when grouped by project", async () => {
+    rows = [
+      row({
+        key: "/work/demo",
+        measured_usd: 6,
+        commits: 3,
+        pull_requests: 1,
+        outcome_measured: true,
+        outcome_partial: true,
+        usd_per_commit: 2,
+        usd_per_pull_request: 6,
+      }),
+    ];
+    const view = await render();
+    await groupBy(view, "Project");
+    const header = view.el.querySelector("hx-data-table thead")!.textContent!;
+    expect(header).toContain("Per commit");
+    expect(header).toContain("Per pull request");
+    const cells = [...view.el.querySelectorAll("hx-data-table tbody tr td")].map((c) =>
+      c.textContent!.trim(),
+    );
+    expect(cells.slice(-4)).toEqual(["3", "1", "$2.00", "$6.00"]);
+    expect(view.el.textContent).toContain("leave out sessions of sources without commit data");
+  });
+
+  it("has no outcome columns when grouped by model", async () => {
+    const view = await render();
+    const header = view.el.querySelector("hx-data-table thead")!.textContent!;
+    expect(header).not.toContain("Commits");
+    expect(header).not.toContain("Per commit");
+    expect(view.el.textContent).not.toContain("leave out sessions");
   });
 
   it("applies the what-if by Enter, through the submit button of the form", async () => {

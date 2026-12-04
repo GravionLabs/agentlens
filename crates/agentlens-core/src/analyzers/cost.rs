@@ -10,7 +10,7 @@ use std::path::PathBuf;
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
-use crate::model::{EventKind, SessionEvents, Source};
+use crate::model::{DeliveredKind, EventKind, SessionEvents, Source};
 use crate::prices::PriceTable;
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -28,10 +28,104 @@ pub struct CostRow {
     pub unpriced_requests: u64,
     /// Premium requests (GitHub Copilot); a plan allowance, not money.
     pub premium_requests: f64,
+    /// AI credits (GitHub Copilot CLI), measured; their own unit, never added to the USD values.
+    #[serde(default)]
+    pub ai_credits: f64,
     /// How the issue of the row was found; only grouped by issue. With sessions of several
     /// sources, the weakest of them (`commit` before `branch`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub issue_source: Option<IssueSource>,
+    /// Commits of the sessions of the row ([`session_outcome`], summed); `None` when no session of
+    /// the row comes from a source that records them, and always for the grouping by model.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commits: Option<u64>,
+    /// Pull requests of the sessions of the row; `None` as `commits`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pull_requests: Option<u64>,
+    /// Whether every session that delivered something had it recorded by the client. Otherwise the
+    /// counts come from tool calls and are a lower bound.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outcome_measured: Option<bool>,
+    /// Sessions from sources without the data were left out of `commits` and `pull_requests`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub outcome_partial: bool,
+    /// `total_usd` per commit; `None` when there is no commit or no request has a price.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usd_per_commit: Option<f64>,
+    /// `total_usd` per pull request; `None` as `usd_per_commit`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usd_per_pull_request: Option<f64>,
+}
+
+/// `usd` divided by `count`: unknown when nothing was delivered or the cost is unknown.
+fn per_result(usd: f64, count: Option<u64>, cost_known: bool) -> Option<f64> {
+    count
+        .filter(|c| *c > 0 && cost_known)
+        .map(|c| usd / c as f64)
+}
+
+/// The commits and pull requests summed over the sessions of one row.
+#[derive(Debug, Clone, Copy)]
+struct OutcomeSum {
+    supported: u64,
+    unsupported: u64,
+    commits: u64,
+    pull_requests: u64,
+    /// Sessions that delivered something, and whether all of them were measured.
+    delivering: u64,
+    all_measured: bool,
+}
+
+impl Default for OutcomeSum {
+    fn default() -> Self {
+        OutcomeSum {
+            supported: 0,
+            unsupported: 0,
+            commits: 0,
+            pull_requests: 0,
+            delivering: 0,
+            all_measured: true,
+        }
+    }
+}
+
+impl OutcomeSum {
+    fn add_session(&mut self, outcome: Option<SessionOutcome>) {
+        let Some(o) = outcome else {
+            self.unsupported += 1;
+            return;
+        };
+        self.supported += 1;
+        self.commits += o.commits;
+        self.pull_requests += o.pull_requests;
+        if o.commits + o.pull_requests > 0 {
+            self.delivering += 1;
+            self.all_measured &= o.measured;
+        }
+    }
+
+    fn merge(&mut self, other: &OutcomeSum) {
+        self.supported += other.supported;
+        self.unsupported += other.unsupported;
+        self.commits += other.commits;
+        self.pull_requests += other.pull_requests;
+        self.delivering += other.delivering;
+        self.all_measured &= other.all_measured;
+    }
+
+    /// Writes the sums and the two quotients into the row.
+    fn apply(&self, row: &mut CostRow) {
+        if self.supported == 0 {
+            return;
+        }
+        row.commits = Some(self.commits);
+        row.pull_requests = Some(self.pull_requests);
+        row.outcome_measured = Some(self.delivering > 0 && self.all_measured);
+        row.outcome_partial = self.unsupported > 0;
+        let known = row.cost_known();
+        row.usd_per_commit = per_result(row.total_usd(), row.commits, known);
+        row.usd_per_pull_request = per_result(row.total_usd(), row.pull_requests, known);
+    }
 }
 
 impl CostRow {
@@ -46,6 +140,17 @@ impl CostRow {
         self.measured_usd + self.estimated_usd
     }
 
+    /// At least one request has a price: the cost is known, not zero by default.
+    pub fn cost_known(&self) -> bool {
+        self.requests > self.unpriced_requests
+    }
+
+    /// The cost per result is an estimate: a part of the cost is estimated, or the counts come
+    /// from tool calls.
+    pub fn outcome_estimated(&self) -> bool {
+        self.estimated_usd > 0.0 || self.outcome_measured != Some(true)
+    }
+
     fn add(&mut self, other: &CostRow) {
         self.requests += other.requests;
         self.input += other.input;
@@ -56,6 +161,7 @@ impl CostRow {
         self.estimated_usd += other.estimated_usd;
         self.unpriced_requests += other.unpriced_requests;
         self.premium_requests += other.premium_requests;
+        self.ai_credits += other.ai_credits;
     }
 }
 
@@ -100,6 +206,63 @@ pub struct SessionCost {
     pub unpriced_requests: u64,
     /// Cost of the requests made by subagents (measured and estimated).
     pub subagent_usd: f64,
+    /// AI credits (GitHub Copilot CLI), measured; their own unit, never added to the USD values.
+    #[serde(default)]
+    pub ai_credits: f64,
+    /// Commits the session made ([`session_outcome`]); `None` for a source that does not record
+    /// them (never 0).
+    #[serde(default)]
+    pub commits: Option<u64>,
+    /// Pull requests the session opened; `None` as `commits`.
+    #[serde(default)]
+    pub pull_requests: Option<u64>,
+    /// Whether `commits` and `pull_requests` were recorded by the client. Otherwise they come from
+    /// tool calls and are a lower bound.
+    #[serde(default)]
+    pub outcome_measured: bool,
+    /// `total_usd` per commit; `None` when there is no commit or the cost is unknown.
+    #[serde(default)]
+    pub usd_per_commit: Option<f64>,
+    /// `total_usd` per pull request; `None` as `usd_per_commit`.
+    #[serde(default)]
+    pub usd_per_pull_request: Option<f64>,
+}
+
+/// What a session delivered: its commits and pull requests.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SessionOutcome {
+    pub commits: u64,
+    pub pull_requests: u64,
+    /// The client recorded them (Copilot CLI's store). Otherwise they were read from the tool calls
+    /// that ran `git commit` or `gh pr create` without failing: a lower bound.
+    pub measured: bool,
+}
+
+/// The commits and pull requests of a session; `None` for a source that does not record them
+/// (VS Code Copilot, OpenTelemetry), so that "unknown" is never shown as 0.
+pub fn session_outcome(se: &SessionEvents) -> Option<SessionOutcome> {
+    if !matches!(
+        se.session.source,
+        Source::ClaudeCode | Source::OpenCode | Source::CopilotCli
+    ) {
+        return None;
+    }
+    let (mut commits, mut pull_requests, mut all_measured, mut any) = (0, 0, true, false);
+    for e in &se.events {
+        if let EventKind::Delivered { kind, measured } = e.kind {
+            any = true;
+            all_measured &= measured;
+            match kind {
+                DeliveredKind::Commit => commits += 1,
+                DeliveredKind::PullRequest => pull_requests += 1,
+            }
+        }
+    }
+    Some(SessionOutcome {
+        commits,
+        pull_requests,
+        measured: any && all_measured,
+    })
 }
 
 impl SessionCost {
@@ -110,6 +273,12 @@ impl SessionCost {
     /// No request has a price: the cost is unknown, not zero.
     pub fn cost_known(&self) -> bool {
         self.requests > self.unpriced_requests
+    }
+
+    /// The cost per result is an estimate: a part of the cost is estimated, or the counts come
+    /// from tool calls.
+    pub fn outcome_estimated(&self) -> bool {
+        self.estimated_usd > 0.0 || !self.outcome_measured
     }
 
     /// The part of the cost that subagents caused (0 to 1); `None` if the cost is unknown or zero.
@@ -225,6 +394,7 @@ pub fn analyze(sessions: &[SessionEvents], prices: &PriceTable, group: Grouping)
     let mut rows: BTreeMap<String, CostRow> = BTreeMap::new();
     let mut unpriced: BTreeMap<String, u64> = BTreeMap::new();
     let mut per_session: Vec<SessionCost> = Vec::new();
+    let mut outcomes: BTreeMap<String, OutcomeSum> = BTreeMap::new();
     for se in sessions {
         let mut sc = (group == Grouping::Session).then(|| session_cost(se));
         let mut models: BTreeSet<String> = BTreeSet::new();
@@ -252,6 +422,7 @@ pub fn analyze(sessions: &[SessionEvents], prices: &PriceTable, group: Grouping)
             row.cache_read += u.cache_read;
             row.cache_write += u.cache_write;
             row.premium_requests += u.premium_requests.unwrap_or(0.0);
+            row.ai_credits += u.ai_credits.unwrap_or(0.0);
             let mut usage = u.clone();
             usage.model = Some(model.clone());
             let cost = prices.cost(&usage);
@@ -270,6 +441,7 @@ pub fn analyze(sessions: &[SessionEvents], prices: &PriceTable, group: Grouping)
                 sc.output += u.output;
                 sc.cache_read += u.cache_read;
                 sc.cache_write += u.cache_write;
+                sc.ai_credits += u.ai_credits.unwrap_or(0.0);
                 if !u.subagent {
                     sc.main_requests += 1;
                     sc.peak_context = sc.peak_context.max(u.total_input());
@@ -289,7 +461,17 @@ pub fn analyze(sessions: &[SessionEvents], prices: &PriceTable, group: Grouping)
                 }
             }
         }
+        // A session delivers once, whatever models it used: the grouping by model has no outcome.
+        if let Some(key) = key.filter(|k| rows.contains_key(k)) {
+            outcomes
+                .entry(key)
+                .or_default()
+                .add_session(session_outcome(se));
+        }
         if let Some(mut sc) = sc {
+            let known = sc.cost_known();
+            sc.usd_per_commit = per_result(sc.total_usd(), sc.commits, known);
+            sc.usd_per_pull_request = per_result(sc.total_usd(), sc.pull_requests, known);
             sc.models = models.into_iter().collect();
             per_session.push(sc);
         }
@@ -305,9 +487,15 @@ pub fn analyze(sessions: &[SessionEvents], prices: &PriceTable, group: Grouping)
             .then_with(|| a.session.cmp(&b.session))
     });
     let mut total = CostRow::new("total");
-    for r in rows.values() {
+    let mut total_outcome = OutcomeSum::default();
+    for (key, r) in &mut rows {
         total.add(r);
+        if let Some(o) = outcomes.get(key) {
+            o.apply(r);
+            total_outcome.merge(o);
+        }
     }
+    total_outcome.apply(&mut total);
     let mut rows: Vec<CostRow> = rows.into_values().collect();
     rows.sort_by(|a, b| {
         b.total_usd()
@@ -326,6 +514,7 @@ pub fn analyze(sessions: &[SessionEvents], prices: &PriceTable, group: Grouping)
 fn session_cost(se: &SessionEvents) -> SessionCost {
     let s = &se.session;
     let issue = session_issue(se);
+    let outcome = session_outcome(se);
     SessionCost {
         source: s.source,
         session: s.id.clone(),
@@ -349,6 +538,12 @@ fn session_cost(se: &SessionEvents) -> SessionCost {
         estimated_usd: 0.0,
         unpriced_requests: 0,
         subagent_usd: 0.0,
+        ai_credits: 0.0,
+        commits: outcome.map(|o| o.commits),
+        pull_requests: outcome.map(|o| o.pull_requests),
+        outcome_measured: outcome.is_some_and(|o| o.measured),
+        usd_per_commit: None,
+        usd_per_pull_request: None,
     }
 }
 
@@ -478,6 +673,34 @@ mod tests {
     }
 
     #[test]
+    fn ai_credits_are_summed_apart_from_usd_and_a_request_without_a_price_stays_unpriced() {
+        let credits = |model: &str, c: Option<f64>| {
+            EventKind::Usage(Usage {
+                model: Some(model.into()),
+                input: 10,
+                ai_credits: c,
+                ..Usage::default()
+            })
+        };
+        let se = session(vec![
+            credits("mystery", Some(0.25)),
+            credits("mystery", Some(0.5)),
+            credits("mystery", None),
+            credits("other", Some(1.0)),
+        ]);
+        let r = analyze(&[se], &PriceTable::bundled(), Grouping::Model);
+        let mystery = r.rows.iter().find(|x| x.key == "mystery").unwrap();
+        assert!((mystery.ai_credits - 0.75).abs() < 1e-9);
+        assert_eq!(mystery.unpriced_requests, 3);
+        assert_eq!(mystery.measured_usd + mystery.estimated_usd, 0.0);
+        assert!((r.total.ai_credits - 1.75).abs() < 1e-9);
+        assert_eq!(r.total.total_usd(), 0.0, "credits are not USD");
+        let se = session(vec![credits("mystery", Some(2.0))]);
+        let r = analyze(&[se], &PriceTable::bundled(), Grouping::Session);
+        assert!((r.sessions[0].ai_credits - 2.0).abs() < 1e-9);
+    }
+
+    #[test]
     fn session_grouping_has_a_row_per_session_with_peak_context_and_subagent_share() {
         let sub = |input, cost| {
             EventKind::Usage(Usage {
@@ -510,6 +733,77 @@ mod tests {
             assert!(!unknown.cost_known(), "{} is n/a, not 0", unknown.session);
             assert_eq!(unknown.subagent_share(), None);
         }
+    }
+
+    #[test]
+    fn a_session_outcome_counts_its_delivered_results_and_is_unknown_for_unsupported_sources() {
+        let delivered = |kind, measured| EventKind::Delivered { kind, measured };
+        let make = |source, kinds: Vec<EventKind>| {
+            let mut se = SessionEvents::new(Session::new("s", source));
+            for k in kinds {
+                se.push(None, k);
+            }
+            se
+        };
+        let measured = make(
+            Source::CopilotCli,
+            vec![
+                delivered(DeliveredKind::Commit, true),
+                delivered(DeliveredKind::Commit, true),
+                delivered(DeliveredKind::PullRequest, true),
+            ],
+        );
+        assert_eq!(
+            session_outcome(&measured),
+            Some(SessionOutcome {
+                commits: 2,
+                pull_requests: 1,
+                measured: true
+            })
+        );
+        let estimated = make(
+            Source::ClaudeCode,
+            vec![delivered(DeliveredKind::Commit, false)],
+        );
+        assert_eq!(
+            session_outcome(&estimated),
+            Some(SessionOutcome {
+                commits: 1,
+                pull_requests: 0,
+                measured: false
+            })
+        );
+        let none = make(Source::OpenCode, Vec::new());
+        assert_eq!(
+            session_outcome(&none),
+            Some(SessionOutcome {
+                commits: 0,
+                pull_requests: 0,
+                measured: false
+            }),
+            "a supported source without results delivered nothing: 0, estimated"
+        );
+        for source in [Source::VsCodeCopilot, Source::Otel] {
+            assert_eq!(session_outcome(&make(source, Vec::new())), None);
+        }
+        let r = analyze(
+            &[measured, make(Source::Otel, Vec::new())],
+            &PriceTable::bundled(),
+            Grouping::Session,
+        );
+        let row = |source| r.sessions.iter().find(|s| s.source == source).unwrap();
+        let copilot = row(Source::CopilotCli);
+        assert_eq!(
+            (
+                copilot.commits,
+                copilot.pull_requests,
+                copilot.outcome_measured
+            ),
+            (Some(2), Some(1), true)
+        );
+        let otel = row(Source::Otel);
+        assert_eq!((otel.commits, otel.pull_requests), (None, None));
+        assert!(!otel.outcome_measured);
     }
 
     #[test]
@@ -661,5 +955,188 @@ mod tests {
         let r = what_if(&[se], &PriceTable::bundled(), "unknown-model");
         assert_eq!((r.total.requests, r.total.excluded_requests), (0, 1));
         assert_eq!(r.total.what_if_usd, 0.0);
+    }
+
+    /// A session of `project` that paid `usd` (client-reported unless `None`) and delivered
+    /// `commits` commits and `prs` pull requests, `measured` as the client recorded them.
+    fn delivering(
+        id: &str,
+        source: Source,
+        project: &str,
+        usd: Option<f64>,
+        commits: u32,
+        prs: u32,
+        measured: bool,
+    ) -> SessionEvents {
+        let mut se = SessionEvents::new(Session::new(id, source));
+        se.session.project_dir = Some(PathBuf::from(project));
+        let model = if usd.is_some() {
+            "claude-sonnet-5-5"
+        } else {
+            "mystery"
+        };
+        se.push(None, usage(Some(model), 10, 10, usd));
+        for _ in 0..commits {
+            se.push(
+                None,
+                EventKind::Delivered {
+                    kind: DeliveredKind::Commit,
+                    measured,
+                },
+            );
+        }
+        for _ in 0..prs {
+            se.push(
+                None,
+                EventKind::Delivered {
+                    kind: DeliveredKind::PullRequest,
+                    measured,
+                },
+            );
+        }
+        se
+    }
+
+    fn row<'a>(r: &'a CostReport, key: &str) -> &'a CostRow {
+        r.rows.iter().find(|x| x.key == key).unwrap()
+    }
+
+    #[test]
+    fn a_project_row_sums_the_outcome_of_its_sessions_and_divides_the_cost() {
+        let sessions = [
+            delivering("a", Source::CopilotCli, "/p", Some(4.0), 2, 1, true),
+            delivering("b", Source::CopilotCli, "/p", Some(2.0), 1, 0, true),
+        ];
+        let r = analyze(&sessions, &PriceTable::bundled(), Grouping::Project);
+        let p = row(&r, "/p");
+        assert_eq!((p.commits, p.pull_requests), (Some(3), Some(1)));
+        assert_eq!(p.outcome_measured, Some(true));
+        assert_eq!(p.usd_per_commit, Some(2.0));
+        assert_eq!(p.usd_per_pull_request, Some(6.0));
+        assert!(!p.outcome_estimated(), "measured counts and measured cost");
+        assert!(!p.outcome_partial);
+        assert_eq!(r.total.commits, Some(3));
+        assert_eq!(r.total.usd_per_commit, Some(2.0));
+    }
+
+    #[test]
+    fn a_row_without_a_commit_or_a_price_has_no_cost_per_result() {
+        let sessions = [
+            delivering("a", Source::CopilotCli, "/none", Some(3.0), 0, 0, true),
+            delivering(
+                "b",
+                Source::CopilotCli,
+                "/commit-only",
+                Some(3.0),
+                1,
+                0,
+                true,
+            ),
+            delivering("c", Source::CopilotCli, "/unpriced", None, 2, 1, true),
+        ];
+        let r = analyze(&sessions, &PriceTable::bundled(), Grouping::Project);
+        let none = row(&r, "/none");
+        assert_eq!(none.commits, Some(0), "0 commits are known, not n/a");
+        assert_eq!(
+            (none.usd_per_commit, none.usd_per_pull_request),
+            (None, None)
+        );
+        let commit_only = row(&r, "/commit-only");
+        assert_eq!(commit_only.usd_per_commit, Some(3.0));
+        assert_eq!(commit_only.usd_per_pull_request, None);
+        let unpriced = row(&r, "/unpriced");
+        assert_eq!(unpriced.commits, Some(2));
+        assert_eq!(
+            (unpriced.usd_per_commit, unpriced.usd_per_pull_request),
+            (None, None),
+            "an unknown cost is not 0"
+        );
+    }
+
+    #[test]
+    fn counts_from_tool_calls_or_estimated_cost_make_the_cost_per_result_an_estimate() {
+        let sessions = [
+            delivering("a", Source::ClaudeCode, "/tools", Some(2.0), 1, 0, false),
+            delivering("b", Source::CopilotCli, "/priced", None, 0, 0, true),
+        ];
+        let r = analyze(&sessions, &PriceTable::bundled(), Grouping::Project);
+        let tools = row(&r, "/tools");
+        assert_eq!(tools.outcome_measured, Some(false));
+        assert!(tools.outcome_estimated(), "a lower bound from tool calls");
+        let mut estimated = delivering("c", Source::CopilotCli, "/est", None, 1, 0, true);
+        estimated.push(
+            None,
+            usage(Some("claude-sonnet-5-5"), 1_000_000, 0, None), // estimated $3
+        );
+        let r = analyze(&[estimated], &PriceTable::bundled(), Grouping::Project);
+        let est = row(&r, "/est");
+        assert_eq!(est.outcome_measured, Some(true));
+        assert!(est.estimated_usd > 0.0 && est.outcome_estimated());
+    }
+
+    #[test]
+    fn the_grouping_by_model_has_no_outcome_fields() {
+        let sessions = [delivering(
+            "a",
+            Source::CopilotCli,
+            "/p",
+            Some(4.0),
+            2,
+            1,
+            true,
+        )];
+        let r = analyze(&sessions, &PriceTable::bundled(), Grouping::Model);
+        for x in r.rows.iter().chain([&r.total]) {
+            assert_eq!((x.commits, x.pull_requests), (None, None));
+            assert_eq!(x.outcome_measured, None);
+            assert_eq!((x.usd_per_commit, x.usd_per_pull_request), (None, None));
+        }
+        let json = serde_json::to_value(&r.total).unwrap();
+        assert!(json.get("commits").is_none() && json.get("usd_per_commit").is_none());
+    }
+
+    #[test]
+    fn unsupported_sources_show_n_a_and_a_mixed_row_counts_the_supported_sessions() {
+        let sessions = [
+            delivering("a", Source::VsCodeCopilot, "/only", Some(1.0), 0, 0, false),
+            delivering("b", Source::VsCodeCopilot, "/mixed", Some(1.0), 0, 0, false),
+            delivering("c", Source::CopilotCli, "/mixed", Some(3.0), 2, 0, true),
+        ];
+        let r = analyze(&sessions, &PriceTable::bundled(), Grouping::Project);
+        let only = row(&r, "/only");
+        assert_eq!((only.commits, only.usd_per_commit), (None, None));
+        assert!(!only.outcome_partial);
+        let mixed = row(&r, "/mixed");
+        assert_eq!(mixed.commits, Some(2));
+        assert!(mixed.outcome_partial);
+        assert_eq!(mixed.usd_per_commit, Some(2.0), "the cost of both sessions");
+    }
+
+    #[test]
+    fn a_session_row_gains_the_two_cost_columns() {
+        let sessions = [delivering(
+            "a",
+            Source::CopilotCli,
+            "/p",
+            Some(6.0),
+            3,
+            1,
+            true,
+        )];
+        let r = analyze(&sessions, &PriceTable::bundled(), Grouping::Session);
+        let s = &r.sessions[0];
+        assert_eq!(s.usd_per_commit, Some(2.0));
+        assert_eq!(s.usd_per_pull_request, Some(6.0));
+        let unsupported = [delivering(
+            "v",
+            Source::VsCodeCopilot,
+            "/p",
+            Some(1.0),
+            0,
+            0,
+            false,
+        )];
+        let r = analyze(&unsupported, &PriceTable::bundled(), Grouping::Session);
+        assert_eq!(r.sessions[0].usd_per_commit, None);
     }
 }

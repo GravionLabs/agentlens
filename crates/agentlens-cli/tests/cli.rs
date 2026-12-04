@@ -536,6 +536,10 @@ fn flow_growth_reports_measured_context_sizes_and_compactions() {
     assert_eq!(g["window"], 200_000);
     assert_eq!(g["window_basis"], "documented");
     assert_eq!(g["near_limit"], false);
+    // No file tool in the fixture: a count from tool calls, 0 and not n/a for a supported source.
+    assert_eq!(g["files_written"], 0);
+    assert_eq!(g["files_read"], 0);
+    assert_eq!(g["files_measured"], false);
 }
 
 #[test]
@@ -554,14 +558,22 @@ fn flow_csv_and_table_have_one_row_per_session() {
         text.lines()
             .nth(1)
             .unwrap()
-            .contains(",3,1010,820,1060,1,1060,false")
+            .contains(",3,1010,820,1060,1,1060,false,0,0,false")
+    );
+    assert!(
+        text.lines()
+            .next()
+            .unwrap()
+            .ends_with("files_written,files_read,files_measured")
     );
     agentlens(&home)
         .arg("flow")
         .assert()
         .success()
         .stdout(predicate::str::contains("Context growth"))
-        .stdout(predicate::str::contains("1,060"));
+        .stdout(predicate::str::contains("1,060"))
+        .stdout(predicate::str::contains("files written"))
+        .stdout(predicate::str::contains("~0"));
 }
 
 #[test]
@@ -823,6 +835,56 @@ fn cost_can_be_grouped_by_project_branch_and_issue() {
             .unwrap()
             .starts_with("branch,requests")
     );
+}
+
+#[test]
+fn cost_relates_the_cost_to_commits_and_leaves_the_model_grouping_alone() {
+    let home = tempfile::tempdir().unwrap();
+    let projects = home.path().join(".claude/projects/-work-demo");
+    fs::create_dir_all(&projects).unwrap();
+    let text = fs::read_to_string(fixtures().join("context.jsonl")).unwrap();
+    let commit = r#"{"sessionId":"ctx1","cwd":"/work/demo","gitBranch":"main","timestamp":"2026-10-02T09:00:40Z","type":"assistant","isSidechain":false,"requestId":"r9","message":{"id":"m9","role":"assistant","model":"claude-test-1","content":[{"type":"tool_use","id":"t9","name":"Bash","input":{"command":"git commit -m \"feat: x\""}}]}}"#;
+    fs::write(projects.join("a.jsonl"), format!("{text}{commit}\n")).unwrap();
+    let file = price_file(&home);
+    let run = |by: &str, format: &str| {
+        agentlens(&home)
+            .args(["cost", "--format", format, "--by", by, "--prices"])
+            .arg(&file)
+            .assert()
+            .success()
+            .get_output()
+            .stdout
+            .clone()
+    };
+    let project: serde_json::Value = serde_json::from_slice(&run("project", "json")).unwrap();
+    let row = &project["rows"][0];
+    assert_eq!(row["commits"], 1);
+    assert_eq!(row["pull_requests"], 0);
+    assert_eq!(row["outcome_measured"], false, "read from a tool call");
+    let cost = row["estimated_usd"].as_f64().unwrap();
+    assert!((row["usd_per_commit"].as_f64().unwrap() - cost).abs() < 1e-9);
+    assert!(
+        row.get("usd_per_pull_request").is_none(),
+        "no pull request, no cost per pull request"
+    );
+    let table = String::from_utf8(run("project", "table")).unwrap();
+    assert!(table.contains("per commit"), "{table}");
+    assert!(table.contains("~$0.00"), "an estimate has a tilde: {table}");
+    assert!(table.contains("n/a"), "{table}");
+    let csv = String::from_utf8(run("project", "csv")).unwrap();
+    assert!(
+        csv.lines()
+            .next()
+            .unwrap()
+            .ends_with("usd_per_pull_request")
+    );
+    let model: serde_json::Value = serde_json::from_slice(&run("model", "json")).unwrap();
+    assert!(model["rows"][0].get("commits").is_none());
+    assert!(model["total"].get("usd_per_commit").is_none());
+    let table = String::from_utf8(run("model", "table")).unwrap();
+    assert!(!table.contains("per commit"), "{table}");
+    let csv = String::from_utf8(run("model", "csv")).unwrap();
+    assert!(!csv.contains("commits"), "{csv}");
 }
 
 #[test]
@@ -1939,6 +2001,12 @@ fn cost_by_session_has_a_row_per_session_and_top_limits_only_the_table() {
     for s in sessions {
         assert_eq!(s["project"], "/work/demo");
         assert!(s["peak_context"].as_u64().unwrap() > 0);
+        assert_eq!(
+            s["commits"], 0,
+            "a session without a commit call: 0, from tool calls"
+        );
+        assert_eq!(s["pull_requests"], 0);
+        assert_eq!(s["outcome_measured"], false);
     }
     let csv = agentlens(&home)
         .args(["cost", "--format", "csv", "--by", "session", "--prices"])
@@ -1948,7 +2016,17 @@ fn cost_by_session_has_a_row_per_session_and_top_limits_only_the_table() {
         .get_output()
         .stdout
         .clone();
-    assert_eq!(String::from_utf8(csv).unwrap().lines().count(), 3);
+    let csv = String::from_utf8(csv).unwrap();
+    assert_eq!(csv.lines().count(), 3);
+    assert!(
+        csv.lines()
+            .next()
+            .unwrap()
+            .ends_with(
+                "subagent_share,ai_credits,commits,pull_requests,outcome_measured,usd_per_commit,usd_per_pull_request"
+            ),
+        "{csv}"
+    );
     let table = agentlens(&home)
         .args(["cost", "--by", "session", "--top", "1", "--prices"])
         .arg(&file)
@@ -1959,6 +2037,11 @@ fn cost_by_session_has_a_row_per_session_and_top_limits_only_the_table() {
         .clone();
     let table = String::from_utf8(table).unwrap();
     assert!(table.contains("subagent share"), "{table}");
+    assert!(table.contains("pull requests"), "{table}");
+    assert!(
+        table.contains("~0"),
+        "an estimated count has a tilde: {table}"
+    );
     assert!(table.contains("1 more rows"), "{table}");
 }
 
@@ -2141,7 +2224,8 @@ fn tips_lists_the_findings_that_pay_most_in_json_csv_and_a_table() {
     let step = &unused["targets"][0]["steps"][0];
     assert_eq!(unused["targets"][0]["name"], "unused");
     assert_eq!(step["client"], "claude-code");
-    assert!(step["file"].as_str().unwrap().ends_with("unused/SKILL.md"));
+    // The file keeps the separators of the platform (#577): compare path components.
+    assert!(Path::new(step["file"].as_str().unwrap()).ends_with("unused/SKILL.md"));
     assert!(
         step["change"]
             .as_str()

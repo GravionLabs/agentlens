@@ -120,9 +120,21 @@ Cost of the requests made by subagents divided by the cost of all requests of th
 
 Reported cost is shown as is. Otherwise the tokens are priced with the price table. Cache writes are priced as 5-minute writes. Add prices for unknown models to ~/.config/agentlens/prices.json.
 
+### Delivered
+
+What a session delivered: its commits and pull requests. Copilot CLI records them in its session store (measured). For Claude Code and OpenCode, and for a Copilot CLI session without store rows, they are the shell calls that ran git commit (not --amend) or gh pr create and did not fail: a lower bound, marked with a tilde, because a commit made by a script or outside the session is not seen. VS Code Copilot and OpenTelemetry record neither: n/a. Only the counts are kept, never a message, hash or title.
+
+### Cost per commit
+
+The cost of the row (measured plus estimated) divided by the commits its sessions delivered, and the same per pull request. n/a when there is no commit or no request has a price, never 0. A tilde marks it when a part of the cost is estimated or a count was read from tool calls (a lower bound, so the cost per result is an upper bound). A squash merge and a commit made outside the session are not seen. Shown for the groupings by project, branch, issue and session, not by model. In a row that mixes in VS Code Copilot or OpenTelemetry sessions, the counts leave those sessions out and the cost does not.
+
 ### Premium requests
 
 Copilot counts requests against a monthly allowance instead of billing tokens. They are shown next to the cost, never added to it.
+
+### AI credits
+
+Copilot CLI records the AI credits of every request (one credit is 1e9 nano units). They are measured, are not USD and are shown next to the cost, never added to it. A request without a recorded value shows nothing, not 0.
 
 ### Unpriced
 
@@ -154,11 +166,15 @@ Measured: every number behind the saving came from the client. Estimated: some w
 
 ### Model mix
 
-A request is small with fewer than 500 output tokens and fewer than 50,000 tokens of input. Per client, the costliest model is the one with the highest list input price among those that ran, the cheaper one the next lower price. The saving is what the same tokens would have cost on the cheaper model (an estimate, inferred), and the finding appears only with at least 20 small requests and a saving of at least 5% of the period's cost.
+A request is small with fewer than 500 output tokens and fewer than 50,000 tokens of input. Per client, the costliest model is the one with the highest list input price among those that ran, the cheaper one the next lower price. The saving is what the same tokens would have cost on the cheaper model (an estimate, inferred), and the finding appears only with at least 20 small requests and a saving of at least 5% of the period's cost. A client whose models have no list price (Copilot CLI, for example) is ranked by the AI credits the client measured per token instead: the costliest model is the one with the highest rate, and the row shows no saving in USD, because credits are not USD (it needs at least 20 small requests whose credits are at least 5% of the client's credits).
 
 ### Delegation
 
 Research and long reads in the main context are carried on every later request; a subagent reads them in its own context and returns a summary. The finding appears for Claude Code, OpenCode and Copilot CLI when a client has a subagent share below 5% of its requests and at least 20 main-agent requests with 200,000 tokens of input or more. No saving is estimated.
+
+### No outcome
+
+The finding lists sessions with at least 20 main-agent requests and at least one written file that have no commit and no pull request, largest first, with the share of the period's tokens. It appears with at least 3 such sessions that hold at least 5% of the period's tokens. No saving is estimated: the work was not wasted, it was not finished in the session. The signal is a proxy: commits and pull requests read from tool calls are a lower bound, a commit made by the user or by a later session is not seen, and a session that only explored is listed when it wrote a file. A session is judged by itself. Sessions of VS Code Copilot and OpenTelemetry record neither results nor files and are not judged.
 
 ### Cache expiry
 
@@ -192,6 +208,10 @@ Measured. “n/a” means the client reports no cache tokens.
 
 ## Flow
 
+### Files of a session
+
+Written: files edited or created (Claude Code Edit, Write, MultiEdit and NotebookEdit; OpenCode edit and write; Copilot CLI edit and create). Read: Claude Code Read, OpenCode read, Copilot CLI view. A file that was read and written counts in both, and paths are compared in full. Copilot CLI also keeps its own list of written files in its session store (measured, and it names the files of apply_patch). Everything else comes from tool calls and is a lower bound, marked with a tilde, because a file changed by a shell command is not seen; reads are always counted from tool calls. VS Code Copilot and OpenTelemetry record neither: n/a. Only the counts are shown, never a path or file content.
+
 ### Peak
 
 Measured over the main agent's requests.
@@ -202,7 +222,7 @@ Of the model's documented window, or, if the window does not fit the data, of th
 
 ### Compaction
 
-After a compaction, content that was carried along (such as loaded skills) is gone from the context. A session compacted two or more times, or one that came near the limit without a compaction, carried its context on after the task was done: the Context hygiene finding lists it, with the average context right before a compaction next to the context at the start.
+After a compaction, content that was carried along (such as loaded skills) is gone from the context. A session compacted two or more times, one that came near the limit without a compaction, or one that never compacted while its average context grew at least 3 times from the first to the last quarter of its main-agent requests (at least 20 requests, a late average of at least 50,000 tokens), carried its context on after the task was done: the Context hygiene finding lists it, with the average context right before a compaction next to the context at the start, or the early and the late average for a growth.
 
 ### Clear
 
@@ -211,6 +231,10 @@ Claude Code records a /clear and starts a new transcript for it, so the clear is
 ### Retry loop
 
 Each retry sends the whole context again and fails for the same reason until the cause is fixed. The Retry loops finding counts the input of the requests that issued the retries, not the first attempt. Calls without a recorded outcome are “unknown” and never counted as errors.
+
+### Stuck session
+
+The Stuck sessions finding lists sessions without a commit or a pull request that have at least 100 main-agent requests and at least 3 times the period's median per session, and either at least 10 failed tool calls at a rate of 20% of the calls with a known outcome, or one file written at least 5 times. Writes are counted per file, never per region, and nothing of a file is read. The signal is a proxy from the order and outcome of tool calls, not proof. VS Code Copilot and OpenTelemetry sessions are not judged. No saving is estimated; its token share is not additive with Retry loops or Context size.
 
 ### Permission wait
 

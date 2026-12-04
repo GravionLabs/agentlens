@@ -2,6 +2,7 @@ import { PageHeader } from "../../ui/page-header";
 import { ChangeDetectionStrategy, Component, computed, signal } from "@angular/core";
 import { answerOf, analysis } from "../../core/analysis";
 import {
+  bound,
   exactTokens,
   number,
   percent,
@@ -15,6 +16,7 @@ import type { FlowData, SessionGrowth, ToolErrors } from "../../core/types";
 import { HelpLink, termTitle } from "../../ui/help-link";
 import { nullsLast } from "../../ui/sort";
 import { Status } from "../../ui/status";
+import { Term } from "../../ui/term";
 import {
   HxCell,
   HxColumnHeader,
@@ -73,10 +75,14 @@ export function errorRate(t: ToolErrors): number | null {
     HxTabPanel,
     HxTabContent,
     HelpLink,
+    Term,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: "./flow.html",
   styles: `
+    .est {
+      color: var(--h-tag-warn-color);
+    }
     h3 {
       margin: 20px 0 6px;
       font-size: var(--h-font-size-md);
@@ -114,6 +120,7 @@ export class Flow {
   protected readonly seconds = seconds;
   protected readonly tokens = tokens;
   protected readonly tip = exactTokens;
+  protected readonly files = bound;
 
   protected readonly growth = computed(() =>
     (answerOf(this.res)?.data.growth.sessions ?? []).map(growthView),
@@ -163,6 +170,20 @@ export class Flow {
       field: "near_limit",
       header: "Near limit",
       title: "At least 90% of the model's window",
+      sortable: true,
+    },
+    {
+      field: "files_written",
+      header: "Files written",
+      title: termTitle("files-touched"),
+      align: "right",
+      sortable: true,
+    },
+    {
+      field: "files_read",
+      header: "Files read",
+      title: termTitle("files-touched"),
+      align: "right",
       sortable: true,
     },
   ];

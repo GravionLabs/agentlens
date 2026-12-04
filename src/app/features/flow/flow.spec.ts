@@ -74,7 +74,17 @@ const headerButton = (el: HTMLElement, name: string) =>
   )!;
 
 describe("Flow tables on helix", () => {
-  const growth = (session: string, peak: number, compactions: number[], near: boolean) => ({
+  const growth = (
+    session: string,
+    peak: number,
+    compactions: number[],
+    near: boolean,
+    files: { written: number | null; read: number | null; measured: boolean } = {
+      written: null,
+      read: null,
+      measured: false,
+    },
+  ) => ({
     source: "claude-code",
     session,
     project: "/home/me/work/demo",
@@ -87,6 +97,9 @@ describe("Flow tables on helix", () => {
     window: null,
     window_basis: null,
     near_limit: near,
+    files_written: files.written,
+    files_read: files.read,
+    files_measured: files.measured,
   });
   const tool = (name: string, calls: number, errors: number) => ({
     source: "opencode",
@@ -104,7 +117,11 @@ describe("Flow tables on helix", () => {
     tokenFormat.set("full");
     payload = {
       growth: {
-        sessions: [growth("aaaaaaaa-1", 100, [], false), growth("bbbbbbbb-2", 900, [50, 60], true)],
+        sessions: [
+          growth("aaaaaaaa-1", 100, [], false),
+          growth("bbbbbbbb-2", 900, [50, 60], true, { written: 24, read: 3, measured: true }),
+          growth("cccccccc-3", 500, [], false, { written: 2, read: 7, measured: false }),
+        ],
       },
       errors: { tools: [tool("Bash", 4, 1), tool("Read", 0, 0), tool("Edit", 10, 5)], loops: [] },
       hooks: { hooks: [], permissions: [], unavailable: {} },
@@ -118,12 +135,12 @@ describe("Flow tables on helix", () => {
   it("shows the growth rows sorted by peak with short ids, n/a-free text and flags", async () => {
     const { el } = await render();
     // Source, Session, Project, Model, Requests, First, Last, Peak, Compactions, Near limit
-    expect(column(el, 1)).toEqual(["bbbbbbbb", "aaaaaaaa"]);
-    expect(column(el, 2)).toEqual(["work/demo", "work/demo"]);
-    expect(column(el, 3)).toEqual(["-", "-"]);
-    expect(column(el, 7)).toEqual(["900", "100"]);
-    expect(column(el, 8)).toEqual(["2", "-"]);
-    expect(column(el, 9)).toEqual(["yes", ""]);
+    expect(column(el, 1)).toEqual(["bbbbbbbb", "cccccccc", "aaaaaaaa"]);
+    expect(column(el, 2)).toEqual(["work/demo", "work/demo", "work/demo"]);
+    expect(column(el, 3)).toEqual(["-", "-", "-"]);
+    expect(column(el, 7)).toEqual(["900", "500", "100"]);
+    expect(column(el, 8)).toEqual(["2", "-", "-"]);
+    expect(column(el, 9)).toEqual(["yes", "", ""]);
     expect(el.querySelector("th[aria-sort='descending']")!.textContent).toContain("Peak");
     const tips = [...el.querySelectorAll("hx-data-table tbody span[title]")].map((s) =>
       s.getAttribute("title"),
@@ -135,7 +152,25 @@ describe("Flow tables on helix", () => {
     const { fixture, el } = await render();
     headerButton(el, "Peak").click();
     fixture.detectChanges();
-    expect(column(el, 1)).toEqual(["aaaaaaaa", "bbbbbbbb"]);
+    expect(column(el, 1)).toEqual(["aaaaaaaa", "bbbbbbbb", "cccccccc"]);
+  });
+
+  it("shows the files of a session with a tilde for a count from tool calls and n/a without data", async () => {
+    const { fixture, el } = await render();
+    // ... Near limit (9), Files written (10), Files read (11)
+    expect(column(el, 10)).toEqual(["24", "~2", "n/a"]);
+    expect(column(el, 11)).toEqual(["~3", "~7", "n/a"]);
+    headerButton(el, "Files written").click();
+    fixture.detectChanges();
+    headerButton(el, "Files written").click();
+    fixture.detectChanges();
+    // Largest first; the session without data stays last.
+    expect(column(el, 1)).toEqual(["bbbbbbbb", "cccccccc", "aaaaaaaa"]);
+    headerButton(el, "Files read").click();
+    fixture.detectChanges();
+    headerButton(el, "Files read").click();
+    fixture.detectChanges();
+    expect(column(el, 1)).toEqual(["cccccccc", "bbbbbbbb", "aaaaaaaa"]);
   });
 
   it("shows the error rate on the tools tab, n/a when there were no calls", async () => {

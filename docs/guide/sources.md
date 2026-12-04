@@ -23,7 +23,7 @@ The clients differ in what they record, and AgentLens shows the difference inste
 
   What ties an OpenCode run to its caller is `parent_id` in the `session` table: a session with a parent is a run of that parent. Its depth is the length of the `parent_id` chain (1 when the main session called it), and its start and end are the `time_created` and `time_updated` of the session. The requests of that session belong to the run. The agent type is the `agent` of the first user message of the session, when it has one. A parent chain that loops yields no run and no depth.
 
-- **Copilot CLI** reports tokens and premium requests per request from `session-store.db`; a session without rows in the store is read from the `session.usage_record` events of newer versions (one per request, measured), and failing that from the session totals, which cannot be split per request. When both the store and the records exist, the store is used and the records are not counted again. The records carry no subagent marker as far as seen, so their requests count as main-agent requests. It also records hooks and permission prompts.
+- **Copilot CLI** reports tokens, premium requests and AI credits per request from `session-store.db` (`total_nano_aiu`, one credit is 1e9 nano units; `0` or `NULL`, as in the rows from before the client billed in credits, means none recorded, and a store without the column is read without credits); the credits are measured and are not USD (`session.usage_record` carries them as `usage.copilotUsage.totalNanoAiu` and `session.shutdown` as `totalNanoAiu` per model); a session without rows in the store is read from the `session.usage_record` events of newer versions (one per request, measured), and failing that from the session totals, which cannot be split per request. When both the store and the records exist, the store is used and the records are not counted again. The records carry no subagent marker as far as seen, so their requests count as main-agent requests. It also records hooks and permission prompts.
 
   What ties a Copilot CLI run to its caller is the `subagent.started`, `subagent.completed` and `subagent.failed` events: one run per `toolCallId`, with `agentName` as the agent type, `agentDisplayName` as the description and the event times as start and end (a run that never completes has no end). Without a named caller the main session started it (depth 1); a `parentToolCallId` that names another run nests it there, and one that names no run leaves the caller unknown. In the store, a row with a `parent_tool_call_id` belongs to the run with that id.
 
@@ -32,6 +32,29 @@ The clients differ in what they record, and AgentLens shows the difference inste
 - **VS Code Copilot** reports prompt and completion tokens per request without a cache split, plus the share of system instructions and tool definitions in the prompt, which `agentlens context` uses as reported token counts.
 
 A value a client does not record is `n/a`, never 0.
+
+## Commits and pull requests
+
+A session carries how many commits and pull requests it produced (`cost --by session`). Only the counts are kept, never a message, hash, title or number.
+
+| Source | What it records |
+| ------ | --------------- |
+| Copilot CLI | **Measured.** The rows of `session_refs` in `session-store.db` with `ref_type` `commit` and `pr`; rows of other types (such as `issue`) are ignored and `checkpoints` are not read. A session with such rows does not also count its tool calls. A store without the table, and a session without rows in it, fall back to the tool calls, without a warning. |
+| Claude Code, OpenCode (and Copilot CLI in the fallback) | **From tool calls, estimated (`~`).** Shell calls that run `git commit` or `gh pr create` and did not fail. `git commit --amend` and `--dry-run` are not a new commit; a `git commit` in an `&&` chain or a `$(…)` counts; `git log` and `gh pr view` count as nothing. A commit made by a script or outside the session is not seen, so the count is a lower bound. |
+| VS Code Copilot, OpenTelemetry | **Not supported**: `n/a`, never 0. |
+
+## Files of a session
+
+A session carries how many distinct files it wrote and read (`flow --section growth`, `sessions`, the timeline header). Paths are compared in full and a file that was read and written counts in both. The counts are all that reaches a report: the paths stay in the normalized events (one event per tool call, so repeated writes of a file can be counted) and no file content is read.
+
+| Source | Written | Read |
+| ------ | ------- | ---- |
+| Copilot CLI | **Measured** when the store has rows: the distinct `file_path` values of `session_files` in `session-store.db` (it also names the files of `apply_patch`). A store without the table, and a session without rows in it, fall back to the `edit` and `create` tool calls (`path`, estimated `~`), without a warning. | **From tool calls, estimated (`~`).** `view` (`path`); the store records written files only. |
+| Claude Code | **From tool calls, estimated (`~`).** `Edit`, `Write` and `MultiEdit` (`file_path`), `NotebookEdit` (`notebook_path`). | **Estimated (`~`).** `Read` (`file_path`). |
+| OpenCode | **From tool calls, estimated (`~`).** `edit` and `write` (`filePath`). | **Estimated (`~`).** `read` (`filePath`). |
+| VS Code Copilot, OpenTelemetry | **Not supported**: `n/a`, never 0. | **Not supported**: `n/a`. |
+
+A count from tool calls is a lower bound: a file changed by a shell command (`sed`, `git apply`, a formatter) is not seen.
 
 ## Adding an OpenTelemetry export
 

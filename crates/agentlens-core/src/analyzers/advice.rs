@@ -10,11 +10,12 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 
 use crate::analyzers::context::ContextReport;
+use crate::analyzers::cost;
 use crate::analyzers::efficiency::{self, CacheBy, SubagentShare};
 use crate::analyzers::flow;
 use crate::analyzers::skills::{LARGE_CONTEXT_TOKENS, SkillReport, SkillStats};
 use crate::analyzers::unused::{calls_server, norm};
-use crate::model::{ContextKind, EventKind, SessionEvents, Source, Usage};
+use crate::model::{ContextKind, EventKind, SessionEvents, Source, ToolStatus, Usage};
 use crate::prices::PriceTable;
 use crate::references::{Reference, References};
 use crate::tokens::Tokens;
@@ -46,6 +47,13 @@ pub const MIN_MODEL_MIX_SHARE: f64 = 0.05;
 /// A session compacted at least this many times carried its context on through several tasks
 /// (ContextHygiene).
 pub const MANY_COMPACTIONS: usize = 2;
+/// A session that never compacted is listed by ContextHygiene when the average context of its last
+/// quarter of main-agent requests is at least this many times that of its first quarter ...
+pub const CONTEXT_GROWTH_FACTOR: f64 = 3.0;
+/// ... and it has at least this many main-agent requests ...
+pub const MIN_GROWTH_REQUESTS: usize = 20;
+/// ... and the late average is at least this many tokens (the value of [`SMALL_CONTEXT_TOKENS`]).
+pub const MIN_GROWTH_LATE_TOKENS: u64 = SMALL_CONTEXT_TOKENS;
 /// The ContextHygiene finding needs at least this many flagged sessions ...
 pub const MIN_HYGIENE_SESSIONS: usize = 3;
 /// ... and a saving of at least this share of the period's cost (0.05 is 5 %); of the period's tokens
@@ -63,6 +71,26 @@ pub const DELEGATING_SOURCES: [Source; 3] =
 pub const DELEGATION_MAX_SHARE: f64 = 0.05;
 /// ... and at least this many main-agent requests with [`LARGE_CONTEXT_TOKENS`] of input in that client.
 pub const MIN_DELEGATION_REQUESTS: u64 = 20;
+/// StuckSession: a session needs at least this many main-agent requests ...
+pub const STUCK_MIN_REQUESTS: u64 = 100;
+/// ... and at least this many times the period's median of main-agent requests per session.
+pub const STUCK_REQUEST_FACTOR: u64 = 3;
+/// StuckSession: a tool error rate of at least this share of the calls with a known outcome (0.2 is
+/// 20 %) ...
+pub const STUCK_ERROR_RATE: f64 = 0.2;
+/// ... with at least this many errors, is one of the two signs of a stuck session ...
+pub const STUCK_MIN_ERRORS: u64 = 10;
+/// ... the other is one file written at least this many times in the session.
+pub const STUCK_REPEATED_WRITES: u64 = 5;
+
+/// A session is judged by NoOutcome from this many main-agent requests ...
+pub const NO_OUTCOME_MIN_REQUESTS: u64 = 20;
+/// ... and at least this many files written; it counts when it has no commit and no pull request.
+pub const NO_OUTCOME_MIN_FILES_WRITTEN: u64 = 1;
+/// The NoOutcome finding needs at least this many listed sessions ...
+pub const MIN_NO_OUTCOME_SESSIONS: usize = 3;
+/// ... whose tokens are at least this share of the period's tokens (0.05 is 5 %).
+pub const MIN_NO_OUTCOME_SHARE: f64 = 0.05;
 
 /// SkillQuality: a skill loaded twice into the same context (a repeat load) is listed from this many.
 pub const MIN_REPEAT_LOADS: u32 = 1;
@@ -128,6 +156,11 @@ pub enum FindingKind {
     /// Skills whose order of events hints at a problem: loaded twice, loaded without work after, never
     /// picked by the model, or followed by failing work.
     SkillQuality,
+    /// Sessions that ran long without progress: many requests, many failing tool calls or one file
+    /// rewritten again and again, and no commit or pull request.
+    StuckSession,
+    /// Sessions of some size that wrote files but ended without a commit or a pull request.
+    NoOutcome,
 }
 
 impl FindingKind {
@@ -165,7 +198,7 @@ impl FindingKind {
                 "Short answers on a large model cost the same input as long ones. These requests were small (little output, a small context) and ran on the costliest model of the client, although a cheaper model was in use as well."
             }
             FindingKind::ContextHygiene => {
-                "Context that is carried on after the task is done is paid on every request. These sessions came near the limit of the context window without a compaction, or were compacted again and again instead of starting fresh."
+                "Context that is carried on after the task is done is paid on every request. These sessions came near the limit of the context window without a compaction, were compacted again and again instead of starting fresh, or never compacted while their context grew to at least 3 times its early size (with at least 20 requests and a late average of 50,000 tokens)."
             }
             FindingKind::CacheExpiry => {
                 "After a pause longer than the cache lifetime the provider's prompt cache expired, and the whole context was written to the cache again at the write price instead of being read at the read price."
@@ -173,8 +206,14 @@ impl FindingKind {
             FindingKind::SkillQuality => {
                 "Skills with signs of a problem: loaded twice into the same context, loaded by the model without any work following, never picked by the model although listed, or followed by failing work. These are signals from the order of events, not proof."
             }
+            FindingKind::StuckSession => {
+                "Sessions that ran far longer than the period's usual session without delivering a commit or a pull request, and either had many failing tool calls or rewrote the same file again and again. The signal is a proxy from the order and outcome of tool calls, not proof: the prompts are not read. Every request of such a session sends the whole, growing context again."
+            }
             FindingKind::Delegation => {
                 "Research and long reads that happen in the main context are carried on every later request; a subagent reads them in its own context and returns a summary. These clients ran many requests on a large context and almost none by subagents. No saving is estimated: what a subagent would have kept out of the main context cannot be counted from the requests."
+            }
+            FindingKind::NoOutcome => {
+                "Sessions that ran many requests and wrote files but ended without a commit or a pull request. The work was not wasted, it was not finished in the session: it has to be picked up again, and the new session pays for the context once more. No saving is estimated."
             }
         }
     }
@@ -221,8 +260,14 @@ impl FindingKind {
             FindingKind::SkillQuality => {
                 "Repeat loads: say in the body that the skill is loaded once per task. Misfires: narrow the description to the situations it is for. Only started by /name: mark it as not automatically invoked (Claude Code: `disable-model-invocation: true`), so it leaves the listing. Errors or retry loops after it: check the commands, paths and scripts the skill gives. Compaction soon after: shorten the body or move steps into a script."
             }
+            FindingKind::StuckSession => {
+                "Start a bug hunt hypothesis-driven (as in a `/diagnose` workflow): the exact error, the reproduction and the expected behavior, before the first change. When the context has grown without a result, stop and restart in a fresh session with what was learned."
+            }
             FindingKind::Delegation => {
                 "Delegate file searches, log reading and reviews to subagents, and keep the main context for decisions."
+            }
+            FindingKind::NoOutcome => {
+                "State the finish line up front: after the tests pass, commit, push and open a PR; if blocked, stop and report."
             }
         }
     }
@@ -532,6 +577,9 @@ pub struct HygieneSession {
     /// The limit the session was compared with (see [`flow::SessionGrowth`]), if one is known.
     pub window: Option<u64>,
     pub near_limit: bool,
+    /// The average context of the first and of the last quarter of the main-agent requests, set when the
+    /// session was listed for strong growth ([`CONTEXT_GROWTH_FACTOR`]); `None` otherwise.
+    pub growth: Option<(u64, u64)>,
     /// Fresh starts: recorded `/clear` events (measured), or 1 if the proxy saw one (estimated).
     pub clears: u64,
     pub clears_measured: bool,
@@ -619,10 +667,34 @@ fn fresh_starts(sessions: &[SessionEvents]) -> Vec<(u64, bool)> {
         .collect()
 }
 
+/// The average context of the first and of the last quarter of the main-agent requests of a session that
+/// grew strongly: at least [`MIN_GROWTH_REQUESTS`] requests, a late average of at least
+/// [`MIN_GROWTH_LATE_TOKENS`] and [`CONTEXT_GROWTH_FACTOR`] times the early one. `None` otherwise.
+fn strong_growth(se: &SessionEvents) -> Option<(u64, u64)> {
+    let sizes: Vec<u64> = se
+        .events
+        .iter()
+        .filter_map(|e| match &e.kind {
+            EventKind::Usage(u) if !u.subagent => Some(u.total_input()),
+            _ => None,
+        })
+        .collect();
+    if sizes.len() < MIN_GROWTH_REQUESTS {
+        return None;
+    }
+    let quarter = sizes.len() / 4;
+    let average = |part: &[u64]| part.iter().sum::<u64>() / part.len() as u64;
+    let early = average(&sizes[..quarter]);
+    let late = average(&sizes[sizes.len() - quarter..]);
+    (late >= MIN_GROWTH_LATE_TOKENS && late as f64 >= CONTEXT_GROWTH_FACTOR * early as f64)
+        .then_some((early, late))
+}
+
 /// The input of the ContextHygiene finding.
 ///
 /// A session is flagged when it reached the near-limit flag of [`flow::SessionGrowth`] without a
-/// compaction, or has at least [`MANY_COMPACTIONS`] compactions. The saving is, on every main-agent
+/// compaction, has at least [`MANY_COMPACTIONS`] compactions, or never compacted and its context grew
+/// strongly (see [`strong_growth`]). The saving is, on every main-agent
 /// request of a flagged session, the input above the size of the session's first main-agent request (the
 /// quantity of [`context_saving`] without its threshold), priced per request with its own model.
 pub fn hygiene_saving(sessions: &[SessionEvents], prices: &PriceTable) -> ContextHygieneUse {
@@ -658,14 +730,21 @@ pub fn hygiene_saving(sessions: &[SessionEvents], prices: &PriceTable) -> Contex
         .collect();
     for g in flow::growth(sessions).sessions {
         let compactions = g.compactions.len();
-        let flagged = (g.near_limit && compactions == 0) || compactions >= MANY_COMPACTIONS;
         let Some(&i) = index.get(&(g.source, g.session.as_str())) else {
             continue;
         };
+        let se = &sessions[i];
+        let growth = if compactions == 0 {
+            strong_growth(se)
+        } else {
+            None
+        };
+        let flagged = (g.near_limit && compactions == 0)
+            || compactions >= MANY_COMPACTIONS
+            || growth.is_some();
         if !flagged {
             continue;
         }
-        let se = &sessions[i];
         let (saved, measured) = add_growth_saving(&mut out.saving, se, prices, 0);
         add_growth_saving(&mut out.overlap, se, prices, LARGE_CONTEXT_TOKENS);
         let (clears, clears_measured) = fresh[i];
@@ -684,6 +763,7 @@ pub fn hygiene_saving(sessions: &[SessionEvents], prices: &PriceTable) -> Contex
                 .checked_div(compactions as u64),
             window: g.window,
             near_limit: g.near_limit,
+            growth,
             clears,
             clears_measured,
             saved,
@@ -1057,14 +1137,240 @@ pub fn delegation_use(sessions: &[SessionEvents]) -> DelegationUse {
     out
 }
 
+/// One session the StuckSession finding lists, with its evidence.
+#[derive(Debug, Clone, PartialEq)]
+pub struct StuckSession {
+    pub id: String,
+    pub source: Source,
+    pub project: Option<PathBuf>,
+    /// Main-agent requests.
+    pub requests: u64,
+    /// Tool calls with a known outcome (`Ok` or `Error`) and the failed ones among them.
+    pub known_calls: u64,
+    pub errors: u64,
+    /// The most writing tool calls on one path.
+    pub max_writes: u64,
+    /// All tokens of the session (input, output and cache), main agent and subagents.
+    pub tokens: u64,
+    /// `false` if one request of the session was estimated.
+    pub measured: bool,
+}
+
+impl StuckSession {
+    /// The failed share of the calls with a known outcome, `None` without such a call.
+    pub fn error_rate(&self) -> Option<f64> {
+        (self.known_calls > 0).then(|| self.errors as f64 / self.known_calls as f64)
+    }
+}
+
+/// The input of the StuckSession finding.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct StuckUse {
+    /// The sessions that meet the rule, the most tokens first.
+    pub sessions: Vec<StuckSession>,
+    /// The median of main-agent requests per session in the period, 0 without a request.
+    pub median_requests: f64,
+}
+
+/// The median of the values, 0 for none.
+fn median(mut values: Vec<u64>) -> f64 {
+    values.sort_unstable();
+    match values.len() {
+        0 => 0.0,
+        len if len % 2 == 1 => values[len / 2] as f64,
+        len => (values[len / 2 - 1] + values[len / 2]) as f64 / 2.0,
+    }
+}
+
+/// The input of the StuckSession finding: the sessions without a commit or a pull request that have at
+/// least [`STUCK_MIN_REQUESTS`] main-agent requests and [`STUCK_REQUEST_FACTOR`] times the period's median,
+/// and either [`STUCK_MIN_ERRORS`] errors at a rate of [`STUCK_ERROR_RATE`], or a file written
+/// [`STUCK_REPEATED_WRITES`] times. A session of a client that records neither outcome nor files (VS Code
+/// Copilot, OpenTelemetry) is not judged. Tool calls without an outcome count as neither error nor
+/// success, as in [`flow::errors`]; writes are counted per path from the tool calls, nothing of the file
+/// is read.
+pub fn stuck_use(sessions: &[SessionEvents]) -> StuckUse {
+    let main_requests = |se: &SessionEvents| {
+        se.events
+            .iter()
+            .filter(|e| matches!(&e.kind, EventKind::Usage(u) if !u.subagent))
+            .count() as u64
+    };
+    let median_requests = median(
+        sessions
+            .iter()
+            .map(main_requests)
+            .filter(|&r| r > 0)
+            .collect(),
+    );
+    let mut out = StuckUse {
+        sessions: Vec::new(),
+        median_requests,
+    };
+    for se in sessions {
+        let Some(outcome) = cost::session_outcome(se) else {
+            continue;
+        };
+        if outcome.commits > 0 || outcome.pull_requests > 0 {
+            continue;
+        }
+        let requests = main_requests(se);
+        if requests < STUCK_MIN_REQUESTS
+            || (requests as f64) < median_requests * STUCK_REQUEST_FACTOR as f64
+        {
+            continue;
+        }
+        let mut row = StuckSession {
+            id: se.session.id.clone(),
+            source: se.session.source,
+            project: se.session.project_dir.clone(),
+            requests,
+            known_calls: 0,
+            errors: 0,
+            max_writes: 0,
+            tokens: 0,
+            measured: true,
+        };
+        let mut writes: BTreeMap<&str, u64> = BTreeMap::new();
+        for e in &se.events {
+            match &e.kind {
+                EventKind::Usage(u) => {
+                    row.tokens += u.total_input() + u.output;
+                    row.measured &= u.measured;
+                }
+                EventKind::ToolCall(c) => match c.status {
+                    ToolStatus::Ok => row.known_calls += 1,
+                    ToolStatus::Error => {
+                        row.known_calls += 1;
+                        row.errors += 1;
+                    }
+                    ToolStatus::Unknown => {}
+                },
+                // The client's own list has one event per file; the tool calls are the repeated writes.
+                EventKind::FileTouched {
+                    path,
+                    write: true,
+                    measured: false,
+                } => *writes.entry(path).or_default() += 1,
+                _ => {}
+            }
+        }
+        row.max_writes = writes.values().copied().max().unwrap_or(0);
+        let many_errors = row.errors >= STUCK_MIN_ERRORS
+            && row.error_rate().is_some_and(|r| r >= STUCK_ERROR_RATE);
+        if many_errors || row.max_writes >= STUCK_REPEATED_WRITES {
+            out.sessions.push(row);
+        }
+    }
+    out.sessions.sort_by(|a, b| {
+        b.tokens
+            .cmp(&a.tokens)
+            .then_with(|| a.source.id().cmp(b.source.id()))
+            .then_with(|| a.id.cmp(&b.id))
+    });
+    out
+}
+
+/// One session in the input of the NoOutcome finding.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NoOutcomeSession {
+    pub id: String,
+    pub source: Source,
+    pub project: Option<PathBuf>,
+    /// Requests of the main agent.
+    pub main_requests: u64,
+    /// Distinct files the session wrote ([`flow::files`]).
+    pub files_written: u64,
+    /// Input, output and cache tokens of all requests of the session, subagents included.
+    pub tokens: u64,
+    /// Whether every request of the session was measured.
+    pub measured: bool,
+}
+
+/// The input of the NoOutcome finding.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct NoOutcomeUse {
+    /// Sessions with at least [`NO_OUTCOME_MIN_REQUESTS`] main-agent requests and
+    /// [`NO_OUTCOME_MIN_FILES_WRITTEN`] file written, without a commit and a pull request; most
+    /// tokens first.
+    pub sessions: Vec<NoOutcomeSession>,
+    /// The clients of the period that do not record commits, pull requests or files; their
+    /// sessions are not judged. Ordered by client.
+    pub unjudged: Vec<Source>,
+}
+
+/// The input of the NoOutcome finding. A session is judged by itself: a later session that commits
+/// its work does not clear it.
+pub fn no_outcome_use(sessions: &[SessionEvents]) -> NoOutcomeUse {
+    let mut out = NoOutcomeUse::default();
+    for se in sessions {
+        let (Some(outcome), Some(files)) = (cost::session_outcome(se), flow::files(se)) else {
+            if !out.unjudged.contains(&se.session.source) {
+                out.unjudged.push(se.session.source);
+            }
+            continue;
+        };
+        if outcome.commits > 0 || outcome.pull_requests > 0 {
+            continue;
+        }
+        let (mut main_requests, mut tokens, mut measured) = (0, 0, true);
+        for e in &se.events {
+            if let EventKind::Usage(u) = &e.kind {
+                if !u.subagent {
+                    main_requests += 1;
+                }
+                tokens += u.total_input() + u.output;
+                measured &= u.measured;
+            }
+        }
+        if main_requests >= NO_OUTCOME_MIN_REQUESTS && files.written >= NO_OUTCOME_MIN_FILES_WRITTEN
+        {
+            out.sessions.push(NoOutcomeSession {
+                id: se.session.id.clone(),
+                source: se.session.source,
+                project: se.session.project_dir.clone(),
+                main_requests,
+                files_written: files.written,
+                tokens,
+                measured,
+            });
+        }
+    }
+    out.unjudged.sort_by_key(|s| s.id());
+    out.sessions.sort_by(|a, b| {
+        b.tokens
+            .cmp(&a.tokens)
+            .then_with(|| a.source.id().cmp(b.source.id()))
+            .then_with(|| a.id.cmp(&b.id))
+    });
+    out
+}
+
+/// What a [`ModelMixRow`] ranks its models by.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum MixBasis {
+    /// The list input price of the price table; the row has a saving in USD.
+    #[default]
+    ListPrice,
+    /// The measured AI credits per weighted input token; the row has no saving in USD.
+    Credits,
+}
+
 /// The small requests of the costliest model of one client, and what the next cheaper model would have cost.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ModelMixRow {
     pub source: Option<Source>,
-    /// The model with the highest list input price that ran at this client.
+    pub basis: MixBasis,
+    /// The model with the highest list input price (or, for [`MixBasis::Credits`], the highest rate of
+    /// measured AI credits per token) that ran at this client.
     pub model: String,
-    /// The next lower list price among the models that ran at this client.
+    /// The next lower list price (or credit rate) among the models that ran at this client.
     pub cheaper: String,
+    /// For [`MixBasis::Credits`]: the rate of `model` divided by the rate of `cheaper`.
+    pub ratio: f64,
+    /// For [`MixBasis::Credits`]: the AI credits of the small requests, and of all requests of the client.
+    pub credits: f64,
+    pub client_credits: f64,
     /// All requests of `model`, main agent and subagents.
     pub requests: u64,
     /// Those with `output < SMALL_OUTPUT_TOKENS` and `total_input() < SMALL_CONTEXT_TOKENS`.
@@ -1119,7 +1425,8 @@ fn priciest(models: &BTreeMap<String, f64>, below: Option<f64>) -> Option<(&Stri
 /// ran in the period, the cheaper one the next lower list price among the priced models that ran there; a
 /// client with one priced model has no pair. A request's model is `Usage.model`, else the session's. The
 /// saving of a small request is `PriceTable::compute(costliest) - PriceTable::compute(cheaper)` on its own
-/// tokens.
+/// tokens. A client without such a pair is ranked by measured AI credits per weighted input token
+/// instead (no USD saving); the two bases are never mixed.
 pub fn model_mix_saving(sessions: &[SessionEvents], prices: &PriceTable) -> ModelMixUse {
     let model_of =
         |se: &SessionEvents, u: &Usage| u.model.clone().or_else(|| se.session.model.clone());
@@ -1154,6 +1461,52 @@ pub fn model_mix_saving(sessions: &[SessionEvents], prices: &PriceTable) -> Mode
             pairs.insert(*source, (top.clone(), cheaper.clone()));
         }
     }
+    // A client without a pair of list-priced models: rank its models by measured credits per weighted
+    // input token. The two bases are never mixed within a client.
+    let weighted = |u: &Usage| {
+        u.input as f64 * INPUT_WEIGHT
+            + u.cache_write as f64 * CACHE_WRITE_WEIGHT
+            + u.cache_read as f64 * CACHE_READ_WEIGHT
+    };
+    // Per client and model: (credits, weighted input) of the requests that carry credits.
+    let mut spent: BTreeMap<Source, BTreeMap<String, (f64, f64)>> = BTreeMap::new();
+    let mut client_credits: BTreeMap<Source, f64> = BTreeMap::new();
+    for se in sessions {
+        let source = se.session.source;
+        if pairs.contains_key(&source) {
+            continue;
+        }
+        for e in &se.events {
+            let EventKind::Usage(u) = &e.kind else {
+                continue;
+            };
+            let (Some(credits), Some(model)) = (u.ai_credits, model_of(se, u)) else {
+                continue;
+            };
+            let entry = spent
+                .entry(source)
+                .or_default()
+                .entry(model)
+                .or_insert((0.0, 0.0));
+            entry.0 += credits;
+            entry.1 += weighted(u);
+            *client_credits.entry(source).or_insert(0.0) += credits;
+        }
+    }
+    // Per client: (costliest, cheaper, rate of the costliest / rate of the cheaper).
+    let mut credit_pairs: BTreeMap<Source, (String, String, f64)> = BTreeMap::new();
+    for (source, models) in &spent {
+        let rates: BTreeMap<String, f64> = models
+            .iter()
+            .filter(|(_, (c, w))| *c > 0.0 && *w > 0.0)
+            .map(|(m, (c, w))| (m.clone(), c / w))
+            .collect();
+        if let Some((top, rate)) = priciest(&rates, None)
+            && let Some((cheaper, lower)) = priciest(&rates, Some(rate))
+        {
+            credit_pairs.insert(*source, (top.clone(), cheaper.clone(), rate / lower));
+        }
+    }
     let mut rows: BTreeMap<Source, ModelMixRow> = BTreeMap::new();
     for se in sessions {
         let source = se.session.source;
@@ -1163,6 +1516,32 @@ pub fn model_mix_saving(sessions: &[SessionEvents], prices: &PriceTable) -> Mode
             };
             let small = u.output < SMALL_OUTPUT_TOKENS && u.total_input() < SMALL_CONTEXT_TOKENS;
             let model = model_of(se, u);
+            if let Some((top, cheaper, ratio)) = credit_pairs.get(&source) {
+                if model.as_deref() != Some(top.as_str()) {
+                    continue;
+                }
+                let row = rows.entry(source).or_insert_with(|| ModelMixRow {
+                    source: Some(source),
+                    basis: MixBasis::Credits,
+                    model: top.clone(),
+                    cheaper: cheaper.clone(),
+                    ratio: *ratio,
+                    client_credits: client_credits.get(&source).copied().unwrap_or(0.0),
+                    measured: true,
+                    ..ModelMixRow::default()
+                });
+                row.requests += 1;
+                if small {
+                    row.small_requests += 1;
+                    row.subagent_requests += u64::from(u.subagent);
+                    row.measured &= u.measured;
+                    row.input_tokens += u.input;
+                    row.cache_read += u.cache_read;
+                    row.cache_write += u.cache_write;
+                    row.credits += u.ai_credits.unwrap_or(0.0);
+                }
+                continue;
+            }
             if model.as_deref().and_then(list_price).is_none() {
                 out.unpriced_requests += u64::from(small);
                 continue;
@@ -1487,7 +1866,9 @@ pub fn analyze(report: &SkillReport) -> AdviceReport {
         &ModelMixUse::default(),
         &ContextHygieneUse::default(),
         &DelegationUse::default(),
+        &NoOutcomeUse::default(),
         &CacheExpiryUse::default(),
+        &StuckUse::default(),
         &Pricing::default(),
     )
 }
@@ -1612,7 +1993,9 @@ pub fn analyze_with(
     model_mix: &ModelMixUse,
     hygiene: &ContextHygieneUse,
     delegation: &DelegationUse,
+    no_outcome: &NoOutcomeUse,
     cache_expiry: &CacheExpiryUse,
+    stuck: &StuckUse,
     pricing: &Pricing,
 ) -> AdviceReport {
     let installed: Vec<&SkillStats> = report.skills.iter().filter(|s| s.in_inventory).collect();
@@ -2071,8 +2454,7 @@ pub fn analyze_with(
 
     // The scale of it all: the context of every request, not the skills.
     let totals = &report.totals;
-    if totals.requests > 0 {
-        let average = totals.context_tokens / totals.requests;
+    if let Some(average) = totals.context_tokens.checked_div(totals.requests) {
         let items: Vec<Item> = totals
             .largest_sessions
             .iter()
@@ -2269,37 +2651,61 @@ pub fn analyze_with(
         findings.push((f, split.weight()));
     }
 
-    // Small requests on the costliest model of a client, next to the cheaper model it also ran.
-    let mut mix: Vec<&ModelMixRow> = model_mix
-        .rows
-        .iter()
-        .filter(|r| r.small_requests >= MIN_MODEL_MIX_REQUESTS)
-        .collect();
-    let mix_usd: f64 = mix.iter().map(|r| r.usd).sum();
-    if !mix.is_empty() && mix_usd > 0.0 && mix_usd >= MIN_MODEL_MIX_SHARE * model_mix.period_usd {
-        mix.sort_by(|a, b| b.usd.total_cmp(&a.usd).then_with(|| a.model.cmp(&b.model)));
+    // Small requests on the costliest model of a client, next to the cheaper model it also ran. A client
+    // whose models have a list price is ranked by USD; one without, by measured AI credits per token.
+    let small_rows = |basis: MixBasis| -> Vec<&ModelMixRow> {
+        model_mix
+            .rows
+            .iter()
+            .filter(|r| r.basis == basis && r.small_requests >= MIN_MODEL_MIX_REQUESTS)
+            .collect()
+    };
+    let mut list_rows = small_rows(MixBasis::ListPrice);
+    let list_usd: f64 = list_rows.iter().map(|r| r.usd).sum();
+    if !(list_usd > 0.0 && list_usd >= MIN_MODEL_MIX_SHARE * model_mix.period_usd) {
+        list_rows.clear();
+    }
+    let mix_usd = if list_rows.is_empty() { 0.0 } else { list_usd };
+    let mut credit_rows = small_rows(MixBasis::Credits);
+    credit_rows.retain(|r| r.credits > 0.0 && r.credits >= MIN_MODEL_MIX_SHARE * r.client_credits);
+    if !list_rows.is_empty() || !credit_rows.is_empty() {
+        list_rows.sort_by(|a, b| b.usd.total_cmp(&a.usd).then_with(|| a.model.cmp(&b.model)));
+        credit_rows.sort_by(|a, b| {
+            b.ratio
+                .total_cmp(&a.ratio)
+                .then_with(|| a.model.cmp(&b.model))
+        });
+        let mix: Vec<&ModelMixRow> = list_rows.iter().chain(&credit_rows).copied().collect();
         let pct = |part: u64, whole: u64| share(part, whole).unwrap_or(0.0) * 100.0;
         let items: Vec<Item> = mix
             .iter()
             .take(TOP)
-            .map(|r| Item {
-                name: r.model.clone(),
-                tokens: Tokens {
-                    count: r.tokens(),
-                    measured: r.measured,
-                },
-                requests: r.small_requests,
-                detail: format!(
-                    "{} of {} requests small ({:.1}%), {:.1}% of them by subagents; ~${:.2} saved on {}",
-                    n(r.small_requests),
-                    n(r.requests),
-                    pct(r.small_requests, r.requests),
-                    pct(r.subagent_requests, r.small_requests),
-                    r.usd,
-                    r.cheaper
-                ),
-                referenced_by: Vec::new(),
-                session_id: None,
+            .map(|r| {
+                let basis = match r.basis {
+                    MixBasis::ListPrice => format!("~${:.2} saved on {}", r.usd, r.cheaper),
+                    MixBasis::Credits => format!(
+                        "costliest by measured AI credits per token, {:.1} times {}",
+                        r.ratio, r.cheaper
+                    ),
+                };
+                Item {
+                    name: r.model.clone(),
+                    tokens: Tokens {
+                        count: r.tokens(),
+                        measured: r.measured,
+                    },
+                    requests: r.small_requests,
+                    detail: format!(
+                        "{} of {} requests small ({:.1}%), {:.1}% of them by subagents; {}",
+                        n(r.small_requests),
+                        n(r.requests),
+                        pct(r.small_requests, r.requests),
+                        pct(r.subagent_requests, r.small_requests),
+                        basis
+                    ),
+                    referenced_by: Vec::new(),
+                    session_id: None,
+                }
             })
             .collect();
         let tokens: u64 = mix.iter().map(|r| r.tokens()).sum();
@@ -2316,21 +2722,37 @@ pub fn analyze_with(
         f.share_of_total_tokens = share(tokens, total_tokens.count);
         f.impact = Impact {
             saving: Tokens::estimated(0),
-            saving_usd: Some(mix_usd),
+            saving_usd: (!list_rows.is_empty()).then_some(mix_usd),
             confidence: Confidence::Inferred,
         };
-        f.notes.push(format!(
-            "A request is small with fewer than {} output tokens and fewer than {} tokens of input. The saving is what the same tokens would have cost on the next cheaper model that ran in the same client, {:.1}% of the period's cost (~${:.2}); it assumes that model could have answered them, so it is inferred. A model switch saves cost, not tokens.",
+        let small_def = format!(
+            "A request is small with fewer than {} output tokens and fewer than {} tokens of input.",
             n(SMALL_OUTPUT_TOKENS),
-            n(SMALL_CONTEXT_TOKENS),
-            mix_usd / model_mix.period_usd * 100.0,
-            model_mix.period_usd
-        ));
+            n(SMALL_CONTEXT_TOKENS)
+        );
+        if !list_rows.is_empty() {
+            f.notes.push(format!(
+                "{small_def} The saving is what the same tokens would have cost on the next cheaper model that ran in the same client, {:.1}% of the period's cost (~${:.2}); it assumes that model could have answered them, so it is inferred. A model switch saves cost, not tokens.",
+                mix_usd / model_mix.period_usd * 100.0,
+                model_mix.period_usd
+            ));
+        }
+        if !credit_rows.is_empty() {
+            f.notes.push(format!(
+                "{}The ranking of {} rests on the AI credits the client measured per weighted input token, not on a list price. Credits are not USD, so there is no saving in USD for these rows. The same assumption holds: the cheaper model could have answered the small requests, so it is inferred. A model switch saves cost, not tokens.",
+                if list_rows.is_empty() {
+                    format!("{small_def} ")
+                } else {
+                    String::new()
+                },
+                if list_rows.is_empty() { "these rows" } else { "the rows by credits" },
+            ));
+        }
         if !measured {
             f.notes
                 .push("Some requests are estimated, not reported by the client.".to_owned());
         }
-        if model_mix.unpriced_requests > 0 {
+        if model_mix.unpriced_requests > 0 && !list_rows.is_empty() {
             f.notes.push(format!(
                 "{} small requests had no price for their model; they are not in the saving.",
                 n(model_mix.unpriced_requests)
@@ -2369,6 +2791,14 @@ pub fn analyze_with(
                     ),
                     None => format!("{} tokens at the start", n(h.first_tokens)),
                 };
+                let grew = match h.growth {
+                    Some((early, late)) => format!(
+                        "; average context grew from {} to {} tokens (first to last quarter)",
+                        n(early),
+                        n(late)
+                    ),
+                    None => String::new(),
+                };
                 Item {
                     name: session_label(h.project.as_deref(), &h.session),
                     tokens: Tokens {
@@ -2377,7 +2807,7 @@ pub fn analyze_with(
                     },
                     requests: h.requests,
                     detail: format!(
-                        "{}, peak {} tokens, {}, {}{}, {limit}; {start}",
+                        "{}, peak {} tokens, {}, {}{}, {limit}; {start}{grew}",
                         count(h.requests, "request", "requests"),
                         n(h.peak_tokens),
                         count(h.compactions, "compaction", "compactions"),
@@ -2402,7 +2832,8 @@ pub fn analyze_with(
             confidence: Confidence::Inferred,
         };
         f.notes.push(format!(
-            "A session is listed when it came near the limit of its context window without a compaction, or was compacted at least {MANY_COMPACTIONS} times."
+            "A session is listed when it came near the limit of its context window without a compaction, was compacted at least {MANY_COMPACTIONS} times, or never compacted and its average context grew at least {CONTEXT_GROWTH_FACTOR:.1} times from the first to the last quarter of its main-agent requests (at least {MIN_GROWTH_REQUESTS} requests, a late average of at least {} tokens).",
+            n(MIN_GROWTH_LATE_TOKENS)
         ));
         f.notes.push(match hygiene_usd {
             Some(usd) if hygiene.period_usd > 0.0 => format!(
@@ -2616,6 +3047,139 @@ pub fn analyze_with(
         findings.push((f, 0.0));
     }
 
+    // Sessions that ran long without progress. No saving: weight 0, Impact::none().
+    if !stuck.sessions.is_empty() {
+        let items: Vec<Item> = stuck
+            .sessions
+            .iter()
+            .take(TOP)
+            .map(|s| {
+                let errors = match s.error_rate() {
+                    Some(rate) => format!(
+                        "{:.0}% of {} tool calls failed ({} errors)",
+                        rate * 100.0,
+                        n(s.known_calls),
+                        n(s.errors)
+                    ),
+                    None => "no tool call with a known outcome".to_owned(),
+                };
+                let writes = match s.max_writes {
+                    0 | 1 => "no file written twice".to_owned(),
+                    w => format!("one file written {w} times"),
+                };
+                Item {
+                    name: session_label(s.project.as_deref(), &s.id),
+                    tokens: Tokens {
+                        count: s.tokens,
+                        measured: s.measured,
+                    },
+                    requests: s.requests,
+                    detail: format!(
+                        "{} requests, {errors}, {writes}, no commits, no pull requests",
+                        n(s.requests)
+                    ),
+                    referenced_by: Vec::new(),
+                    session_id: Some(s.id.clone()),
+                }
+            })
+            .collect();
+        let total = Tokens {
+            count: stuck.sessions.iter().map(|s| s.tokens).sum(),
+            measured: stuck.sessions.iter().all(|s| s.measured),
+        };
+        let mut f = finding(
+            FindingKind::StuckSession,
+            stuck.sessions.len(),
+            items,
+            Some(total),
+        );
+        f.share_of_total_tokens = share(total.count, total_tokens.count);
+        f.notes.push(
+            "A proxy from the order and outcome of tool calls, not proof: prompts and responses are not read, and a long session without a commit can be exploration, a review or work whose result lives elsewhere.".to_owned(),
+        );
+        f.notes.push(format!(
+            "Listed: sessions without a commit or a pull request with at least {} main-agent requests and {} times the period's median ({}), and either at least {} errors at a rate of {:.0}% of the tool calls with a known outcome, or one file written at least {} times. Calls without a recorded outcome count as neither. Writes are counted per file, not per region.",
+            n(STUCK_MIN_REQUESTS),
+            STUCK_REQUEST_FACTOR,
+            n(stuck.median_requests.round() as u64),
+            n(STUCK_MIN_ERRORS),
+            STUCK_ERROR_RATE * 100.0,
+            n(STUCK_REPEATED_WRITES)
+        ));
+        f.notes.push(
+            "VS Code Copilot and OpenTelemetry sessions record neither commits nor files and are not judged.".to_owned(),
+        );
+        f.notes.push(
+            "No saving is estimated: what a fresh, hypothesis-driven session would have cost cannot be counted. A listed session can also be in Retry loops or Context size, whose savings stay as they are; the token share is not additive with theirs.".to_owned(),
+        );
+        if !total.measured {
+            f.notes
+                .push("Some requests are estimated, not reported by the client.".to_owned());
+        }
+        findings.push((f, 0.0));
+    }
+
+    // Sessions that wrote files and ended without a commit or a pull request. No saving: weight 0.
+    {
+        let listed = &no_outcome.sessions;
+        let tokens: u64 = listed.iter().map(|s| s.tokens).sum();
+        let token_share = share(tokens, total_tokens.count);
+        if listed.len() >= MIN_NO_OUTCOME_SESSIONS
+            && token_share.is_some_and(|s| s >= MIN_NO_OUTCOME_SHARE)
+        {
+            let items: Vec<Item> = listed
+                .iter()
+                .take(TOP)
+                .map(|s| Item {
+                    name: session_label(s.project.as_deref(), &s.id),
+                    tokens: Tokens {
+                        count: s.tokens,
+                        measured: s.measured,
+                    },
+                    requests: s.main_requests,
+                    detail: format!(
+                        "{} main-agent requests, {} {} written, {} tokens",
+                        n(s.main_requests),
+                        n(s.files_written),
+                        if s.files_written == 1 {
+                            "file"
+                        } else {
+                            "files"
+                        },
+                        n(s.tokens)
+                    ),
+                    referenced_by: Vec::new(),
+                    session_id: Some(s.id.clone()),
+                })
+                .collect();
+            let total = Tokens {
+                count: tokens,
+                measured: listed.iter().all(|s| s.measured),
+            };
+            let mut f = finding(FindingKind::NoOutcome, listed.len(), items, Some(total));
+            f.share_of_total_tokens = token_share;
+            f.notes.push(format!(
+                "Listed are sessions with at least {} main-agent requests and at least {} written file that have no commit and no pull request. Shown from {} such sessions that together hold at least {:.0}% of the period's tokens. No saving is estimated.",
+                n(NO_OUTCOME_MIN_REQUESTS),
+                n(NO_OUTCOME_MIN_FILES_WRITTEN),
+                MIN_NO_OUTCOME_SESSIONS,
+                MIN_NO_OUTCOME_SHARE * 100.0
+            ));
+            f.notes.push(
+                "The signal is a proxy. Commits and pull requests read from tool calls are a lower bound, a commit made by the user or by a later session is not seen, and a session that only explored is listed when it wrote a file. A session is judged by itself; later sessions are not looked at."
+                    .to_owned(),
+            );
+            if !no_outcome.unjudged.is_empty() {
+                let names: Vec<&str> = no_outcome.unjudged.iter().map(|s| s.id()).collect();
+                f.notes.push(format!(
+                    "Sessions of {} are not judged: the client records no commits, pull requests or written files.",
+                    names.join(", ")
+                ));
+            }
+            findings.push((f, 0.0));
+        }
+    }
+
     // Skills with signs of a problem in the order of their events.
     {
         struct Row<'a> {
@@ -2740,6 +3304,7 @@ pub fn analyze_with(
 mod tests {
     use super::*;
     use crate::analyzers::skills::{BaselineCost, CarryCost, TriggerCounts, UsageSum};
+    use crate::model::DeliveredKind;
 
     fn skill(
         name: &str,
@@ -2793,7 +3358,9 @@ mod tests {
             &ModelMixUse::default(),
             &ContextHygieneUse::default(),
             &DelegationUse::default(),
+            &NoOutcomeUse::default(),
             &CacheExpiryUse::default(),
+            &StuckUse::default(),
             &Pricing::default(),
         )
     }
@@ -3490,7 +4057,9 @@ mod tests {
             &ModelMixUse::default(),
             &ContextHygieneUse::default(),
             &DelegationUse::default(),
+            &NoOutcomeUse::default(),
             &CacheExpiryUse::default(),
+            &StuckUse::default(),
             &pricing(),
         )
     }
@@ -3727,7 +4296,9 @@ mod tests {
             &ModelMixUse::default(),
             &ContextHygieneUse::default(),
             &DelegationUse::default(),
+            &NoOutcomeUse::default(),
             &CacheExpiryUse::default(),
+            &StuckUse::default(),
             &Pricing::default(),
         );
         let f = find(&a, FindingKind::ContextSize);
@@ -3814,7 +4385,9 @@ mod tests {
             &ModelMixUse::default(),
             &ContextHygieneUse::default(),
             &DelegationUse::default(),
+            &NoOutcomeUse::default(),
             &CacheExpiryUse::default(),
+            &StuckUse::default(),
             &Pricing::default(),
         );
         assert_eq!(a.findings[0].kind, FindingKind::ContextSize);
@@ -3838,7 +4411,9 @@ mod tests {
             &ModelMixUse::default(),
             &ContextHygieneUse::default(),
             &DelegationUse::default(),
+            &NoOutcomeUse::default(),
             &CacheExpiryUse::default(),
+            &StuckUse::default(),
             &Pricing::default(),
         );
         assert_eq!(a.findings[0].kind, FindingKind::ContextSize);
@@ -3854,7 +4429,9 @@ mod tests {
             &ModelMixUse::default(),
             &ContextHygieneUse::default(),
             &DelegationUse::default(),
+            &NoOutcomeUse::default(),
             &CacheExpiryUse::default(),
+            &StuckUse::default(),
             &Pricing::default(),
         );
         assert_eq!(
@@ -3912,7 +4489,9 @@ mod tests {
             &ModelMixUse::default(),
             &ContextHygieneUse::default(),
             &DelegationUse::default(),
+            &NoOutcomeUse::default(),
             &CacheExpiryUse::default(),
+            &StuckUse::default(),
             &p,
         );
         let f = find(&a, FindingKind::UnusedSkills);
@@ -4017,7 +4596,9 @@ mod tests {
             &ModelMixUse::default(),
             &ContextHygieneUse::default(),
             &DelegationUse::default(),
+            &NoOutcomeUse::default(),
             &CacheExpiryUse::default(),
+            &StuckUse::default(),
             pricing,
         )
     }
@@ -4278,7 +4859,9 @@ mod tests {
             &model_mix_saving(sessions, &table),
             &ContextHygieneUse::default(),
             &DelegationUse::default(),
+            &NoOutcomeUse::default(),
             &CacheExpiryUse::default(),
+            &StuckUse::default(),
             &Pricing::from_sessions(sessions, &table),
         )
     }
@@ -4379,6 +4962,101 @@ mod tests {
         assert_eq!(m.rows[0].source, Some(Source::ClaudeCode));
     }
 
+    /// A Copilot CLI session of requests of `input` tokens with these credits: (model, input, credits).
+    fn credited(id: &str, source: Source, reqs: &[(&str, u64, Option<f64>)]) -> SessionEvents {
+        let mut s = requests(
+            id,
+            &reqs
+                .iter()
+                .map(|&(m, i, _)| (m, i, 0, 0, false))
+                .collect::<Vec<_>>(),
+        );
+        s.session.source = source;
+        for (e, &(_, _, c)) in s.events.iter_mut().zip(reqs) {
+            if let EventKind::Usage(u) = &mut e.kind {
+                u.ai_credits = c;
+            }
+        }
+        s
+    }
+
+    /// 25 small requests on `gpt-6-luna` (0.003 credits per 1,000 tokens) and 5 on `mai-code-1.1-flash`
+    /// (0.001 per 1,000).
+    fn copilot_pair() -> Vec<(&'static str, u64, Option<f64>)> {
+        let mut reqs = vec![("gpt-6-luna", 1_000, Some(0.003)); 25];
+        reqs.extend(vec![("mai-code-1.1-flash", 1_000, Some(0.001)); 5]);
+        reqs
+    }
+
+    #[test]
+    fn models_without_a_list_price_are_ranked_by_measured_credits_per_token() {
+        let s = credited("c", Source::CopilotCli, &copilot_pair());
+        let a = mix_advice(&[s]);
+        let f = find(&a, FindingKind::ModelMix);
+        assert_eq!(f.impact.saving_usd, None);
+        assert_eq!(f.items[0].name, "gpt-6-luna");
+        let d = &f.items[0].detail;
+        assert!(d.contains("25 of 25 requests small"), "{d}");
+        assert!(
+            d.ends_with("costliest by measured AI credits per token, 3.0 times mai-code-1.1-flash"),
+            "{d}"
+        );
+        assert!(f.notes.iter().any(|n| n.contains("AI credits")
+            && n.contains("not USD")
+            && n.contains("could have answered")));
+        // No saving: it ranks after a finding with one.
+        assert_eq!(f.rank as usize, a.findings.len());
+    }
+
+    #[test]
+    fn the_credit_ranked_small_requests_are_not_counted_as_unpriced() {
+        let sessions = [credited("c", Source::CopilotCli, &copilot_pair())];
+        let m = model_mix_saving(&sessions, &mix_prices());
+        assert_eq!(m.unpriced_requests, 0);
+        assert_eq!(m.rows.len(), 1);
+        assert_eq!(m.rows[0].basis, MixBasis::Credits);
+    }
+
+    #[test]
+    fn a_list_priced_pair_and_a_credit_ranked_pair_show_both_rows() {
+        let mut reqs = small("big", 20, 0);
+        reqs.push(("mid", 1_000, 0, 0, false));
+        let a = mix_advice(&[
+            requests("s", &reqs),
+            credited("c", Source::CopilotCli, &copilot_pair()),
+        ]);
+        let f = find(&a, FindingKind::ModelMix);
+        assert_eq!(f.count, 2);
+        assert!(close(f.impact.saving_usd, 0.04), "{:?}", f.impact);
+        let names: Vec<&str> = f.items.iter().map(|i| i.name.as_str()).collect();
+        assert_eq!(names, ["big", "gpt-6-luna"]);
+    }
+
+    #[test]
+    fn credits_on_one_model_one_model_or_below_a_gate_are_no_credit_row() {
+        let none = |reqs: Vec<(&str, u64, Option<f64>)>| {
+            find_none(
+                &mix_advice(&[credited("c", Source::CopilotCli, &reqs)]),
+                FindingKind::ModelMix,
+            )
+        };
+        // One model.
+        assert!(none(vec![("gpt-6-luna", 1_000, Some(0.003)); 30]));
+        // Credits on one model only: the other has no rate.
+        let mut one = vec![("gpt-6-luna", 1_000, Some(0.003)); 25];
+        one.extend(vec![("mai-code-1.1-flash", 1_000, None); 5]);
+        assert!(none(one));
+        // Below 20 small requests on the costlier model.
+        let mut few = vec![("gpt-6-luna", 1_000, Some(0.003)); 19];
+        few.extend(vec![("mai-code-1.1-flash", 1_000, Some(0.001)); 5]);
+        assert!(none(few));
+        // The small requests are under 5% of the client's credits.
+        let mut share = vec![("gpt-6-luna", 1_000, Some(0.003)); 20];
+        share.push(("gpt-6-luna", 60_000, Some(180.0)));
+        share.push(("mai-code-1.1-flash", 1_000, Some(0.001)));
+        assert!(none(share));
+    }
+
     // ---- context hygiene ----
 
     /// One event of a session built for the context hygiene tests.
@@ -4456,7 +5134,9 @@ mod tests {
             &ModelMixUse::default(),
             &hygiene_saving(sessions, &table),
             &DelegationUse::default(),
+            &NoOutcomeUse::default(),
             &CacheExpiryUse::default(),
+            &StuckUse::default(),
             &Pricing::from_sessions(sessions, &table),
         )
     }
@@ -4754,7 +5434,9 @@ mod tests {
             &ModelMixUse::default(),
             &hygiene_saving(&unpriced, &table),
             &DelegationUse::default(),
+            &NoOutcomeUse::default(),
             &CacheExpiryUse::default(),
+            &StuckUse::default(),
             &Pricing::from_sessions(&unpriced, &table),
         );
         assert!(
@@ -4812,7 +5494,9 @@ mod tests {
             &ModelMixUse::default(),
             &hygiene,
             &DelegationUse::default(),
+            &NoOutcomeUse::default(),
             &CacheExpiryUse::default(),
+            &StuckUse::default(),
             &Pricing::from_sessions(&sessions, &table),
         );
         let size = find(&a, FindingKind::ContextSize);
@@ -4854,13 +5538,155 @@ mod tests {
             &ModelMixUse::default(),
             &hygiene_saving(&two, &table),
             &DelegationUse::default(),
+            &NoOutcomeUse::default(),
             &CacheExpiryUse::default(),
+            &StuckUse::default(),
             &Pricing::from_sessions(&two, &table),
         );
         assert!(find_none(&a, FindingKind::ContextHygiene));
         assert_eq!(
             find(&a, FindingKind::ContextSize).impact.saving.count,
             context_saving(&two, &table).tokens()
+        );
+    }
+
+    /// A session of `requests` main-agent requests: the first quarter at `early` tokens, the last quarter
+    /// at `late`, the rest at their midpoint.
+    fn grown(id: &str, model: &str, requests: usize, early: u64, late: u64) -> SessionEvents {
+        let quarter = requests / 4;
+        let events: Vec<Hy> = (0..requests)
+            .map(|i| {
+                Hy::Req(if i < quarter {
+                    early
+                } else if i >= requests - quarter {
+                    late
+                } else {
+                    (early + late) / 2
+                })
+            })
+            .collect();
+        hy(id, Source::ClaudeCode, model, &events)
+    }
+
+    #[test]
+    fn strong_growth_without_a_compaction_lists_a_session_below_its_limit() {
+        // 32,600 -> 116,000 (3.6 times) in 20 requests, never near the 200,000-token window.
+        let g = grown("g", "claude-h1", 20, 32_600, 116_000);
+        let h = hygiene_saving(std::slice::from_ref(&g), &hygiene_prices());
+        assert_eq!(h.sessions.len(), 1);
+        let s = &h.sessions[0];
+        assert_eq!(s.growth, Some((32_600, 116_000)));
+        assert!(!s.near_limit);
+        assert_eq!(s.compactions, 0);
+        // Saving: the input above the first request (32,600) on every request: 5 × 0 + 10 × 41,700 + 5 × 83,400.
+        assert_eq!(s.saved, 834_000);
+        assert_eq!(h.saving.requests, 20);
+
+        let more = [
+            g.clone(),
+            grown("h", "claude-h1", 20, 32_600, 116_000),
+            grown("i", "claude-h1", 20, 32_600, 116_000),
+        ];
+        let a = hygiene_advice(&more);
+        let f = find(&a, FindingKind::ContextHygiene);
+        assert_eq!(f.items.len(), 3);
+        assert!(
+            f.items[0].detail.contains(
+                "average context grew from 32,600 to 116,000 tokens (first to last quarter)"
+            ),
+            "{}",
+            f.items[0].detail
+        );
+        assert!(
+            f.notes
+                .iter()
+                .any(|n| n.contains("grew at least 3.0 times")),
+            "{:?}",
+            f.notes
+        );
+    }
+
+    #[test]
+    fn flat_short_or_small_sessions_are_not_listed_for_growth() {
+        let flat = grown("flat", "claude-h1", 20, 50_000, 149_000);
+        let few = grown("few", "claude-h1", 19, 20_000, 100_000);
+        let small = grown("small", "claude-h1", 20, 10_000, 49_999);
+        let exact = grown("exact", "claude-h1", 20, 20_000, 60_000);
+        let boundary = grown("boundary", "claude-h1", 20, 16_666, 50_000);
+        assert_eq!(flagged(&[flat, few, small]), Vec::<String>::new());
+        assert_eq!(flagged(&[exact]), ["exact"], "exactly 3 times counts");
+        assert_eq!(
+            flagged(&[boundary]),
+            ["boundary"],
+            "exactly 50,000 tokens counts"
+        );
+    }
+
+    #[test]
+    fn a_compaction_keeps_a_grown_session_out_of_the_growth_criterion() {
+        let mut events = grown("c", "claude-h1", 20, 20_000, 100_000);
+        events.events.insert(
+            10,
+            crate::model::Event {
+                at: None,
+                kind: EventKind::Compaction,
+            },
+        );
+        assert_eq!(flagged(&[events.clone()]), Vec::<String>::new());
+        // Two compactions list it through the existing criterion, without a growth reason.
+        events.events.insert(
+            12,
+            crate::model::Event {
+                at: None,
+                kind: EventKind::Compaction,
+            },
+        );
+        let h = hygiene_saving(&[events], &hygiene_prices());
+        assert_eq!(h.sessions.len(), 1);
+        assert_eq!(h.sessions[0].growth, None);
+    }
+
+    #[test]
+    fn a_session_near_the_limit_that_also_grew_is_listed_once() {
+        let both = grown("both", "claude-h1", 20, 20_000, 190_000);
+        let h = hygiene_saving(&[both], &hygiene_prices());
+        assert_eq!(h.sessions.len(), 1);
+        assert!(h.sessions[0].near_limit);
+        assert_eq!(h.sessions[0].growth, Some((20_000, 190_000)));
+    }
+
+    #[test]
+    fn context_size_leaves_out_the_requests_of_the_growth_sessions() {
+        // A model without a documented window, so the sessions are listed by growth alone and carry
+        // requests of at least 200,000 tokens.
+        let g = |id: &str| grown(id, "claude-h1-unknown", 20, 50_000, 300_000);
+        let sessions = [g("a"), g("b"), g("c")];
+        let table = hygiene_prices();
+        let hygiene = hygiene_saving(&sessions, &table);
+        assert_eq!(flagged(&sessions), ["a", "b", "c"]);
+        let all = context_saving(&sessions, &table);
+        assert!(all.requests > 0);
+        assert_eq!(hygiene.overlap, all);
+        let mut r = report(vec![]);
+        r.totals.tokens = 10_000_000;
+        let a = analyze_with(
+            &r,
+            &References::new(),
+            &[],
+            &all,
+            &RetryLoopUse::default(),
+            &ModelMixUse::default(),
+            &hygiene,
+            &DelegationUse::default(),
+            &NoOutcomeUse::default(),
+            &CacheExpiryUse::default(),
+            &StuckUse::default(),
+            &Pricing::from_sessions(&sessions, &table),
+        );
+        assert!(!find_none(&a, FindingKind::ContextHygiene));
+        assert!(
+            find_none(&a, FindingKind::ContextSize),
+            "every request of the growth sessions moved to Context hygiene"
         );
     }
     // ---- delegation ----
@@ -4894,7 +5720,9 @@ mod tests {
             &ModelMixUse::default(),
             &ContextHygieneUse::default(),
             &delegation_use(sessions),
+            &NoOutcomeUse::default(),
             &CacheExpiryUse::default(),
+            &StuckUse::default(),
             &Pricing::default(),
         )
     }
@@ -4989,6 +5817,215 @@ mod tests {
         assert_eq!(f.items[0].name, "copilot-cli");
     }
 
+    // ---- no outcome ----
+
+    /// A session of `source` with `main` main-agent requests of 1,000 tokens, one subagent request, a
+    /// written file per entry of `written`, a read file, and the delivered results of `delivered`.
+    fn outcome_session(
+        id: &str,
+        source: Source,
+        main: usize,
+        written: &[&str],
+        delivered: &[DeliveredKind],
+    ) -> SessionEvents {
+        use crate::model::Event;
+        let mut reqs: Vec<Req> = (0..main).map(|_| ("m", 1_000, 0, 0, false)).collect();
+        reqs.push(("m", 1_000, 0, 0, true));
+        let mut se = requests(id, &reqs);
+        se.session.source = source;
+        let event = |kind| Event { at: None, kind };
+        for path in written {
+            se.events.push(event(EventKind::FileTouched {
+                path: (*path).to_owned(),
+                write: true,
+                measured: false,
+            }));
+        }
+        se.events.push(event(EventKind::FileTouched {
+            path: "/p/read.rs".to_owned(),
+            write: false,
+            measured: false,
+        }));
+        for kind in delivered {
+            se.events.push(event(EventKind::Delivered {
+                kind: *kind,
+                measured: false,
+            }));
+        }
+        se
+    }
+
+    /// A claude-code session that qualifies: 20 main-agent requests, one written file, no result.
+    fn open_session(id: &str) -> SessionEvents {
+        outcome_session(id, Source::ClaudeCode, 20, &["/p/a.rs"], &[])
+    }
+
+    /// The advice for `sessions` where the period holds `total` tokens.
+    fn no_outcome_advice(sessions: &[SessionEvents], total: u64) -> AdviceReport {
+        let mut r = report(vec![]);
+        r.totals.tokens = total;
+        analyze_with(
+            &r,
+            &References::new(),
+            &[],
+            &ContextSaving::default(),
+            &RetryLoopUse::default(),
+            &ModelMixUse::default(),
+            &ContextHygieneUse::default(),
+            &DelegationUse::default(),
+            &no_outcome_use(sessions),
+            &CacheExpiryUse::default(),
+            &StuckUse::default(),
+            &Pricing::default(),
+        )
+    }
+
+    #[test]
+    fn sessions_without_a_commit_or_pull_request_are_a_no_outcome_finding_without_a_saving() {
+        // Each session: 21 requests of 1,000 tokens = 21,000 tokens; three of them 63,000 of 1,000,000.
+        let a = no_outcome_advice(
+            &[
+                open_session("a"),
+                outcome_session("b", Source::ClaudeCode, 30, &["/p/a.rs", "/p/b.rs"], &[]),
+                open_session("c"),
+            ],
+            1_000_000,
+        );
+        let f = find(&a, FindingKind::NoOutcome);
+        assert_eq!(f.count, 3);
+        assert_eq!(f.items.len(), 3);
+        assert_eq!(f.impact, Impact::none());
+        assert_eq!(f.explanation, FindingKind::NoOutcome.explanation());
+        assert!(f.action.contains("commit, push and open a PR"));
+        // The largest session first.
+        assert_eq!(f.items[0].session_id.as_deref(), Some("b"));
+        assert_eq!(
+            f.items[0].detail,
+            "30 main-agent requests, 2 files written, 31,000 tokens"
+        );
+        assert_eq!(f.items[0].tokens, Tokens::measured(31_000));
+        assert_eq!(f.total, Some(Tokens::measured(73_000)));
+        assert!((f.share_of_total_tokens.unwrap() - 0.073).abs() < 1e-9);
+        assert!(f.notes.iter().any(|n| n.contains("lower bound")));
+    }
+
+    #[test]
+    fn a_session_with_a_result_few_requests_or_no_written_file_is_not_listed() {
+        let sessions = [
+            open_session("listed"),
+            outcome_session(
+                "commit",
+                Source::ClaudeCode,
+                25,
+                &["/p/a.rs"],
+                &[DeliveredKind::Commit],
+            ),
+            outcome_session(
+                "pr",
+                Source::ClaudeCode,
+                25,
+                &["/p/a.rs"],
+                &[DeliveredKind::PullRequest],
+            ),
+            outcome_session("short", Source::ClaudeCode, 19, &["/p/a.rs"], &[]),
+            outcome_session("reader", Source::ClaudeCode, 25, &[], &[]),
+        ];
+        let ids: Vec<String> = no_outcome_use(&sessions)
+            .sessions
+            .into_iter()
+            .map(|s| s.id)
+            .collect();
+        assert_eq!(ids, ["listed"]);
+    }
+
+    #[test]
+    fn subagent_requests_do_not_count_towards_the_minimum() {
+        // 19 main-agent requests and one subagent request: not judged.
+        let s = outcome_session("a", Source::ClaudeCode, 19, &["/p/a.rs"], &[]);
+        assert!(no_outcome_use(&[s]).sessions.is_empty());
+        let s = outcome_session("a", Source::ClaudeCode, 20, &["/p/a.rs"], &[]);
+        assert_eq!(no_outcome_use(&[s]).sessions[0].main_requests, 20);
+    }
+
+    #[test]
+    fn two_sessions_are_no_finding() {
+        let a = no_outcome_advice(&[open_session("a"), open_session("b")], 100_000);
+        assert!(find_none(&a, FindingKind::NoOutcome));
+    }
+
+    #[test]
+    fn the_share_gate_is_five_percent_of_the_period_tokens() {
+        let sessions = [open_session("a"), open_session("b"), open_session("c")];
+        // 63,000 tokens: 5 % of 1,260,000 exactly.
+        let at = no_outcome_advice(&sessions, 1_260_000);
+        assert!(!find_none(&at, FindingKind::NoOutcome), "exactly 5 % shows");
+        let below = no_outcome_advice(&sessions, 1_260_001);
+        assert!(find_none(&below, FindingKind::NoOutcome));
+        let unknown = no_outcome_advice(&sessions, 0);
+        assert!(
+            find_none(&unknown, FindingKind::NoOutcome),
+            "no period tokens"
+        );
+    }
+
+    #[test]
+    fn the_rows_are_the_top_ten_sessions_by_tokens_and_count_says_how_many() {
+        let sessions: Vec<SessionEvents> = (0..12)
+            .map(|i| {
+                outcome_session(
+                    &format!("s{i:02}"),
+                    Source::ClaudeCode,
+                    20 + i,
+                    &["/p/a"],
+                    &[],
+                )
+            })
+            .collect();
+        let a = no_outcome_advice(&sessions, 400_000);
+        let f = find(&a, FindingKind::NoOutcome);
+        assert_eq!(f.count, 12);
+        assert_eq!(f.items.len(), TOP);
+        assert_eq!(f.items[0].session_id.as_deref(), Some("s11"));
+    }
+
+    #[test]
+    fn a_source_without_the_data_is_not_judged_and_the_note_names_it() {
+        let sessions = [
+            open_session("a"),
+            open_session("b"),
+            open_session("c"),
+            outcome_session("v", Source::VsCodeCopilot, 50, &["/p/a.rs"], &[]),
+            outcome_session("o", Source::Otel, 50, &["/p/a.rs"], &[]),
+        ];
+        let used = no_outcome_use(&sessions);
+        assert_eq!(used.sessions.len(), 3);
+        assert_eq!(used.unjudged, [Source::Otel, Source::VsCodeCopilot]);
+        let a = no_outcome_advice(&sessions, 200_000);
+        let f = find(&a, FindingKind::NoOutcome);
+        assert_eq!(f.count, 3);
+        assert!(
+            f.notes
+                .iter()
+                .any(|n| n.contains("otel, vscode-copilot") && n.contains("not judged")),
+            "{:?}",
+            f.notes
+        );
+        let without = no_outcome_advice(&sessions[..3], 200_000);
+        let f = find(&without, FindingKind::NoOutcome);
+        assert!(f.notes.iter().all(|n| !n.contains("not judged")));
+    }
+
+    #[test]
+    fn a_finding_without_a_saving_ranks_after_findings_with_one() {
+        let a = no_outcome_advice(
+            &[open_session("a"), open_session("b"), open_session("c")],
+            100_000,
+        );
+        let f = find(&a, FindingKind::NoOutcome);
+        assert_eq!(f.impact.saving.count, 0);
+        assert_eq!(f.impact.saving_usd, None);
+    }
+
     /// $3.75 cache write, $0.30 cache read: the difference is $3.45 per million tokens.
     fn expiry_prices() -> PriceTable {
         PriceTable::parse(
@@ -5047,7 +6084,9 @@ mod tests {
             &ModelMixUse::default(),
             &ContextHygieneUse::default(),
             &DelegationUse::default(),
+            &NoOutcomeUse::default(),
             &cache_expiry_use(sessions, &expiry_prices()),
+            &StuckUse::default(),
             &Pricing::default(),
         )
     }
@@ -5189,6 +6228,356 @@ mod tests {
         assert!(find_none(
             &expiry_advice(&[after_gap(299)]),
             FindingKind::CacheExpiry
+        ));
+    }
+
+    // StuckSession.
+
+    /// What a test session of the StuckSession finding did besides its requests.
+    #[derive(Default, Clone)]
+    struct Work {
+        ok: usize,
+        errors: usize,
+        unknown: usize,
+        /// Writing tool calls on one path: (path, count).
+        writes: Vec<(&'static str, usize)>,
+        commit: bool,
+        pull_request: bool,
+    }
+
+    /// A session of `source` with `requests` main-agent requests of 1,000 input tokens, one subagent
+    /// request, and the tool calls and writes of `work`.
+    fn stuck_session(id: &str, source: Source, requests: usize, work: &Work) -> SessionEvents {
+        use crate::model::{DeliveredKind, Event, ToolCall};
+        let mut se = requests_of(id, requests);
+        se.session.source = source;
+        let mut push = |kind: EventKind| se.events.push(Event { at: None, kind });
+        let call = |status| {
+            EventKind::ToolCall(ToolCall {
+                name: "Bash".into(),
+                input_summary: None,
+                status,
+                duration_ms: None,
+            })
+        };
+        for _ in 0..work.ok {
+            push(call(ToolStatus::Ok));
+        }
+        for _ in 0..work.errors {
+            push(call(ToolStatus::Error));
+        }
+        for _ in 0..work.unknown {
+            push(call(ToolStatus::Unknown));
+        }
+        for &(path, count) in &work.writes {
+            for _ in 0..count {
+                push(EventKind::FileTouched {
+                    path: path.into(),
+                    write: true,
+                    measured: false,
+                });
+            }
+        }
+        if work.commit {
+            push(EventKind::Delivered {
+                kind: DeliveredKind::Commit,
+                measured: false,
+            });
+        }
+        if work.pull_request {
+            push(EventKind::Delivered {
+                kind: DeliveredKind::PullRequest,
+                measured: false,
+            });
+        }
+        se
+    }
+
+    fn requests_of(id: &str, count: usize) -> SessionEvents {
+        let mut reqs: Vec<Req> = (0..count)
+            .map(|_| ("test-model", 1_000, 0, 0, false))
+            .collect();
+        reqs.push(("test-model", 5_000, 0, 0, true));
+        requests(id, &reqs)
+    }
+
+    /// Four short sessions of 50 requests: the period's median is 50.
+    fn usual() -> Vec<SessionEvents> {
+        (0..4)
+            .map(|i| {
+                stuck_session(
+                    &format!("usual-{i}"),
+                    Source::ClaudeCode,
+                    50,
+                    &Work::default(),
+                )
+            })
+            .collect()
+    }
+
+    fn with_usual(extra: SessionEvents) -> Vec<SessionEvents> {
+        let mut all = usual();
+        all.push(extra);
+        all
+    }
+
+    fn stuck_ids(sessions: &[SessionEvents]) -> Vec<String> {
+        stuck_use(sessions)
+            .sessions
+            .into_iter()
+            .map(|s| s.id)
+            .collect()
+    }
+
+    fn stuck_advice(sessions: &[SessionEvents]) -> AdviceReport {
+        let mut r = report(vec![]);
+        r.totals.tokens = 1_000_000;
+        r.totals.measured = true;
+        analyze_with(
+            &r,
+            &References::new(),
+            &[],
+            &ContextSaving::default(),
+            &RetryLoopUse::default(),
+            &ModelMixUse::default(),
+            &ContextHygieneUse::default(),
+            &DelegationUse::default(),
+            &NoOutcomeUse::default(),
+            &CacheExpiryUse::default(),
+            &stuck_use(sessions),
+            &Pricing::default(),
+        )
+    }
+
+    fn failing() -> Work {
+        Work {
+            ok: 60,
+            errors: 40,
+            ..Work::default()
+        }
+    }
+
+    #[test]
+    fn a_long_session_with_many_errors_and_no_outcome_is_listed_with_its_evidence() {
+        let sessions = with_usual(stuck_session(
+            "stuck",
+            Source::ClaudeCode,
+            200,
+            &Work {
+                writes: vec![("src/a.rs", 9), ("src/b.rs", 2)],
+                ..failing()
+            },
+        ));
+        let a = stuck_advice(&sessions);
+        let f = find(&a, FindingKind::StuckSession);
+        assert_eq!(f.count, 1);
+        assert_eq!(f.items.len(), 1);
+        let item = &f.items[0];
+        assert_eq!(item.session_id.as_deref(), Some("stuck"));
+        assert_eq!(item.requests, 200);
+        assert_eq!(
+            item.detail,
+            "200 requests, 40% of 100 tool calls failed (40 errors), one file written 9 times, no commits, no pull requests"
+        );
+        // 200 × 1,000 main-agent input plus the 5,000 of the subagent request.
+        assert_eq!(f.total, Some(Tokens::measured(205_000)));
+        assert!(close(f.share_of_total_tokens, 0.205));
+        assert!(f.explanation.contains("proxy"));
+        assert!(!f.action.is_empty());
+        assert!(f.notes.iter().any(|n| n.contains("not proof")));
+        assert!(f.notes.iter().any(|n| n.contains("not additive")));
+        assert!(
+            f.notes
+                .iter()
+                .any(|n| n.contains("VS Code Copilot and OpenTelemetry"))
+        );
+    }
+
+    #[test]
+    fn the_finding_has_no_saving_and_ranks_after_findings_with_one() {
+        let sessions = with_usual(stuck_session("stuck", Source::ClaudeCode, 200, &failing()));
+        let a = stuck_advice(&sessions);
+        let f = find(&a, FindingKind::StuckSession);
+        assert_eq!(f.impact, Impact::none());
+        assert_eq!(f.impact.saving_usd, None);
+        assert_eq!(f.rank, 1, "alone, it is the first of the findings");
+    }
+
+    #[test]
+    fn one_file_written_five_times_lists_a_session_and_four_times_does_not() {
+        let writes = |count| Work {
+            writes: vec![("src/a.rs", count)],
+            ok: 20,
+            ..Work::default()
+        };
+        let five = with_usual(stuck_session("five", Source::ClaudeCode, 200, &writes(5)));
+        assert_eq!(stuck_ids(&five), ["five"]);
+        let four = with_usual(stuck_session("four", Source::ClaudeCode, 200, &writes(4)));
+        assert!(stuck_ids(&four).is_empty());
+    }
+
+    #[test]
+    fn writes_are_counted_per_file_not_over_all_files() {
+        let work = Work {
+            writes: (0..5).map(|i| (["a", "b", "c", "d", "e"][i], 4)).collect(),
+            ..Work::default()
+        };
+        let s = with_usual(stuck_session("spread", Source::ClaudeCode, 200, &work));
+        assert!(stuck_ids(&s).is_empty());
+    }
+
+    #[test]
+    fn a_file_list_of_the_client_is_no_repeated_write() {
+        let mut se = stuck_session("own-list", Source::CopilotCli, 200, &Work::default());
+        for _ in 0..6 {
+            se.push(
+                None,
+                EventKind::FileTouched {
+                    path: "src/a.rs".into(),
+                    write: true,
+                    measured: true,
+                },
+            );
+        }
+        assert!(stuck_ids(&with_usual(se)).is_empty());
+    }
+
+    #[test]
+    fn a_commit_or_a_pull_request_clears_a_long_session() {
+        for (commit, pull_request) in [(true, false), (false, true), (true, true)] {
+            let work = Work {
+                commit,
+                pull_request,
+                writes: vec![("src/a.rs", 9)],
+                ..failing()
+            };
+            let s = with_usual(stuck_session("done", Source::ClaudeCode, 200, &work));
+            assert!(stuck_ids(&s).is_empty(), "{commit} {pull_request}");
+        }
+    }
+
+    #[test]
+    fn errors_that_were_fixed_and_committed_are_not_listed() {
+        let work = Work {
+            ok: 20,
+            errors: 80,
+            commit: true,
+            ..Work::default()
+        };
+        let s = with_usual(stuck_session("fixed", Source::ClaudeCode, 200, &work));
+        assert!(stuck_ids(&s).is_empty());
+    }
+
+    #[test]
+    fn a_short_session_with_a_high_error_rate_is_not_listed() {
+        let work = Work {
+            errors: 40,
+            ok: 10,
+            writes: vec![("src/a.rs", 9)],
+            ..Work::default()
+        };
+        let s = with_usual(stuck_session("short", Source::ClaudeCode, 99, &work));
+        assert!(stuck_ids(&s).is_empty());
+        let s = with_usual(stuck_session("minimum", Source::ClaudeCode, 150, &work));
+        assert_eq!(stuck_ids(&s), ["minimum"]);
+    }
+
+    #[test]
+    fn a_session_must_be_three_times_the_median_of_the_period() {
+        // The median of 50, 50, 50, 50 and 100 is 50: 100 requests are 2 × the median.
+        let s = with_usual(stuck_session(
+            "hundred",
+            Source::ClaudeCode,
+            100,
+            &failing(),
+        ));
+        assert_eq!(stuck_use(&s).median_requests, 50.0);
+        assert!(stuck_ids(&s).is_empty());
+        let s = with_usual(stuck_session(
+            "one-fifty",
+            Source::ClaudeCode,
+            150,
+            &failing(),
+        ));
+        assert_eq!(stuck_ids(&s), ["one-fifty"]);
+        let s = with_usual(stuck_session(
+            "one-forty-nine",
+            Source::ClaudeCode,
+            149,
+            &failing(),
+        ));
+        assert!(stuck_ids(&s).is_empty());
+    }
+
+    #[test]
+    fn the_error_rule_needs_ten_errors_and_a_fifth_of_the_calls() {
+        let rule = |ok, errors| {
+            let work = Work {
+                ok,
+                errors,
+                ..Work::default()
+            };
+            !stuck_ids(&with_usual(stuck_session(
+                "s",
+                Source::ClaudeCode,
+                200,
+                &work,
+            )))
+            .is_empty()
+        };
+        assert!(rule(40, 10), "10 of 50 is 20 %");
+        assert!(!rule(41, 10), "10 of 51 is below 20 %");
+        assert!(!rule(0, 9), "9 errors are too few at any rate");
+    }
+
+    #[test]
+    fn calls_without_an_outcome_are_neither_errors_nor_successes() {
+        let work = Work {
+            ok: 30,
+            errors: 10,
+            unknown: 100,
+            ..Work::default()
+        };
+        // 10 of the 40 calls with an outcome failed (25 %); counted as successes, 10 of 140 would not.
+        let s = with_usual(stuck_session("unknown", Source::ClaudeCode, 200, &work));
+        let found = stuck_use(&s);
+        assert_eq!(found.sessions.len(), 1);
+        assert_eq!(found.sessions[0].known_calls, 40);
+        assert!(close(found.sessions[0].error_rate(), 0.25));
+    }
+
+    #[test]
+    fn clients_without_commits_and_files_are_not_judged() {
+        for source in [Source::VsCodeCopilot, Source::Otel] {
+            let s = with_usual(stuck_session("blind", source, 200, &failing()));
+            assert!(stuck_ids(&s).is_empty(), "{source:?}");
+        }
+    }
+
+    #[test]
+    fn listed_sessions_are_cut_at_ten_most_tokens_first() {
+        // Enough usual sessions to keep the median at 50.
+        let mut sessions: Vec<SessionEvents> = (0..20).flat_map(|_| usual()).collect();
+        for i in 0..12 {
+            sessions.push(stuck_session(
+                &format!("stuck-{i:02}"),
+                Source::ClaudeCode,
+                200 + i,
+                &failing(),
+            ));
+        }
+        let a = stuck_advice(&sessions);
+        let f = find(&a, FindingKind::StuckSession);
+        assert_eq!(f.count, 12);
+        assert_eq!(f.items.len(), TOP);
+        assert_eq!(f.items[0].session_id.as_deref(), Some("stuck-11"));
+    }
+
+    #[test]
+    fn no_stuck_session_no_finding() {
+        assert!(find_none(
+            &stuck_advice(&usual()),
+            FindingKind::StuckSession
         ));
     }
 
@@ -5338,7 +6727,9 @@ mod tests {
             &ModelMixUse::default(),
             &ContextHygieneUse::default(),
             &DelegationUse::default(),
+            &NoOutcomeUse::default(),
             &CacheExpiryUse::default(),
+            &StuckUse::default(),
             &pricing(),
         );
         let f = find(&a, FindingKind::SkillQuality);

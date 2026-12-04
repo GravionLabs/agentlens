@@ -48,6 +48,8 @@ const TITLES: Record<FindingKind, string> = {
   "context-hygiene": "Context hygiene",
   "cache-expiry": "Cache expiry",
   "skill-quality": "Skill quality",
+  "stuck-session": "Stuck sessions",
+  "no-outcome": "No outcome",
 };
 
 /** An advice item with the sortable token count and the estimate flag next to the display text. */
@@ -264,7 +266,10 @@ export class Advice {
   protected readonly views = (items: AdviceItem[]): ItemView[] => items.map(itemView);
 
   protected readonly columnsFor = (kind: FindingKind): HxColumn[] =>
-    kind === "context-size" || kind === "context-hygiene" || kind === "cache-expiry"
+    kind === "context-size" ||
+    kind === "context-hygiene" ||
+    kind === "cache-expiry" ||
+    kind === "no-outcome"
       ? this.sessionColumns
       : this.skillColumns;
 

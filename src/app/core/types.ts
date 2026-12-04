@@ -133,7 +133,9 @@ export type FindingKind =
   | "delegation"
   | "context-hygiene"
   | "cache-expiry"
-  | "skill-quality";
+  | "skill-quality"
+  | "stuck-session"
+  | "no-outcome";
 
 export interface Reference {
   kind: "agent" | "command" | "skill";
@@ -373,6 +375,12 @@ export interface SessionGrowth {
   window: number | null;
   window_basis: "documented" | "observed-compaction" | null;
   near_limit: boolean;
+  /** Distinct files written; `null` for a source that does not record files (never 0). */
+  files_written: number | null;
+  /** Distinct files read; always from tool calls (at least that many). */
+  files_read: number | null;
+  /** `files_written` is the client's own list; otherwise it is from tool calls (at least that many). */
+  files_measured: boolean;
 }
 
 export interface ToolErrors {
@@ -433,8 +441,23 @@ export interface CostRow {
   estimated_usd: number;
   unpriced_requests: number;
   premium_requests: number;
+  /** AI credits (Copilot CLI), measured; their own unit, never USD and never in the cost. */
+  ai_credits: number;
   /** Only when grouped by issue; the weakest source of the row's sessions. */
   issue_source?: IssueSource;
+  /**
+   * Commits of the row's sessions. Absent when grouped by model and when no session of the row
+   * comes from a source that records them (n/a, never 0).
+   */
+  commits?: number | null;
+  pull_requests?: number | null;
+  /** Every session that delivered something had it recorded by the client; else tool calls. */
+  outcome_measured?: boolean | null;
+  /** Sessions of sources without commit data were left out of the counts. */
+  outcome_partial?: boolean;
+  /** Cost per commit; absent without a commit or without a price (n/a, never 0). */
+  usd_per_commit?: number | null;
+  usd_per_pull_request?: number | null;
 }
 
 export interface WhatIfRow {
@@ -491,6 +514,15 @@ export interface SessionCost {
   estimated_usd: number;
   unpriced_requests: number;
   subagent_usd: number;
+  /** AI credits (Copilot CLI), measured; their own unit, never USD and never in the cost. */
+  ai_credits: number;
+  /** Commits of the session; `null` for a source that does not record them (never 0). */
+  commits: number | null;
+  pull_requests: number | null;
+  /** The client recorded the two counts; otherwise they come from tool calls (at least that many). */
+  outcome_measured: boolean;
+  usd_per_commit?: number | null;
+  usd_per_pull_request?: number | null;
 }
 
 export interface CostData {
@@ -584,6 +616,9 @@ export interface SessionSummary {
   ended_at: string | null;
   requests: number;
   peak_tokens: number;
+  files_written: number | null;
+  files_read: number | null;
+  files_measured: boolean;
 }
 
 export interface TimelinePoint {
