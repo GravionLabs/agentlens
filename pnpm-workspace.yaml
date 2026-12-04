@@ -10,6 +10,10 @@ minimumReleaseAgeExclude:
   - "@gravionlabs/helix-shell@22.12.0"
   - "@gravionlabs/helix-ui@22.12.0"
   - "@gravionlabs/helix-lint@22.12.0"
+  # The npm packages must match the locked crates tauri 2.13.0 and tauri-plugin-dialog 2.9.0 (#613); tauri build fails on a
+  # mismatch. Remove these two lines once both are older than 7 days (2026-12-07).
+  - "@tauri-apps/api@2.13.0"
+  - "@tauri-apps/plugin-dialog@2.9.0"
 # vitepress 1.6.4 (latest stable) requires vite ^5, which has no fix for the vite and esbuild advisories (#613).
 # Remove when vitepress 2 is stable.
 overrides:
