@@ -12,13 +12,14 @@ Create a PR from the current branch. No dialogue — tool calls only. On Claude 
 - `title` (default: computed per step 2; required in release mode, e.g. `release: <branch>`)
 - `merged_prs` (release mode: `#<n> <title>` lines merged into the release branch; default: `gh pr list --base <branch> --state merged --limit 200 --search "merged:>=<date of the last tag on origin/<base>>" --json number,title`, so already released PRs are left out)
 - `feature_number` (release mode only, optional)
+- `risks_above_plan` (release mode only, default: `None.`): the `## Risks above plan` section from `github-release` (`scripts/Get-RaisedRisks.ps1`)
 - `release_review_notes` (release mode only, default: empty): note lines of the release review
 - `branch` (default: `git branch --show-current`). Passed: `<head>` below is `origin/<branch>` (after `git fetch origin <branch>`) and the local HEAD, the working tree and uncommitted changes are ignored, even when the current branch has the same name (a caller's work sits in another worktree; a detached HEAD or dirty tree is no reason to refuse). Not passed: `<head>` is `HEAD`
 - `base_branch` (default: the default branch, or `release/next` when the caller works through a milestone, per the `github-issue` skill's `references/release-branches.md`: `pwsh <github-release dir>/scripts/Get-ReleaseState.ps1 -Mode base -Issue <nr>`; `<base>` below)
 - `not_delivered` (default: empty): acceptance-criterion text this PR leaves open; the PR body lists no task numbers
 - `review_notes` (default: empty): lines `file:line title — <why>` for findings not fixed (declined, deferred, advisory)
 - `spec_notes` (default: empty): lines `no spec change needed: <spec> — <reason>`, from the implementer notes
-- `risk` (default: none): `level` low|medium|high, `what` could break and for whom, `backout` how to undo it; levels in `references/risk-and-proof.md`
+- `risk` (default: none): `level` low|medium|high, `what` could break and for whom, `backout` how to undo it; levels in `references/risk-and-proof.md`. The `## Risk` of the issue (step 1) is the floor: the level written is at least that one; lower only with a `Lowered: <why>` line
 - `visual_proof` (default: none): lines `before: <path or text>`, `after: <path or text>`, or `N/A: <reason>`
 - `auto_merge` (default: false)
 - `add_reviewer` (default: false)

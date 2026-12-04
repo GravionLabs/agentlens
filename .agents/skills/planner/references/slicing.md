@@ -9,6 +9,10 @@ Adapted from `to-tickets` in [mattpocock/skills](https://github.com/mattpocock/s
 - Slice by behavior, not by layer. "Add column", "add endpoint", "add UI" as three items is a horizontal split; one item per user-visible behavior is the target.
 - Order by risk and dependency: unknowns and shared foundations first, each `blocked_by` only what it truly needs, so independent items can run in parallel.
 
+## Cross-repository prerequisites
+
+A native `blocked-by` is enough when another repository's issue only has to be done: it holds once the blocker is closed as completed. Write a `Requires: <owner>/<repo>@M<n> released|rc` or `Requires: <owner>/<repo>#<feature>` line only when the work consumes a published release of another repository (a crate, a package, a pinned binary).
+
 ## Test seams
 
 Adapted from `tdd` and `to-spec` in [mattpocock/skills](https://github.com/mattpocock/skills) (MIT License, Matt Pocock). Reworded for this hub.
@@ -47,10 +51,14 @@ Leave out a path the repository ignores (`git check-ignore <path>`): it is local
 
 ## Protected paths
 
-`deliver-loop.mts` never merges a pull request that changes a protected path; a person merges it, and every PBI blocked by it waits too. Do not let ordinary work wait on that.
+`deliver-loop.mts` never merges a pull request that changes a protected path; a person merges it. A protected path is no reason for the label `interactive`: the item names the file and is delivered like any other.
 
 1. Read the list: `deliver.protectedPaths` of `.agents/config.json` (it replaces the default), else the default list in `protected-paths.json` of the `deliver` skill (`.claude/skills/deliver/`, `~/.claude/skills/deliver/`, `.agents/skills/deliver/`; in this repository `skills/delivery/deliver/`). `dir/` is a directory at the root, anything else a file name anywhere, compared without regard to case. A package.json that only gains or changes entries of its dependency maps (`dependencies`, `devDependencies`, `peerDependencies`, `optionalDependencies`) is not a hit, so adding a dependency is ordinary work; a change to `scripts`, `packageManager`, `engines` or any other key is.
-2. List in `files` every file the item will probably change (a CI workflow, an agent setting, a manifest, …) and run `scripts/check-protected.mts` (`ready.md`, "Protected paths"): it finds the hits and, with `--fix`, labels them. A manifest change of dependencies only is declared with `Dependency-only: <path>` in the Technical Notes.
-3. Such a change is cut into its own PBI, as small as possible: only the files that trigger the guard, nothing else. The label `interactive` goes in `labels`; the rest of the work is not in it.
-4. A following item gets the `interactive` PBI in `blocked_by` only when it needs the change; otherwise it stays independent and the loop delivers it.
-5. The plan names the `interactive` PBIs (ids and titles) in the summary and the reply and advises delivering them first, in a session: `/deliver <nr>`.
+2. List in `files` every file the item will probably change (a CI workflow, an agent setting, a manifest, …) and run `scripts/check-protected.mts` (`ready.md`, "Protected paths"): it finds the hits and, with `--fix`, names them in the Technical Notes. A manifest change of dependencies only is declared with `Dependency-only: <path>` in the Technical Notes.
+3. Name every protected file in the Technical Notes of the item (`Protected paths (a person merges): `<path>``); without the name the item is not ready. No label is added.
+4. A change under `.github/workflows/` is still cut into its own PBI, as small as possible: only the workflow files, nothing else, because its merge goes to the owner. It gets no `interactive` label.
+5. A following item gets that PBI in `blocked_by` only when it needs the change; otherwise it stays independent.
+
+## The label `interactive`
+
+The label `interactive` marks work that needs a person while it is done: a portal or store, secrets, a device test. The loop skips it; deliver it in a session: `/deliver <nr>`. The plan names these PBIs (ids and titles) in the summary and the reply.

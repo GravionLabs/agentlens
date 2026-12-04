@@ -8,10 +8,12 @@ export const CONFIG_KEYS = [
   'harness',
   'protectedPaths',
   'handoverMinutes',
+  'waitMinutes',
   'mergeRisk',
+  'requireReady',
   'parallel',
   'maxSessions',
-  'leafFlow',
+  'workerEnv',
   'review',
   'retro',
 ];

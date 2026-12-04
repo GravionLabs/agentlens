@@ -3,7 +3,7 @@
 // the stream: its run is the run of the Objective, so its `run.started` and `run.finished` are dropped, every event
 // carries `deliver.objective` and `deliver.repo`, task and attention ids are qualified by the repository (issue numbers
 // repeat across repositories) and `progress` counts all units.
-import { existsSync, readdirSync } from 'node:fs';
+import { readdirSync } from 'node:fs';
 import path from 'node:path';
 import type { Origin } from './event-dir.mts';
 import type { Tone as EventTone } from './events.mts';
@@ -51,6 +51,17 @@ export function objectiveStream(sink: EventSink, objective: string): ObjectiveSt
       },
     }),
   };
+}
+
+/** The events of one repository in the file of an Objective run, with the task ids its own run would have. */
+export function unitEvents<E extends Record<string, unknown>>(events: E[], repo: string): E[] {
+  return events
+    .filter((event) => (event.deliver as { repo?: unknown } | undefined)?.repo === repo)
+    .map((event) =>
+      typeof event.task === 'string' && event.task.startsWith(`${repo}:`)
+        ? { ...event, task: event.task.slice(repo.length + 1) }
+        : event,
+    );
 }
 
 export type Counts = { running: number; waiting: number };
@@ -148,23 +159,15 @@ export function sayRepositories(
 /**
  * The run folder of an Objective run: `<events directory>/deliver/<run>`, without an events directory
  * `<git-common-dir>/deliver/<run>`. Each repository has the folder `<owner>/<repo>` below it (`results.jsonl`,
- * issue, verdict and result files).
+ * issue and verdict files).
  */
 export function objectiveFolders(
   eventsDir: string | undefined,
   commonDir: string,
   run: string,
-): { run: string; repository: (repo: string) => string; earlier: (repo: string) => string[] } {
+): { run: string; repository: (repo: string) => string } {
   const root = path.join(eventsDir ?? commonDir, 'deliver');
   const folder = path.join(root, run);
   const repository = (name: string) => path.join(folder, ...name.split('/'));
-  return {
-    run: folder,
-    repository,
-    // the folders of the same repository in this and earlier Objective runs: their results hold risk levels
-    earlier: (name) =>
-      existsSync(root)
-        ? readdirSync(root).map((other) => path.join(root, other, ...name.split('/')))
-        : [],
-  };
+  return { run: folder, repository };
 }

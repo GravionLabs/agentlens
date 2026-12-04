@@ -67,7 +67,7 @@ export function sessionModels(input: {
   }
 
   /**
-   * The review of an issue, for the loop and deliver-lead alike. A role `risk` takes the tier of the risk level,
+   * The review of an issue, for the loop and the step script alike. A role `risk` takes the tier of the risk level,
    * `strong` where the floor applies, and may run the implementer's model: the fresh session is the independence.
    * A fixed tier or `tier` never runs the implementer's model, as long as a stronger tier has another one.
    */

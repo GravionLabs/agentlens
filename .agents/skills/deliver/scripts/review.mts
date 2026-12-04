@@ -103,19 +103,98 @@ export function writeFeatureFile(
 
 export { RISK_LEVELS };
 
+const RISK_HEADING = /^##\s+risk\s*#*\s*$/i;
+const RISK_LINE = /^\s*Level:\s*(low|medium|high)(?=[\s.,;]|$)/;
+const MERGE_LEAD = /^\s*Merge:\s*lead(?=[\s.,;]|$)/i;
+const LOWERED = /^\s*Lowered:\s*\S+(?:\s+\S+){2,}/i;
+
 /**
- * The risk levels of review marks a resume may use (ADR 0013). A mark is no trusted source, so it may only raise: with
- * a level from a result file every mark level counts (the highest wins), without one only a level above `medium`,
- * the level a pull request without any counts as. A `low` mark is never the only source; a `high` one is never lost.
+ * The lines of the `## Risk` section of a body. The body is the claim of an agent: text in a code fence or an HTML
+ * comment is no section.
  */
-export function markRisks(
-  marks: { risk?: string }[],
-  fromResult: (string | undefined)[],
-): string[] {
-  const known = fromResult.some((level) => level !== undefined);
-  return marks.flatMap(({ risk }) =>
-    risk && (known || RISK_LEVELS.indexOf(risk) > RISK_LEVELS.indexOf('medium')) ? [risk] : [],
-  );
+function riskLines(body: string): string[] {
+  const lines: string[] = [];
+  let inside = false;
+  let fence: string | undefined;
+  for (const line of body.replace(/<!--[\s\S]*?(-->|$)/g, '').split(/\r?\n/)) {
+    const marker = /^\s*(`{3,}|~{3,})/.exec(line)?.[1];
+    if (marker) {
+      if (!fence) fence = marker;
+      else if (marker.startsWith(fence)) fence = undefined;
+    } else if (fence) continue;
+    else if (/^##?\s/.test(line)) inside = RISK_HEADING.test(line);
+    else if (inside) lines.push(line);
+  }
+  return lines;
+}
+
+/**
+ * The risk level of a pull request or issue: the `Level: <level>.` line of the `## Risk` section of its body
+ * (`github-pull-request`, `github-issue`). `undefined` without the section, without such a line or with an unknown
+ * word; several levels count as the highest.
+ */
+export function riskOfBody(body: string): string | undefined {
+  let found = -1;
+  for (const line of riskLines(body)) {
+    const level = RISK_LINE.exec(line)?.[1];
+    if (level) found = Math.max(found, RISK_LEVELS.indexOf(level));
+  }
+  return RISK_LEVELS[found];
+}
+
+/** What the `## Risk` of the pull request and the expected risk of its issue add up to (ADR 0020). */
+export type RiskJudgment = {
+  /** The level the gates (`guard`, `merge-approved`) judge; `undefined` without a level in the pull request. */
+  level?: string;
+  /** The level the review tier uses: the higher of the two, a lowered pull request included. */
+  review?: string;
+  /** The expected level of the issue, the floor. */
+  expected?: string;
+  /** The pull request states a level below the floor and gives a sentence for it (`Lowered: <why>`). */
+  lowered: boolean;
+  /** The issue accepts its high risk: `Level: high.` and `Merge: lead.` in its `## Risk`; the lead merges. */
+  accepted: boolean;
+  /** The pull request states a level above the expected level of its issue (#1427: recorded at the merge). */
+  raised: boolean;
+};
+
+const higher = (a: string | undefined, b: string | undefined): string | undefined =>
+  RISK_LEVELS.indexOf(a ?? '') >= RISK_LEVELS.indexOf(b ?? '') ? (a ?? b) : b;
+
+/**
+ * The risk of a pull request with the expected risk of its issue as the floor: the level of the pull request counts
+ * when it is at least the floor, or lower with a sentence of its own (`Lowered: <why>` in its `## Risk`); else the
+ * floor counts. Without a level in the pull request there is none (a person merges), and without one in the issue
+ * the pull request counts alone. The review tier takes the higher level whatever the pull request says. The marker
+ * `Merge: lead.` is read from the issue only: the pull request is written by the implementer.
+ */
+export function judgeRisk(prBody: string, issueBody = ''): RiskJudgment {
+  const stated = riskOfBody(prBody);
+  const expected = riskOfBody(issueBody);
+  const rank = (level: string | undefined) => RISK_LEVELS.indexOf(level ?? '');
+  const lowered =
+    stated !== undefined &&
+    expected !== undefined &&
+    rank(stated) < rank(expected) &&
+    riskLines(prBody).some((line) => LOWERED.test(line));
+  const accepted =
+    expected === 'high' && riskLines(issueBody).some((line) => MERGE_LEAD.test(line));
+  if (stated === undefined) return { expected, lowered: false, accepted, raised: false };
+  const raised = expected !== undefined && rank(stated) > rank(expected);
+  return {
+    level: lowered ? stated : higher(stated, expected),
+    review: higher(stated, expected),
+    ...(expected && { expected }),
+    lowered,
+    accepted,
+    raised,
+  };
+}
+
+/** The number of the issue a branch `<type>/<nr>-<slug>` is for. */
+export function issueOfBranch(branch: string): number | undefined {
+  const nr = /^[a-z]+\/([1-9]\d*)-/.exec(branch)?.[1];
+  return nr ? Number(nr) : undefined;
 }
 
 /** A verdict the loop recorded on a pull request; `review` is the validated verdict of a `changes` mark. */
@@ -176,7 +255,7 @@ export function parseMark(body: string): ReviewMark | undefined {
   return result;
 }
 
-export const REVIEW_KEYS = ['model', 'harness', 'effort'];
+export const REVIEW_KEYS = ['model', 'harness', 'effort', 'issueNote'];
 
 export const RETRO_KEYS = ['enabled', 'model'];
 
@@ -195,8 +274,11 @@ export function retroSettings(input: {
   enabled: boolean;
   model: string;
 } {
+  // the string form (`off`, `milestone`, `always`) of older configs: `off` stops the retro, the others turn it on
   const config = object(input.config) ? input.config : {};
-  const enabled = config.enabled ?? true;
+  // off by default (#1456): `deliver.retro` `milestone` or `always`, or `{ enabled: true }`, turns it on
+  const enabled =
+    typeof input.config === 'string' ? input.config !== 'off' : (config.enabled ?? false);
   if (typeof enabled !== 'boolean') throw new Error('deliver.retro.enabled is true or false');
   const model = config.model ?? input.defaultModel;
   if (typeof model !== 'string' || !MODEL_NAME.test(model))

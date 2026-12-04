@@ -48,3 +48,45 @@ export function exceptedManifest(
     return undefined;
   return MANIFESTS.find((name) => name === path.posix.basename(lower));
 }
+
+/** The workflow directory: a change under it is its own PBI and is always merged by a person. */
+export const WORKFLOWS = '.github/workflows/';
+
+const NOTES_HEADING = /^##[ \t]+Technical Notes[ \t]*$/im;
+const DECLARED = /^[ \t]*(?:[-*][ \t]+)?Dependency-only:(.*)$/i;
+
+/** Start and end of the text of `## Technical Notes` of a body, nothing when the body has none. */
+export function notesRange(body: string): [number, number] | undefined {
+  const heading = NOTES_HEADING.exec(body);
+  if (!heading) return undefined;
+  const start = heading.index + heading[0].length;
+  const next = /^##?[ \t]/m.exec(body.slice(start));
+  return [start, next ? start + next.index : body.length];
+}
+
+/** A file name as the notes write it: without backticks and a leading `./`. */
+export const cleanName = (file: string): string =>
+  file
+    .trim()
+    .replace(/^`+|`+$/g, '')
+    .replace(/^(\.\/)+/, '');
+const words = (line: string) =>
+  line
+    .split(/[\s,;()`]+/)
+    .map((word) => cleanName(word.replace(/[.:]+$/, '')))
+    .filter(Boolean);
+
+/**
+ * What the Technical Notes of an issue body say: the files declared dependency-only and the other words (file
+ * names). `check-protected.mts` of `planner` and the guard of a ready issue match a protected path by this name.
+ */
+export function technicalNotes(body: string): { declared: Set<string>; named: Set<string> } {
+  const declared = new Set<string>();
+  const named = new Set<string>();
+  const range = notesRange(body);
+  for (const line of range ? body.slice(...range).split(/\r?\n/) : []) {
+    const match = DECLARED.exec(line);
+    for (const word of words(match ? match[1]! : line)) (match ? declared : named).add(word);
+  }
+  return { declared, named };
+}

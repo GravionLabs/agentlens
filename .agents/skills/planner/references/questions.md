@@ -22,3 +22,7 @@ Every question carries all of these:
 | `why`         | One or two sentences: the reason for the recommendation and the cost if it is wrong |
 
 `blocks` lists the item ids that change with the answer (may be empty).
+
+## Ready answer
+
+The leaves that pass are one question, not one per leaf: `references/ready.md`, `## Ready summary`.

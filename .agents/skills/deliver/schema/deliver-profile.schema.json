@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/GravionLabs/skills/main/skills/delivery/deliver/schema/deliver-profile.schema.json",
   "title": "deliver profile v2 (deliver@2) of agent-events",
-  "description": "Applied in addition to the agent-events core schema (GravionLabs/agent-events, schema/v0/core.schema.json) to every line of a run that declares deliver@2. Owner: the skill deliver; writer: scripts/deliver-loop.mts. Profile types: deliver.merged (an issue is merged), deliver.handover (a pull request is handed to a person), deliver.aside (an issue is set aside), deliver.milestone.done (the end of a milestone run), deliver.sessions (the number of running role sessions changed), deliver.triage.started and deliver.triage.done (an Objective run judges an attention case with deliver-triage; done names the action the loop applied), deliver.worker (the step script of deliver-lead records the handle of a worker it had started for a step of an issue; a tree lead the handle of a leaf lead, role and step lead), deliver.gate (a result of the gate merge-base, guard or merge-approved in the leaf flow of deliver-lead, passing ones too; the same word again before the next event of the task is not written). Their fields sit under `deliver`; deliver.handover and deliver.aside also carry the core fields reason and text. Every reason of the run is prefixed deliver.. A core step.started may carry deliver.counted (fix, review, conflict, timeout, harness, resume): a counted session that the limits gate counts (harness: a session after a harness failure the loop named; resume: the step resume of a new lead of deliver-lead). An Objective run (--objective) is one run: every event carries deliver.objective, every task, attention and merge event also deliver.repo (so does every other event of a repository), task ids are <owner>/<repo>:<task>; an attention deliver.waiting-upstream names a repository that waits for an upstream release. Tone: deliver.merged success; deliver.handover and deliver.aside warning; deliver.milestone.done success for a clean run, else warning; deliver.sessions neutral; deliver.triage.started info; deliver.triage.done success for an applied action, warning for needs-owner and draft-issue; deliver.worker and deliver.gate neutral.",
+  "description": "Applied in addition to the agent-events core schema (GravionLabs/agent-events, schema/v0/core.schema.json) to every line of a run that declares deliver@2. Owner: the skill deliver; writer: scripts/deliver-loop.mts. Profile types: deliver.merged (an issue is merged), deliver.handover (a pull request is handed to a person), deliver.aside (an issue is set aside), deliver.milestone.done (the end of a milestone run), deliver.sessions (the number of running role sessions changed), deliver.triage.started and deliver.triage.done (an Objective run judges an attention case with deliver-triage; done names the action the loop applied), deliver.worker (the leaf flow records the handle of a worker it had started for a step of an issue; role and step lead appear only in runs of an earlier version, whose tree flow started a lead per leaf; name is the worker name `#<n> <role>`), deliver.closed (the leaf flow told its caller to close the terminal of a worker whose report it had read and whose step succeeded; same fields as deliver.worker), deliver.rerun (the failed and cancelled jobs of the checks of a pull request were rerun once before a red or unfinished check is fixed or handed over; fields repo, issue, head, why, runs), deliver.gate (a result of the gate merge-base, guard or merge-approved in the leaf flow, passing ones too; the same word again before the next event of the task is not written). Their fields sit under `deliver`; deliver.handover and deliver.aside also carry the core fields reason and text. Every reason of the run is prefixed deliver.. A core step.started may carry deliver.counted (fix, retry): a counted session that the limits gate counts (retry: the second try of a step; review, conflict, timeout, harness, resume and the step conflict-repair appear only in runs of an earlier version). A deliver.handover or deliver.aside and the task.finished of a leaf without a merge may carry deliver.class (owner-merges, owner-decides, failed, refused). An Objective run (--objective) is one run: every event carries deliver.objective, every task, attention and merge event also deliver.repo (so does every other event of a repository), task ids are <owner>/<repo>:<task>; an attention deliver.waiting-upstream names a repository that waits for an upstream release. Tone: deliver.merged success; deliver.handover and deliver.aside warning; deliver.milestone.done success for a clean run, else warning; deliver.sessions neutral; deliver.triage.started info; deliver.triage.done success for an applied action, warning for needs-owner and draft-issue; deliver.worker, deliver.closed, deliver.rerun and deliver.gate neutral.",
   "type": "object",
   "required": ["type"],
   "properties": {
@@ -18,7 +18,9 @@
           "deliver.triage.started",
           "deliver.triage.done",
           "deliver.worker",
-          "deliver.gate"
+          "deliver.closed",
+          "deliver.gate",
+          "deliver.rerun"
         ]
       }
     },
@@ -28,7 +30,9 @@
       "properties": {
         "objective": { "$ref": "#/$defs/objective" },
         "repo": { "$ref": "#/$defs/repo" },
-        "counted": { "enum": ["fix", "review", "conflict", "timeout", "harness", "resume"] }
+        "counted": {
+          "enum": ["fix", "retry", "review", "conflict", "timeout", "harness", "resume"]
+        }
       }
     }
   },
@@ -108,12 +112,32 @@
       }
     },
     {
+      "if": { "properties": { "type": { "const": "deliver.closed" } } },
+      "then": {
+        "required": ["deliver"],
+        "properties": {
+          "tone": { "const": "neutral" },
+          "deliver": { "$ref": "#/$defs/worker" }
+        }
+      }
+    },
+    {
       "if": { "properties": { "type": { "const": "deliver.gate" } } },
       "then": {
         "required": ["deliver"],
         "properties": {
           "tone": { "const": "neutral" },
           "deliver": { "$ref": "#/$defs/gate" }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "type": { "const": "deliver.rerun" } } },
+      "then": {
+        "required": ["deliver"],
+        "properties": {
+          "tone": { "const": "neutral" },
+          "deliver": { "$ref": "#/$defs/rerun" }
         }
       }
     },
@@ -135,7 +159,8 @@
         "repo": { "$ref": "#/$defs/repo" },
         "issue": { "$ref": "#/$defs/issue" },
         "pr": { "$ref": "#/$defs/url" },
-        "risk": { "enum": ["low", "medium", "high"] }
+        "risk": { "enum": ["low", "medium", "high"] },
+        "raised": { "const": true }
       }
     },
     "setAside": {
@@ -145,7 +170,8 @@
         "repo": { "$ref": "#/$defs/repo" },
         "issue": { "$ref": "#/$defs/issue" },
         "pr": { "$ref": "#/$defs/url" },
-        "hold": { "const": "needs-decision" }
+        "hold": { "const": "needs-decision" },
+        "class": { "enum": ["owner-merges", "owner-decides", "failed"] }
       }
     },
     "milestoneDone": {
@@ -179,7 +205,8 @@
           "type": "string",
           "pattern": "^(lead|implement|fix-[1-9][0-9]*|review-[1-9][0-9]*|conflict-repair)$"
         },
-        "handle": { "type": "string", "minLength": 1 }
+        "handle": { "type": "string", "minLength": 1 },
+        "name": { "type": "string", "minLength": 1 }
       }
     },
     "gate": {
@@ -190,6 +217,17 @@
         "issue": { "$ref": "#/$defs/issue" },
         "gate": { "enum": ["merge-base", "guard", "merge-approved"] },
         "result": { "enum": ["pass", "fail", "usage", "retry", "owner"] }
+      }
+    },
+    "rerun": {
+      "type": "object",
+      "required": ["repo", "issue"],
+      "properties": {
+        "repo": { "$ref": "#/$defs/repo" },
+        "issue": { "$ref": "#/$defs/issue" },
+        "head": { "type": "string" },
+        "why": { "type": "string" },
+        "runs": { "$ref": "#/$defs/count" }
       }
     },
     "triage": {

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Gate `stage`: reads and writes the `agent:*` stage label of an issue (ADR 0009) through the tracker.
+// Gate `stage`: reads and writes the `agent:*` stage label of an issue (ADR 0017) through the tracker.
 // `node gates/stage.mts get <issue>` or `set <issue> <stage>`, with `--tracker <name>` and `--repo <owner/name>`.
 import { execFileSync } from 'node:child_process';
 import { readFileSync, realpathSync } from 'node:fs';

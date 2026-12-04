@@ -1,6 +1,6 @@
 # Post the retro (`--post`)
 
-`retro --milestone <M> --post [--release-pr <url>]` posts the retro as one comment instead of showing it. The `deliver` loop runs it after the last merge of a milestone, in a session where nobody answers.
+`retro --milestone <M> --post [--release-pr <url>]` or `retro --run <path> --issue <nr> --post` (a Feature or Epic) posts the retro as one comment instead of showing it. The `deliver` loop runs the first after the last merge of a milestone, in a session where nobody answers; the second is run by hand. `--run` names the run folder whose data the metrics read; with `--milestone` the milestone adds the `loop review:` row.
 
 ## Differences to a typed retro
 
@@ -42,5 +42,13 @@ node scripts/post-comment.mts --milestone <M> --file <report.md> --release-pr <u
 ```
 
 Pass `--release-pr` only when you were given it. The script picks the Feature that is the parent of most issues of the milestone, else the release pull request. It writes the marker `<!-- retro: <M> -->` as the first line and edits its own comment on a rerun, so do not add the marker yourself. It prints the URL of the comment.
+
+With `--issue <nr>` post to the Feature or Epic of the run:
+
+```powershell
+node scripts/post-comment.mts --issue <nr> --file <report.md>
+```
+
+The script refuses an issue that is no Feature or Epic, writes the marker `<!-- retro: #<nr> -->` as the first line and edits its own comment on a rerun.
 
 End with one line: `result: retro <url>`, or `result: blocked <reason>` when the script fails.
