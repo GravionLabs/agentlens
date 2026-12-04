@@ -14,11 +14,11 @@ export const TIERS = ['fast', 'standard', 'strong'] as const;
 /** `tier`: the tier of the issue (`--tier`), `standard` without one. */
 export const ROLE_TIERS = [...TIERS, 'tier'] as const;
 
-/** The risk levels of an implementer result (`risk.level`), weakest first. */
+/** The risk levels of a pull request (`## Risk`), weakest first. */
 export const RISK_LEVELS = ['low', 'medium', 'high'];
 /** The review tier per risk level when the role `review` is `risk` (`models.reviewByRisk`). */
 export const DEFAULT_REVIEW_BY_RISK: Record<string, Tier> = {
-  low: 'standard',
+  low: 'fast',
   medium: 'standard',
   high: 'strong',
 };

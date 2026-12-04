@@ -86,7 +86,7 @@ $presets = @{
   all  = @($groupMap.Keys | Where-Object { $_ -notin @('skill-tooling', 'vault', 'school') } | Sort-Object)
 }
 $external = @{
-  ng     = [ordered]@{ source = 'angular/skills#d422d3c17e27c9860f3df91b6e617ad80970ba05'; skills = @('angular-developer') }
+  ng     = [ordered]@{ source = 'angular/skills#fb461d70b5227ca49389f9ad5b4f2fe3a4ff6efa'; skills = @('angular-developer') }
   dotnet = [ordered]@{ source = 'dotnet/skills#cb7c10bd32b250459632df9e6fa1350cdaf00b18'; skills = @('csharp-scripts', 'dotnet-pinvoke', 'nuget-trusted-publishing') }
 }
 $valid = @($groupMap.Keys | Where-Object { $_ -notin @('skill-tooling') }) + @('core', 'all') | Sort-Object

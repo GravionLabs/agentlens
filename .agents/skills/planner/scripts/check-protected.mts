@@ -1,7 +1,8 @@
 // Matches the planned files of every item of a plan against the protected paths of `deliver`.
 // Usage: node scripts/check-protected.mts --plan <plan.json> [--root <repository>] [--deliver-dir <dir>] [--fix]
-// A hit without the label `interactive`, or one the Technical Notes of the body do not name, is an error (exit 1);
-// `--fix` adds both to the plan file. A manifest the Technical Notes declare as `Dependency-only: <path>` is no hit.
+// A hit the Technical Notes of the body do not name is an error (exit 1); a protected path needs no label.
+// An item that changes `.github/workflows/` and any other file is an error too: the workflow change is its own PBI.
+// `--fix` names the unnamed files in the plan file. A manifest the Technical Notes declare as `Dependency-only: <path>` is no hit.
 // An item without files is a warning. Exit 64: wrong usage or unreadable input.
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -12,50 +13,14 @@ import type * as Rules from '../../deliver/scripts/protected-paths.mts';
 
 type Item = { id: string; body?: string; files?: string[]; labels?: string[] };
 
-const LABEL = 'interactive';
-const HEADING = /^##[ \t]+Technical Notes[ \t]*$/im;
-const DECLARED = /^[ \t]*(?:[-*][ \t]+)?Dependency-only:(.*)$/i;
-
 function stop(message: string): never {
   console.error(`check-protected: ${message}`);
   process.exit(64);
 }
 
-/** Start and end of the text of `## Technical Notes`, nothing when the body has none. */
-function notesRange(body: string): [number, number] | undefined {
-  const heading = HEADING.exec(body);
-  if (!heading) return undefined;
-  const start = heading.index + heading[0].length;
-  const next = /^##?[ \t]/m.exec(body.slice(start));
-  return [start, next ? start + next.index : body.length];
-}
-
-const clean = (file: string) =>
-  file
-    .trim()
-    .replace(/^`+|`+$/g, '')
-    .replace(/^(\.\/)+/, '');
-const words = (line: string) =>
-  line
-    .split(/[\s,;()`]+/)
-    .map((word) => clean(word.replace(/[.:]+$/, '')))
-    .filter(Boolean);
-
-/** What the Technical Notes of a body say: the files declared dependency-only and the other words (file names). */
-function readNotes(body: string): { declared: Set<string>; named: Set<string> } {
-  const declared = new Set<string>();
-  const named = new Set<string>();
-  const range = notesRange(body);
-  for (const line of range ? body.slice(...range).split(/\r?\n/) : []) {
-    const match = DECLARED.exec(line);
-    for (const word of words(match ? match[1]! : line)) (match ? declared : named).add(word);
-  }
-  return { declared, named };
-}
-
 /** The body with `line` at the end of its Technical Notes; the section is added before the Definition of Done. */
 function addNote(body: string, line: string): string {
-  const range = notesRange(body);
+  const range = rules.notesRange(body);
   const done = /^##[ \t]+Definition of Done/im.exec(body);
   const at = range ? range[1] : (done?.index ?? body.length);
   const head = body.slice(0, at).trimEnd();
@@ -97,6 +62,10 @@ const rulesFile = candidates
 if (!rulesFile)
   stop('the `deliver` skill (scripts/protected-paths.mts) is not installed or outdated');
 const rules: typeof Rules = await import(pathToFileURL(rulesFile).href);
+if (typeof rules.technicalNotes !== 'function')
+  stop('the `deliver` skill (scripts/protected-paths.mts) is not installed or outdated');
+const { WORKFLOWS } = rules;
+const clean = rules.cleanName;
 
 let config: { deliver?: { protectedPaths?: string[] } } = {};
 try {
@@ -123,35 +92,36 @@ for (const item of plan.level === 'feature' ? [] : plan.items) {
     console.log(`warning: ${item.id}: no files listed, protected paths not checked`);
     continue;
   }
-  const { declared, named } = readNotes(item.body ?? '');
+  const { declared, named } = rules.technicalNotes(item.body ?? '');
   const hits = rules
     .protectedHits(files, list)
     .filter((file) => !(declared.has(file) && rules.exceptedManifest(file, list)));
   if (hits.length === 0) continue;
-  const unlabeled = !item.labels?.includes(LABEL);
   const unnamed = hits.filter((file) => !named.has(file));
-  if (!unlabeled && unnamed.length === 0) {
-    console.log(`hit: ${item.id}: ${hits.join(', ')} (${LABEL})`);
+  const mixed =
+    files.some((file) => file.toLowerCase().startsWith(WORKFLOWS)) &&
+    files.some((file) => !file.toLowerCase().startsWith(WORKFLOWS));
+  if (unnamed.length === 0 && !mixed) {
+    console.log(`hit: ${item.id}: ${hits.join(', ')}`);
     continue;
   }
-  if (values.fix) {
-    if (unlabeled) item.labels = [...(item.labels ?? []), LABEL];
-    if (unnamed.length > 0)
-      item.body = addNote(
-        item.body ?? '',
-        `Protected paths (a person merges): ${unnamed.map((file) => `\`${file}\``).join(', ')}`,
-      );
-    fixed++;
-    console.log(`fixed: ${item.id}: ${hits.join(', ')} (${LABEL})`);
-    continue;
-  }
-  errors++;
-  if (unlabeled)
-    console.log(
-      `error: ${item.id}: changes protected paths (${hits.join(', ')}) without the label ${LABEL}`,
+  if (unnamed.length > 0 && values.fix) {
+    item.body = addNote(
+      item.body ?? '',
+      `Protected paths (a person merges): ${unnamed.map((file) => `\`${file}\``).join(', ')}`,
     );
-  if (unnamed.length > 0)
+    fixed++;
+    console.log(`fixed: ${item.id}: ${unnamed.join(', ')}`);
+  }
+  if (mixed) {
+    errors++;
+    console.log(
+      `error: ${item.id}: changes ${WORKFLOWS} and other files, cut the workflow change into its own PBI`,
+    );
+  } else if (unnamed.length > 0 && !values.fix) {
+    errors++;
     console.log(`error: ${item.id}: Technical Notes do not name ${unnamed.join(', ')}`);
+  }
 }
 if (fixed > 0) writeFileSync(values.plan, `${JSON.stringify(plan, null, 2)}\n`);
 process.exitCode = errors > 0 ? 1 : 0;

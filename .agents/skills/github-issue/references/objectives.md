@@ -32,10 +32,14 @@ One of two forms:
 - `#<feature>`: the Feature is closed and the release that shipped its last PBI is tagged.
 - `released`: the milestone is closed (`github-milestone close`).
 - `rc` (the normal case): the `release-test` issue of the milestone carries the marker `<!-- release-test-rc -->`.
-- Code dependencies between issues stay native `blocked-by` links, never `Requires`. Into another repository, `deliver` waits for the release of the blocker's Feature, not only for the blocker to close.
+- Code dependencies between issues stay native `blocked-by` links, never `Requires`. Into another repository, `deliver` waits for the blocker to close as completed, nothing more; only a `Requires:` line waits for a release.
 - A Feature left out on purpose gets the label `deferred`: it stays a child and contributes no work, so the Objective is only partly released (`deliver-loop --objective` ends `partly released` when only `deferred` Features are open).
 - `deliver-loop --objective` starts a unit (the open Features of one repository's milestone) only once every `Requires:` of the Objective and of its Features holds; it reads them again every 60 s while the unit waits.
 - An invalid `<owner>/<repo>` (not two segments of letters, digits, `.`, `_`, `-`, and neither `.` nor `..`; #574) is not used: the line is dropped, the other `Requires:` lines still count.
+
+## Order
+
+The order between Objectives is a native `blocked-by` link between two Objective issues, also across repositories of the owner. The gate `objective-next` of `deliver` (`references/gates.md`) lists the open Objectives of an owner as `ready`, `blocked` (open blockers), `waiting` (a `Requires:` line does not hold) or `done` (all children closed, waiting for the human to close it) and names the current one: the `ready` Objective of the repository of the call, else the oldest `ready` one.
 
 ## Closing
 

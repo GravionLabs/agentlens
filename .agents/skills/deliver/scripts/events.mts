@@ -24,6 +24,7 @@ const STARTS: [string, string][] = [
   ['session failed', 'session-failed'],
   ['session timeout', 'session-timeout'],
   ['risk ', 'merge-risk'],
+  ['no risk level ', 'merge-risk'],
   ['session ended without a pull request', 'no-pull-request'],
   ['review failed', 'review-failed'],
   ['resume limit', 'resume-limit'],
@@ -39,6 +40,9 @@ const STARTS: [string, string][] = [
 // a hand-over reason may follow the note of a conflict repair
 const PARTS: [string, string][] = [
   ['changes protected paths', 'protected-paths'],
+  // the guard of a ready issue (#1427)
+  ['protected path not named in the ready issue', 'protected-paths'],
+  ['workflow change', 'protected-paths'],
   ['more than one open pull request', 'multiple-pulls'],
   ['pushed after the review', 'pushed-after-review'],
 ];
@@ -65,7 +69,7 @@ const sizeOf = (file: string): number => {
 
 /**
  * `dir` is the events directory (event-dir.mts), none writes nothing; the file is `<run>.jsonl`. The step script of
- * deliver-lead may write to the same file in the same process (`deliver.leafFlow` `step`, #1194): when the file grew
+ * the leaf flow may write to the same file in the same process (the leaf flow, #1194): when the file grew
  * since the last write of this writer, `seq` continues after the highest one in it.
  */
 export function openEvents(dir: string | undefined, run: string): Emit {

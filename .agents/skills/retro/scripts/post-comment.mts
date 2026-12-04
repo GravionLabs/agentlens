@@ -2,6 +2,7 @@
 // holds most of the milestone's issues, else on the release pull request; a rerun edits that comment.
 // With `--objective` the marker is `<!-- retro: objective -->` and the comment goes on the Objective.
 // Usage: node scripts/post-comment.mts --milestone <M> --file <report.md> [--release-pr <nr|url>]
+//        node scripts/post-comment.mts --issue <nr> --file <report.md>   (a Feature or Epic, marker `<!-- retro: #<nr> -->`)
 //        node scripts/post-comment.mts --objective <owner>/<repo>#<nr> --file <report.md>
 // With DELIVER_RETRO_FILE set (the `deliver` loop) the URL of the comment is written there too.
 import { execFileSync } from 'node:child_process';
@@ -77,6 +78,27 @@ function postMilestone(milestone: string, report: string, releasePr: string | un
   return upsert(repo, target, `<!-- retro: ${name} -->`, report);
 }
 
+/** A Feature or Epic by its level label or the `[Level]` prefix of its title. */
+const isFeatureOrEpic = (issue: {
+  title: string;
+  labels: { name: string }[];
+  pull_request?: unknown;
+}): boolean =>
+  !issue.pull_request &&
+  (issue.labels.some((l) => l.name === 'feature' || l.name === 'epic') ||
+    /^\[(Feature|Epic)\]/.test(issue.title));
+
+/** `retro --run <folder> --issue <nr> --post`: the comment goes on the Feature or Epic of the run, marker `#<nr>`. */
+function postIssue(issue: string, report: string): string {
+  if (!/^[1-9]\d*$/.test(issue)) throw new Error('invalid issue number');
+  const repo = gh('repo', 'view', '--json', 'nameWithOwner', '-q', '.nameWithOwner');
+  const found = JSON.parse(gh('api', `repos/${repo}/issues/${issue}`)) as Parameters<
+    typeof isFeatureOrEpic
+  >[0];
+  if (!isFeatureOrEpic(found)) throw new Error(`#${issue} is no Feature or Epic`);
+  return upsert(repo, Number(issue), `<!-- retro: #${issue} -->`, report);
+}
+
 /** Writes the comment that starts with `marker` on the issue or pull request, or edits the own one. */
 function upsert(repo: string, target: number, marker: string, report: string): string {
   const body = `${marker}\n${report.trim()}\n`;
@@ -121,19 +143,26 @@ try {
   const { values } = parseArgs({
     options: {
       milestone: { type: 'string' },
+      issue: { type: 'string' },
       objective: { type: 'string' },
       file: { type: 'string' },
       'release-pr': { type: 'string' },
     },
   });
-  if (!values.milestone === !values.objective || !values.file)
-    throw new Error('give --milestone <M> or --objective <owner>/<repo>#<nr>, and --file <path>');
+  if (
+    [values.milestone, values.issue, values.objective].filter(Boolean).length !== 1 ||
+    !values.file
+  )
+    throw new Error(
+      'give --milestone <M>, --issue <nr> or --objective <owner>/<repo>#<nr>, and --file <path>',
+    );
   const report = readFileSync(values.file, 'utf8');
   let url: string;
   if (values.objective) {
     const { repo, number } = parseObjective(values.objective);
     url = upsert(repo, number, '<!-- retro: objective -->', report);
-  } else url = postMilestone(values.milestone as string, report, values['release-pr']);
+  } else if (values.issue) url = postIssue(values.issue, report);
+  else url = postMilestone(values.milestone as string, report, values['release-pr']);
   if (process.env.DELIVER_RETRO_FILE)
     writeFileSync(process.env.DELIVER_RETRO_FILE, JSON.stringify({ url }));
   console.log(url);

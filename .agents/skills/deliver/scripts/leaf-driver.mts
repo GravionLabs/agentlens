@@ -1,36 +1,26 @@
-// The leaf driver of deliver-loop (#1194, `deliver.leafFlow` `step`): it asks the step script of deliver-lead
+// The leaf driver of deliver-loop (#1194): it asks the leaf flow (leaf.mts)
 // (`leafStep`) for the next action of one PBI or Bug, executes that host verb and hands the outcome back unchanged,
 // until the step script ends. The order of the flow lives in `leafStep` only: the driver never decides, retries,
 // skips or reorders an action and calls no gate (references/orchestration.md, Leaf driver).
-import type { Action, Report, StepResult } from '../../deliver-lead/scripts/leaf.mts';
+import type { Action, Report, StepResult } from './leaf.mts';
 import type { VerbResult, WorkerStart } from './process-host.mts';
 
-/** The verbs of references/host-verbs.md, as a host implements them. */
+/** The verbs of host-verbs.md of `host-poimen`, as a host implements them. */
 export type DriverHost = {
   startWorker(start: WorkerStart): Promise<VerbResult>;
   waitAny(handles: string[], timeout: number): Promise<VerbResult>;
-  readResult(handle: string): VerbResult | Promise<VerbResult>;
-  answerWorker(handle: string, question?: string): VerbResult | Promise<VerbResult>;
-  askOwner(question: string, options: string[]): VerbResult | Promise<VerbResult>;
 };
 
-/** An action of the step script, and `ask-owner`, the verb a later flow may return. */
-type Verb = Action | { do: 'ask-owner'; question: string; options?: string[] };
-
 /** One verb for one action; `end` is no verb. */
-async function execute(host: DriverHost, action: Verb): Promise<VerbResult> {
+async function execute(
+  host: DriverHost,
+  action: Exclude<Action, { do: 'end' }>,
+): Promise<VerbResult> {
   switch (action.do) {
     case 'start-worker':
       return host.startWorker(action);
     case 'wait-any':
       return host.waitAny(action.handles, action.timeout);
-    case 'read-result':
-      // a blocked worker's question goes to answer-worker; a child process refuses it
-      return action.question === undefined
-        ? host.readResult(action.handle)
-        : host.answerWorker(action.handle, action.question);
-    case 'ask-owner':
-      return host.askOwner(action.question, action.options ?? []);
     default:
       throw new Error(`unknown action ${JSON.stringify((action as { do?: unknown }).do)}`);
   }

@@ -206,7 +206,7 @@
           }
         },
         "reviewByRisk": {
-          "description": "The review tier per risk level of the pull request when roles.review is risk (default standard, standard, strong); a protected path, a large, binary or unreadable diff always gets strong.",
+          "description": "The review tier per risk level of the pull request when roles.review is risk (default fast, standard, strong); a protected path, a large, binary or unreadable diff always gets strong.",
           "type": "object",
           "additionalProperties": false,
           "properties": {
@@ -237,20 +237,25 @@
           "enum": ["claude", "copilot"]
         },
         "retro": {
-          "description": "The retro session of deliver-loop after the last merge of a milestone.",
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "enabled": {
-              "description": "Run it (default true); --no-retro turns it off.",
-              "type": "boolean"
-            },
-            "model": {
-              "description": "Model of the retro session (default the model of the role retro).",
-              "type": "string",
-              "minLength": 1
+          "description": "The retro session of deliver-loop after the last merge of a milestone. The string form is kept for older configs: off stops the retro, milestone or always turns it on. An object sets enabled and model.",
+          "oneOf": [
+            { "enum": ["off", "milestone", "always"] },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "enabled": {
+                  "description": "Run it (default true); --no-retro turns it off.",
+                  "type": "boolean"
+                },
+                "model": {
+                  "description": "Model of the retro session (default the model of the role retro).",
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
             }
-          }
+          ]
         },
         "review": {
           "description": "The review session of deliver-loop (deliver-review). Default: the implementer's harness and the model of the role review.",
@@ -277,8 +282,13 @@
           "type": "integer",
           "minimum": 0
         },
+        "waitMinutes": {
+          "description": "How long a run waits for the blockers of open leaves to close, reading the tracker every 60 s (default 120); 0 ends the run at once. Leaves held by needs-decision or interactive alone do not keep it waiting.",
+          "type": "integer",
+          "minimum": 0
+        },
         "parallel": {
-          "description": "How many role sessions (implementer, review, repair) deliver-loop runs at once per repository (per base branch), each issue in its own worktree; merges stay one at a time (default 1: one issue after the other). --parallel wins.",
+          "description": "How many role sessions (implementer, review, repair) deliver-loop runs at once per repository (per base branch), each issue in its own worktree; merges stay one at a time (default 3; 1: one issue after the other). --parallel wins.",
           "type": "integer",
           "minimum": 1
         },
@@ -287,13 +297,13 @@
           "type": "integer",
           "minimum": 1
         },
-        "leafFlow": {
-          "description": "How deliver-loop delivers one PBI or Bug: legacy (default) runs its own flow, step drives the step script of deliver-lead (leafStep) through child processes (references/orchestration.md of deliver, Leaf driver). Another value ends the run with exit 64 before a session starts.",
-          "enum": ["legacy", "step"]
-        },
         "mergeRisk": {
           "description": "The highest risk level of the implementer result the loop merges (default medium); a pull request above it is handed over. --merge-risk wins.",
           "enum": ["low", "medium", "high"]
+        },
+        "requireReady": {
+          "description": "Only leaves whose ready mark verifies (label ready and a marker with the hash of the current body, planner refine) start; every other open leaf waits as not ready (default false).",
+          "type": "boolean"
         },
         "protectedPaths": {
           "description": "A pull request that changes one of these paths is not merged by the loop; replaces the default list.",

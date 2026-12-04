@@ -5,8 +5,8 @@ import { LABEL_PREFIX, labelOf } from '../stage.mts';
 import type { Executor } from '../handover.mts';
 import { type ReviewMark, type Verdict, markBody, parseMark } from '../review.mts';
 import { DEFERRED, HOLD_LABELS, blockReason, isKind, objectiveLeaves } from '../objective.mts';
+import { verifyMark } from '../../../planner/scripts/ready-mark.mts';
 import { syncLabels } from '../sync-labels.mts';
-import { closesOnPush } from '../closing-automation.mts';
 import type {
   BaseState,
   DiffFile,
@@ -45,6 +45,7 @@ type RestIssue = {
   state: string;
   state_reason?: string | null;
   closed_at?: string | null;
+  created_at?: string;
   html_url: string;
   repository_url: string;
   body: string | null;
@@ -209,6 +210,7 @@ const tracked = (issue: RestIssue): TrackedIssue => ({
   state: issue.state === 'closed' ? 'closed' : 'open',
   ...(issue.state_reason && { stateReason: issue.state_reason }),
   ...(issue.closed_at && { closedAt: issue.closed_at }),
+  ...(issue.created_at && { createdAt: issue.created_at }),
   ...(issue.milestone && { milestone: issue.milestone.title }),
 });
 
@@ -263,6 +265,7 @@ export function create({
   base,
   selection,
   trustAuthors,
+  requireReady,
   stopFile,
   onStop,
   onExhausted,
@@ -441,14 +444,54 @@ export function create({
         (m) => ({ title: m.title, closed: m.state === 'closed' }),
       ),
     hasTag: (name, tag) => !!found(`repos/${name}/git/ref/tags/${encodeURIComponent(tag)}`),
+    openObjectives: (owner) => {
+      const q = encodeURIComponent(`user:${owner} label:objective state:open is:issue`);
+      const pages = JSON.parse(
+        gh('api', `search/issues?q=${q}&per_page=100`, '--paginate', '--slurp'),
+      ) as { items: RestIssue[] }[];
+      return pages.flatMap((page) => page.items).map(tracked);
+    },
     blockers: (ref) =>
-      list<{ number: number; state: string; repository_url: string }>(
+      list<{ number: number; state: string; state_reason?: string | null; repository_url: string }>(
         `repos/${ref.repo}/issues/${ref.number}/dependencies/blocked_by`,
       ).map((b) => ({
         repo: b.repository_url.split('/repos/')[1] as string,
         number: b.number,
         state: b.state,
+        ...(b.state_reason && { stateReason: b.state_reason }),
       })),
+    ...(requireReady && {
+      readyReason: (ref: { repo: string; number: number }) => {
+        // the check of `ready-mark.mts verify`, read-only: the label, the marker of a trusted author, the body hash
+        const issue = api<RestIssue>(`repos/${ref.repo}/issues/${ref.number}`);
+        const comments = list<{ id: number; body: string | null; author_association: string }>(
+          `repos/${ref.repo}/issues/${ref.number}/comments?per_page=100`,
+        ).map((c) => ({
+          id: c.id,
+          body: c.body ?? '',
+          authorAssociation: c.author_association,
+        }));
+        const refused = () => {
+          throw new Error('the ready mark is only read here');
+        };
+        const verdict = verifyMark(
+          {
+            issue: () => ({
+              body: issue.body ?? '',
+              labels: issue.labels.map((l) => l.name),
+              comments,
+            }),
+            addLabel: refused,
+            removeLabel: refused,
+            postComment: refused,
+            editComment: refused,
+          },
+          ref.number,
+        );
+        if (verdict.result === 'pass') return undefined;
+        return verdict.evidence?.recorded ? 'not ready: changed since its acceptance' : 'not ready';
+      },
+    }),
   };
 
   const checksOf = (id: number): Check[] => {
@@ -612,6 +655,18 @@ export function create({
       }
     },
 
+    issueMark(nr: number) {
+      const issue = api<Issue>(`repos/${repo}/issues/${nr}`);
+      const comments = list<{ id: number; body: string | null; author_association: string }>(
+        `repos/${repo}/issues/${nr}/comments?per_page=100`,
+      ).map((c) => ({ id: c.id, body: c.body ?? '', authorAssociation: c.author_association }));
+      return { body: issue.body ?? '', labels: issue.labels.map((l) => l.name), comments };
+    },
+
+    labelPull(pull: Pull, label: string): void {
+      gh('api', '-X', 'POST', `repos/${repo}/issues/${pull.id}/labels`, '-f', `labels[]=${label}`);
+    },
+
     rerunJob(job: number, env: Record<string, string>): void {
       if (!Number.isSafeInteger(job) || job < 1) throw new Error(`invalid job id: ${job}`);
       gh('api', '-X', 'POST', `repos/${repo}/actions/jobs/${job}/rerun`, env);
@@ -654,10 +709,12 @@ export function create({
       if (!trustAuthors && !TRUSTED.includes(author)) {
         return `author has no write access (${author.toLowerCase()}), --trust-authors delivers it`;
       }
-      return blockReason(
-        { repo: own, number: item.id },
-        reader.blockers({ repo: own, number: item.id }),
-        reader,
+      return (
+        blockReason(
+          { repo: own, number: item.id },
+          reader.blockers({ repo: own, number: item.id }),
+          reader,
+        ) ?? reader.readyReason?.({ repo: own, number: item.id })
       );
     },
 
@@ -720,6 +777,11 @@ export function create({
       );
     },
 
+    pullBody(pull: Pull): string {
+      const record = JSON.parse(gh('api', `repos/${repo}/pulls/${pull.id}`)) as PullRecord;
+      return record.body ?? '';
+    },
+
     pullRequest(id: number): { pull: Pull; base: string } {
       const record = JSON.parse(gh('api', `repos/${repo}/pulls/${id}`)) as PullRecord & {
         base: { ref: string };
@@ -755,6 +817,30 @@ export function create({
       };
     },
 
+    failedChecks(pull: Pull): { name: string; log: string }[] {
+      const checks = JSON.parse(
+        gh('pr', 'checks', String(pull.id), '--repo', repo, '--json', 'name,bucket,link'),
+      ) as { name: string; bucket: string; link?: string }[];
+      return checks
+        .filter((c) => c.bucket === 'fail')
+        .map((c) => {
+          const job = /\/actions\/runs\/\d+\/job\/(\d+)/.exec(c.link ?? '')?.[1];
+          let log = `no job log (${c.link ?? 'no link'})`;
+          if (job) {
+            try {
+              // the tail holds the failure; a log has no limit of its own
+              log = gh('run', 'view', '--repo', repo, '--job', job, '--log-failed')
+                .split('\n')
+                .slice(-150)
+                .join('\n');
+            } catch {
+              log = `job log not readable (${c.link})`;
+            }
+          }
+          return { name: c.name, log };
+        });
+    },
+
     merge(pull: Pull, head: string): void {
       try {
         const method = mergeMethodFor(base, this.defaultBranch());
@@ -779,29 +865,9 @@ export function create({
 
     closeIssue(item: Item): void {
       const route = `repos/${repo}/issues/${item.id}`;
-      // closing automation may have been faster
+      // closed already, by GitHub or automation of the repository: its reason stays
       if (api<Issue>(route).state === 'closed') return;
       gh('api', '-X', 'PATCH', route, '-f', 'state=closed', '-f', 'state_reason=completed');
-    },
-
-    closesMergedIssues(branch: string): boolean {
-      // one commit for the folder and its files; a missing branch is no answer
-      const sha = gh('api', `repos/${repo}/git/ref/heads/${branch}`, '--jq', '.object.sha');
-      let files: { path: string; name: string }[];
-      try {
-        files = api(`repos/${repo}/contents/.github/workflows?ref=${sha}`);
-      } catch (error) {
-        // no workflows folder
-        if (/HTTP 404/.test((error as { stderr?: string }).stderr ?? '')) return false;
-        throw error;
-      }
-      return files
-        .filter((file) => /\.ya?ml$/i.test(file.name))
-        .some((file) => {
-          const content = this.fileAt(sha, file.path);
-          if (content === undefined) throw new Error(`${file.path} cannot be read`);
-          return closesOnPush(content, branch);
-        });
     },
 
     dropBranch(pull: Pull): void {
@@ -841,6 +907,23 @@ export function create({
       if (runs.size === 0) throw new Error('no workflow run to rerun');
       for (const id of runs)
         gh('api', '-X', 'POST', `repos/${repo}/actions/runs/${id}/rerun-failed-jobs`, env);
+    },
+
+    rerunChecks(pull: Pull): number {
+      const checks = JSON.parse(
+        gh('pr', 'checks', String(pull.id), '--repo', repo, '--json', 'bucket,link'),
+      ) as { bucket: string; link?: string }[];
+      // a failed or cancelled job; one call per workflow run reruns all of its jobs of that kind
+      const runs = new Set(
+        checks
+          .filter((c) => c.bucket === 'fail' || c.bucket === 'cancel')
+          .map((c) => /\/actions\/runs\/(\d+)/.exec(c.link ?? '')?.[1])
+          .filter((id): id is string => Boolean(id)),
+      );
+      if (runs.size === 0) throw new Error('no workflow run to rerun');
+      for (const id of runs)
+        gh('api', '-X', 'POST', `repos/${repo}/actions/runs/${id}/rerun-failed-jobs`);
+      return runs.size;
     },
 
     reportBaseRed(failed: BaseState['failed'], env: Record<string, string>): Item {

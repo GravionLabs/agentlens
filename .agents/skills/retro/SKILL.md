@@ -14,7 +14,7 @@ Retrospective on a finished run. You improve the agent **environment** (steering
 
 `retro --run <path>` (a run folder `<git-common-dir>/deliver/<run>/`, repeatable), `retro --milestone <M>`, an issue number (`retro 197`), a session id, or nothing = the newest run.
 
-`--post` (with `--milestone <M>`, optional `--release-pr <url>`; the `deliver` loop runs it): load `references/post.md`; the report and the drafts become one marker comment, drafts as a `- [ ]` checklist with `<details>`, and nobody is asked.
+`--post` (with `--milestone <M>` and optional `--release-pr <url>`, or with `--run <path> --issue <nr>` for a Feature or Epic; the `deliver` loop runs the first): load `references/post.md`; the report and the drafts become one marker comment, drafts as a `- [ ]` checklist with `<details>`, and nobody is asked.
 
 `retro file <comment url>` (interactive): load `references/file.md` and follow it instead of the steps; it files the ticked drafts of a retro comment that have no `filed:` note: PBIs through `github-issue` with the label `retro`, lessons as one PR per repository with `status: approved`.
 
