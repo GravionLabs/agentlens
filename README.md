@@ -27,7 +27,7 @@ The guide is a website at <https://gravionlabs.github.io/agentlens/> (with the a
 
 ## Installation
 
-Download the archive for your platform (and the installer of the application) from the [latest release](https://github.com/GravionLabs/agentlens/releases/latest), unpack it and put `agentlens` and `agentlens-mcp` on your `PATH`. The [Download](docs/guide/download.md) page has direct links, how to verify them and what to do about the unsigned installers. To build from source: `cargo install --path crates/agentlens-cli` (and `--path crates/agentlens-mcp`).
+Download the archive for your platform (and the installer of the application) from the [latest release](https://github.com/GravionLabs/agentlens/releases/latest), unpack it and put `agentlens` and `agentlens-mcp` on your `PATH`. The [Download](docs/guide/download.md) page has direct links, how to verify them and what to know about the macOS and Windows installers (macOS is signed and notarized, Windows is not). To build from source: `cargo install --path crates/agentlens-cli` (and `--path crates/agentlens-mcp`).
 
 ## Agent skills
 
