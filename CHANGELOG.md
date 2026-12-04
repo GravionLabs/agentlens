@@ -5,6 +5,42 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [Unreleased]
+
+### Bug Fixes
+- **deps**: Match the npm Tauri packages to the locked crates (#635)
+
+
+## [0.16.0] — 2026-12-04
+
+### Bug Fixes
+- **deps**: Fix the Dependabot alerts and update Rust to 1.100 (#613) (#614)
+- **test**: Compare the tips skill file by path components (#577) (#615)
+- **adapters**: Copilot CLI sessions show no cost although the session store records AI credits (#499) (#618)
+- **app**: The filter bar in the topbar looks cramped and clipped (#617) (#625)
+
+
+### Documentation
+- **analyzers**: A NoOutcome finding (#607) (#624)
+- **app**: An application icon that stays legible at small sizes (#629) (#630)
+
+
+### Features
+- Sessions carry their commits and pull requests (#501) (#619)
+- The files touched per session as a scope signal (#503) (#620)
+- ContextHygiene also lists strong context growth without a compaction (#504) (#622)
+- A StuckSession finding (#502) (#621)
+- **analyzers**: Cost per commit and per pull request in cost (#606) (#623)
+- **analyzers**: A NoOutcome finding (#607) (#624)
+- **analyzers**: ModelMix for models without a list price from measured AI credits (#605) (#626)
+- **app**: An application icon that stays legible at small sizes (#629) (#630)
+
+
+### Reverts
+- **deps**: Fix the Dependabot alerts and update Rust to 1.100 (#613) (#614)
+- A StuckSession finding (#502) (#621)
+
+
 ## [0.15.1] — 2026-12-03
 
 ### Bug Fixes
