@@ -13,6 +13,7 @@ const KINDS: [RegExp, string][] = [
   [/could not read the changed files/, 'files-unreadable'],
   [/pushed after the review/, 'pushed-after-review'],
   [/(^|, )risk (medium|high)$/, 'merge-risk'],
+  [/(^|, )no risk level /, 'merge-risk'],
   [/^high risk/, 'high-risk'],
   [/^review failed/, 'review-failed'],
   [/^resume limit/, 'resume-limit'],
@@ -31,13 +32,13 @@ export const reasonKind = (reason: string): string => {
   return KINDS.find(([pattern]) => pattern.test(own))?.[1] ?? 'other';
 };
 
-/** Who wrote a note when it is not the legacy loop: the name in the text and the command that resumes the run. */
-export type Executor = { name: string; resume: string };
+/** Who wrote a note when it is not the legacy loop: the name in the text and the command that starts it again. */
+export type Executor = { name: string; next: string };
 
-/** The step script of deliver-lead for one issue and run (`leafStep`), the executor of its notes. */
-export const leadExecutor = (issue: number, run: string): Executor => ({
-  name: 'deliver-lead',
-  resume: `/deliver-lead ${issue} --run ${run}`,
+/** The leaf flow for one issue (`leafStep`), the executor of its notes: a start reads the tracker. */
+export const leafExecutor = (issue: number): Executor => ({
+  name: 'deliver-loop',
+  next: `deliver-loop --issues ${issue}`,
 });
 
 const NEXT: Record<string, (again: string) => string> = {
@@ -53,6 +54,17 @@ const FIX = (again: string) => `Remove the cause, then ${again}.`;
 
 export type Note = { marker: string; body: string };
 
+/** Why a delivery ended without a merge, as the report of `leafStep` names it (`class`). */
+export type EndClass = 'owner-merges' | 'owner-decides' | 'failed' | 'refused';
+
+/** The class in plain words: the start of the hand-over comment. */
+export const CLASS_WORDS: Record<EndClass, string> = {
+  'owner-merges': 'Yours to merge.',
+  'owner-decides': 'Yours to decide.',
+  failed: 'The run failed.',
+  refused: 'The host started no worker.',
+};
+
 export function handoverNote(input: {
   reason: string;
   /** Handed over by rule: a person merges the pull request. */
@@ -63,18 +75,20 @@ export function handoverNote(input: {
   risk?: string;
   /** The writer of the note when it is not the legacy loop. */
   executor?: Executor;
+  /** The class of the end, when the writer names one. */
+  endClass?: EndClass;
 }): Note {
   const kind = reasonKind(input.reason);
   const who = input.executor ? `${input.executor.name} run` : 'deliver loop';
   const again = input.executor
-    ? `resume the run with \`${input.executor.resume}\``
+    ? `start it again with \`${input.executor.next}\``
     : 'start the loop again';
   const marker = `<!-- deliver-handover: ${kind} ${input.head} -->`;
   // the reason may quote an agent or a file name: in a code span it mentions nobody and opens no marker
   const reason = input.reason.replace(/[\u0000-\u001f\u007f-\u009f`]+/g, ' ').slice(0, 1000);
   const body = [
     marker,
-    `The ${who} hands this issue to you.`,
+    `${input.endClass ? `${CLASS_WORDS[input.endClass]} ` : ''}The ${who} hands this issue to you.`,
     '',
     `- Reason: \`${reason}\``,
     `- Pull request: ${input.urls.length ? input.urls.join(', ') : 'none'}`,

@@ -25,6 +25,8 @@ Issues follow this hierarchy (the repository's `.github/ISSUE_TEMPLATE/` holds t
 | `pbi`       | `[PBI] feat(scope): …`, `[PBI] refactor: …` | —                                                        |
 | `bug`       | `[Bug] fix: <symptom>`                      | —                                                        |
 
+The label `interactive` marks work that needs a person while it is done: a portal or store, secrets, a device test. The loop skips it; it is no mark for a protected path.
+
 Label `release-test` (together with `pbi`, usually `interactive`) marks the RC test of a milestone: one per milestone, always the last item (`references/milestones.md`).
 
 Titles are always written with the bracket prefix. Legacy titles (`Epic: …`, `Feature: …`, `[EPIC] …`) are still recognized when reading, never written. `[Task]` issues (label `task`) of older plans are read and closed together with their PBI, never created (`references/sub-issues.md`, "Legacy Task issues").
@@ -33,6 +35,17 @@ An `[Objective]` sits above the Epic; body, and `Requires:` in `references/objec
 
 Parent/child links are **native GitHub sub-issues** — see `references/sub-issues.md` for how to
 read, create, move and verify them. Markdown checklists are not used.
+
+Readiness labels (created by `sync-labels` with a color and a description; `deliver/scripts/stage.mts`, `READINESS_LABELS`):
+
+| Label              | Meaning                                                   | Set by                                             | Read by                 |
+| ------------------ | --------------------------------------------------------- | -------------------------------------------------- | ----------------------- |
+| `ready`            | Accepted for unattended work; valid for the recorded text | `planner refine` (the owner decides)               | `next-issue`            |
+| `needs-refinement` | Not ready; `refine` checks it                             | `create-from-plan` (every `pbi`, unless `checked`) | `planner`, `next-issue` |
+| `needs-decision`   | An open decision; a person answers the question first     | `planner`, `refine`, the loop                      | `next-issue`            |
+| `interactive`      | A person does the work, the loop never merges it          | `planner` (plan label)                             | the loop                |
+
+A created issue never gets `ready`; only the owner (through `refine`) sets it.
 
 Milestones: a Feature is planned into one or none; a PBI and a Bug get theirs at merge into `release/next`; an Epic and an Objective never (`references/milestones.md`, [ADR 0010](https://github.com/GravionLabs/skills/blob/main/docs/adr/0010-milestones-hold-features-as-a-roadmap-and-record-what-a-release-shipped.md)). Set them only with `github-milestone assign M<nnn>|none #<nr>`, never `gh issue edit --milestone`.
 

@@ -57,18 +57,17 @@ export function nextIssue({
   };
 }
 
-/** `deliver.tracker` of the project config of the checkout, if any. */
-function configuredTracker(cwd: string): string | undefined {
+/** `deliver` of the project config of the checkout, if any. */
+function configuredDeliver(cwd: string): { tracker?: string; requireReady?: boolean } {
   try {
     const root = execFileSync('git', ['rev-parse', '--show-toplevel'], {
       cwd,
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'ignore'],
     }).trim();
-    return JSON.parse(readFileSync(path.join(root, '.agents/config.json'), 'utf8')).deliver
-      ?.tracker;
+    return JSON.parse(readFileSync(path.join(root, '.agents/config.json'), 'utf8')).deliver ?? {};
   } catch {
-    return undefined;
+    return {};
   }
 }
 
@@ -87,13 +86,15 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
     if (!ref || rest.length > 0)
       throw new UsageError('give exactly one issue number or milestone title');
     const cwd = process.cwd();
-    const tracker = await loadTracker(values.tracker ?? configuredTracker(cwd) ?? 'github', {
+    const deliver = configuredDeliver(cwd);
+    const tracker = await loadTracker(values.tracker ?? deliver.tracker ?? 'github', {
       cwd,
       repo: values.repo,
       // reading the next issue touches no branch
       base: 'release/next',
       selection: {},
       trustAuthors: values['trust-authors'],
+      requireReady: deliver.requireReady === true,
       log: (text) => console.error(text),
     });
     return nextIssue({ tracker, ref });

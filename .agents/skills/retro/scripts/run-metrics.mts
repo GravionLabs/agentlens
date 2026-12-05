@@ -138,13 +138,16 @@ function metrics(row: Row, run: string, earlierRuns: string[]) {
   };
 }
 
-/** The findings of `<nr>.review-<round>-<try>.json`: the last try of every round. */
+/**
+ * The findings of the verdict files of every round, its last try: `<nr>.review-<round>.json` with `.<try>` from the
+ * second one, and `<nr>.review-<round>-<try>.json` of the old flow of the loop.
+ */
 function findings(run: Run, issues: Set<number>): Finding[] {
   const last = new Map<string, { issue: number; round: number; tries: number; name: string }>();
   for (const name of readdirSync(run.path)) {
-    const match = /^(\d+)\.review-(\d+)-(\d+)\.json$/.exec(name);
+    const match = /^(\d+)\.review-(\d+)(?:[-.](\d+))?\.json$/.exec(name);
     if (!match) continue;
-    const [issue, round, tries] = [Number(match[1]), Number(match[2]), Number(match[3])];
+    const [issue, round, tries] = [Number(match[1]), Number(match[2]), Number(match[3] ?? 1)];
     const key = `${issue}-${round}`;
     if (issues.has(issue) && tries > (last.get(key)?.tries ?? 0))
       last.set(key, { issue, round, tries, name });

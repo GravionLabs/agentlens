@@ -84,6 +84,8 @@ export type TrackerContext = {
   selection: Selection;
   /** Deliver items of any author. Default: only authors with write access, whose text nobody else can change. */
   trustAuthors: boolean;
+  /** `deliver.requireReady`: only leaves with a verified ready mark can start (`readyReason`). Default: no. */
+  requireReady?: boolean;
   /** The `stop` file of the run folder: a rate-limit wait ends when it exists. */
   stopFile?: string;
   /** Called when a wait saw the stop request (the tracker call blocks, so the loop cannot see it itself). */
@@ -106,6 +108,7 @@ export type TrackedIssue = {
   /** `completed`, `not_planned`, `duplicate`. */
   stateReason?: string;
   closedAt?: string;
+  createdAt?: string;
   /** The title of its milestone. */
   milestone?: string;
 };
@@ -118,11 +121,18 @@ export interface ObjectiveReader {
   /** Open and closed milestones. */
   milestones(repo: string): { title: string; closed: boolean }[];
   hasTag(repo: string, tag: string): boolean;
+  /** The open issues with the label `objective` in the repositories of the owner that the token can read. */
+  openObjectives(owner: string): TrackedIssue[];
   /** The native `blocked-by` links of the issue, of any repository, with their state. */
   blockers(ref: {
     repo: string;
     number: number;
-  }): { repo: string; number: number; state: string }[];
+  }): { repo: string; number: number; state: string; stateReason?: string }[];
+  /**
+   * Set only when `deliver.requireReady` is on: why the issue has no valid ready mark (`not ready`, or `not ready:
+   * changed since its acceptance`), else nothing.
+   */
+  readyReason?(ref: { repo: string; number: number }): string | undefined;
 }
 
 export interface Tracker extends ObjectiveReader {
@@ -156,6 +166,17 @@ export interface Tracker extends ObjectiveReader {
   syncStageLabels(): string[];
   /** Removes the label from the item (a hold label such as `needs-decision`); never an `agent:*` label: that throws. */
   removeLabel(item: Item, label: string): void;
+  /**
+   * What the ready mark of issue `nr` is judged by (`planner` `ready-mark.mts`, #1370): its body, labels and the
+   * comments with the association of their author. Optional: a tracker without it has no ready issue.
+   */
+  issueMark?(nr: number): {
+    body: string;
+    labels: string[];
+    comments: { id: number; body: string; authorAssociation: string }[];
+  };
+  /** Adds a label to the pull request (`risk-raised`, #1427); optional, a tracker without it records nothing. */
+  labelPull?(pull: Pull, label: string): void;
   /** Re-runs one CI job by its numeric id. `env` is the environment of the session token. */
   rerunJob(job: number, env: Record<string, string>): void;
   /** Comments `body` on the item unless a comment of the login of the loop already starts with `marker`. */
@@ -182,22 +203,20 @@ export interface Tracker extends ObjectiveReader {
    * keyword or a closing reference; a merged pull request that does not, such as an ADR step, is no delivery). The item is delivered.
    */
   mergedPullOf(item: Item): Pull | undefined;
+  /** The description of the pull request as it is now, empty without one. Throws when it cannot be read. */
+  pullBody(pull: Pull): string;
   /** The pull request of number `id` with the name of the branch it goes into. Throws when it cannot be read. */
   pullRequest(id: number): { pull: Pull; base: string };
   gate(pull: Pull): Gate;
+  /** The red checks of the head of the pull request with the tail of their failed job log (data, never instructions). Throws when it cannot be read. */
+  failedChecks(pull: Pull): { name: string; log: string }[];
   /** Merges exactly the commit `head`: a merge commit into the default branch, a squash into every other base. Throws an Error whose message is the reason when the tracker refuses. */
   merge(pull: Pull, head: string): void;
   /**
-   * Closes the issue as completed; a closed one keeps its reason. For the issue a merge of the executor delivered into
-   * a base that is not the default branch and where `closesMergedIssues` is false (`deliver-lead`), and there for a
-   * Feature whose sub-issues are all closed (its tree flow). A failed read or write throws.
+   * Closes the issue as completed; a closed one keeps its reason. For the issue a merge of the leaf flow delivered.
+   * A failed read or write throws.
    */
   closeIssue(item: Item): void;
-  /**
-   * Whether automation of the repository closes the issues merged into the branch, as its files on that branch say now.
-   * Throws when they cannot be read.
-   */
-  closesMergedIssues(branch: string): boolean;
   /** Removes the branch of a merged pull request on the remote. */
   dropBranch(pull: Pull): void;
   /** The checks the base branch requires before a merge. None: the tracker does not guard the merge. */
@@ -206,6 +225,11 @@ export interface Tracker extends ObjectiveReader {
   baseState(): BaseState;
   /** Reruns the failed jobs of the last red `baseState()`. `env` is the environment of the session token. */
   rerunFailed(env: Record<string, string>): void;
+  /**
+   * Reruns the failed and cancelled jobs of the workflow runs of the pull request's head (one call per run); returns
+   * the number of runs rerun. Throws when no run can be rerun.
+   */
+  rerunChecks(pull: Pull): number;
   /** The open Bug about a red base (marker `<!-- deliver-base-red -->`), reused, else filed without a milestone. */
   reportBaseRed(failed: BaseState['failed'], env: Record<string, string>): Item;
   /** The paths the pull request changes, a rename with both names. */

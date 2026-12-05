@@ -125,31 +125,14 @@ const same = (a: IssueRef, b: IssueRef): boolean =>
   a.number === b.number && a.repo.toLowerCase() === b.repo.toLowerCase();
 
 /**
- * A native `blocked-by` into another repository holds when the Feature of the blocker is released. A blocker without
- * a Feature only has to be closed. When the blocked issue belongs to that same Feature, which cannot close before it,
- * the release of the blocker itself counts.
+ * A native `blocked-by` holds when the blocker is closed as completed, in any repository: no Feature, milestone or
+ * tag is read. Work that needs a published release of another repository says so with a `Requires:` line.
  */
-export function blockerState(
-  blocker: IssueRef,
-  blocked: IssueRef,
-  reader: ObjectiveReader,
-): RequirementState {
-  const waiting = (nr: number, repo: string): RequirementState => ({
-    state: 'waiting',
-    reason: `upstream ${repo}#${nr} not released`,
-  });
+export function blockerState(blocker: IssueRef, reader: ObjectiveReader): RequirementState {
   const issue = reader.issue(blocker);
-  // not readable: nothing says it is released
-  if (!issue) return waiting(blocker.number, blocker.repo);
-  const feature = isKind(issue, 'feature') ? issue : reader.parent(blocker);
-  if (!feature || !isKind(feature, 'feature'))
-    return issue.state === 'closed' ? { state: 'met' } : waiting(blocker.number, blocker.repo);
-  const own = reader.parent(blocked);
-  if (own && same(own, feature))
-    return completed(issue) && shipped(issue, reader)
-      ? { state: 'met' }
-      : waiting(blocker.number, blocker.repo);
-  return requirementState({ repo: feature.repo, feature: feature.number }, reader);
+  if (issue && completed(issue)) return { state: 'met' };
+  const reason = issue?.state === 'closed' ? ' (closed as not planned)' : '';
+  return { state: 'waiting', reason: `blocked by ${blocker.repo}#${blocker.number}${reason}` };
 }
 
 /** The Objective `<owner>/<repo>#<nr>` with its native sub-issues in repositories of the same owner. */
@@ -239,22 +222,39 @@ export function objectiveLeaves(
   );
 }
 
-/** The wait reason of an issue from its native `blocked-by` links (the loop's `waitReason` and the plan share it). */
+/** The first `Requires:` line of the issue or of its Feature that is not met, as a wait reason. */
+function requiresReason(blocked: IssueRef, reader: ObjectiveReader): string | undefined {
+  const issue = reader.issue(blocked);
+  const parent = reader.parent(blocked);
+  const bodies = [issue?.body, parent && isKind(parent, 'feature') ? parent.body : undefined];
+  for (const body of bodies)
+    for (const requirement of parseRequires(body ?? '')) {
+      const state = requirementState(requirement, reader);
+      if (state.state === 'waiting') return state.reason;
+    }
+  return undefined;
+}
+
+/**
+ * The wait reason of an issue from its native `blocked-by` links and the `Requires:` lines of the issue and its
+ * Feature (the loop's `waitReason` and the plan share it).
+ */
 export function blockReason(
   blocked: IssueRef,
-  blockers: (IssueRef & { state: string })[],
+  blockers: (IssueRef & { state: string; stateReason?: string })[],
   reader: ObjectiveReader,
 ): string | undefined {
   const open = blockers.filter((b) => b.state === 'open');
   if (open.length > 0) return `blocked by ${open.map((b) => `${b.repo}#${b.number}`).join(', ')}`;
-  // a closed blocker of another repository is not enough: its Feature must be released
-  const upstream = blockers
-    .filter((b) => b.repo.toLowerCase() !== blocked.repo.toLowerCase())
-    .flatMap((b) => {
-      const state = blockerState(b, blocked, reader);
-      return state.state === 'waiting' ? [state.reason] : [];
-    });
-  return upstream.length > 0 ? [...new Set(upstream)].join(', ') : undefined;
+  // a blocker of another repository closed as not planned shipped nothing
+  const dropped = blockers.filter(
+    (b) =>
+      b.repo.toLowerCase() !== blocked.repo.toLowerCase() &&
+      ['not_planned', 'duplicate'].includes(b.stateReason ?? ''),
+  );
+  if (dropped.length > 0)
+    return `blocked by ${dropped.map((b) => `${b.repo}#${b.number}`).join(', ')} (closed as not planned)`;
+  return requiresReason(blocked, reader);
 }
 
 /**
@@ -324,9 +324,14 @@ export function objectivePlan(ref: string, reader: ObjectiveReader): ObjectivePl
       const itemRef = { repo: item.repo, number: item.number };
       const hold = item.labels.find((label) => HOLD_LABELS.includes(label));
       const blocked = blockReason(itemRef, reader.blockers(itemRef), reader);
-      const reasons = [hold, ...shared, ...featureWaits, blocked].filter(
-        (reason): reason is string => reason !== undefined,
-      );
+      // `blocked` repeats a `Requires:` line of the Feature
+      const reasons = [
+        ...new Set(
+          [hold, ...shared, ...featureWaits, blocked, reader.readyReason?.(itemRef)].filter(
+            (reason): reason is string => reason !== undefined,
+          ),
+        ),
+      ];
       return { ...itemRef, ready: reasons.length === 0, reasons };
     });
     return { repo, number, deferred: false, ...(milestone && { milestone }), closed, leaves };
@@ -375,4 +380,99 @@ export function planObjective(
     }
   }
   return lines;
+}
+
+/** The open blockers of an Objective that are Objectives themselves, as `<owner>/<repo>#<nr>` (blockers of leaves are the plan's). */
+export function objectiveBlockers(ref: string, reader: ObjectiveReader): string[] {
+  const parsed = parseObjective(ref);
+  return reader
+    .blockers(parsed)
+    .filter((blocker) => blocker.state === 'open')
+    .filter((blocker) => {
+      const issue = reader.issue(blocker);
+      return issue !== undefined && isKind(issue, 'objective');
+    })
+    .map((blocker) => `${blocker.repo}#${blocker.number}`);
+}
+
+export type QueueState = 'ready' | 'blocked' | 'waiting' | 'done';
+export type QueueEntry = {
+  /** `<owner>/<repo>#<nr>`. */
+  objective: string;
+  title: string;
+  state: QueueState;
+  /** `blocked`: the open blockers as `<owner>/<repo>#<nr>`. */
+  blockedBy?: string[];
+  /** `waiting`: why a `Requires:` line does not hold. */
+  reason?: string;
+};
+export type ObjectiveQueue = {
+  owner: string;
+  /** The Objective a run takes, or `undefined` when none is `ready`. */
+  current?: QueueEntry;
+  objectives: QueueEntry[];
+  /** Objectives that could not be read (the token has no access to their repository), with the error. */
+  unreadable: { objective: string; reason: string }[];
+};
+
+/** The state of one Objective: `done` (all children closed), `blocked` (open `blocked-by`), `waiting` (`Requires:`), else `ready`. */
+function queueEntry(issue: TrackedIssue, reader: ObjectiveReader): QueueEntry {
+  const ref = { repo: issue.repo, number: issue.number };
+  const entry = { objective: `${issue.repo}#${issue.number}`, title: issue.title };
+  const children = reader.subIssues(ref);
+  if (children.length > 0 && children.every((child) => child.state === 'closed'))
+    return { ...entry, state: 'done' };
+  const open = reader.blockers(ref).filter((blocker) => blocker.state === 'open');
+  if (open.length > 0)
+    return {
+      ...entry,
+      state: 'blocked',
+      blockedBy: open.map((blocker) => `${blocker.repo}#${blocker.number}`),
+    };
+  for (const requirement of parseRequires(issue.body)) {
+    const state = requirementState(requirement, reader);
+    if (state.state === 'waiting') return { ...entry, state: 'waiting', reason: state.reason };
+  }
+  return { ...entry, state: 'ready' };
+}
+
+/**
+ * The open Objectives of the owner with one state each. The order between Objectives is the native `blocked-by` link
+ * between two Objective issues. The current Objective is the `ready` one in `repo`; when none or several are there,
+ * the oldest `ready` one. An Objective that cannot be read is listed in `unreadable`; the others still count.
+ */
+export function objectiveQueue(
+  owner: string,
+  reader: ObjectiveReader,
+  repo?: string,
+): ObjectiveQueue {
+  const issues = reader
+    .openObjectives(owner)
+    .filter((issue) => isKind(issue, 'objective'))
+    .sort(
+      (a, b) =>
+        (Date.parse(a.createdAt ?? '') || 0) - (Date.parse(b.createdAt ?? '') || 0) ||
+        a.repo.localeCompare(b.repo) ||
+        a.number - b.number,
+    );
+  const objectives: QueueEntry[] = [];
+  const ready: TrackedIssue[] = [];
+  const unreadable: ObjectiveQueue['unreadable'] = [];
+  for (const issue of issues) {
+    try {
+      const entry = queueEntry(issue, reader);
+      objectives.push(entry);
+      if (entry.state === 'ready') ready.push(issue);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      unreadable.push({
+        objective: `${issue.repo}#${issue.number}`,
+        reason: message.split('\n')[0] ?? message,
+      });
+    }
+  }
+  const own = ready.filter((issue) => issue.repo.toLowerCase() === repo?.toLowerCase());
+  const pick = own.length === 1 ? own[0] : ready[0];
+  const current = pick && objectives.find((e) => e.objective === `${pick.repo}#${pick.number}`);
+  return { owner, ...(current && { current }), objectives, unreadable };
 }
