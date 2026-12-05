@@ -659,3 +659,77 @@ fn edits_writes_and_reads_are_files_touched() {
     let files = agentlens_core::analyzers::flow::files(&se).unwrap();
     assert_eq!((files.written, files.read, files.measured), (2, 3, false));
 }
+
+#[test]
+fn the_tool_calls_of_a_child_session_carry_the_run_of_that_session() {
+    let (home, _conn) = home_with_db(
+        r#"INSERT INTO part VALUES
+           ('q0', 's1', 'ses_sub', 1780000035000, 1780000035000, '{"type":"tool","tool":"bash","callID":"cs1","state":{"status":"completed","input":{"command":"git commit -m \"fix (#7)\""},"output":"ok","time":{"start":1780000035000,"end":1780000036000}}}');"#,
+    );
+    let se = read(&home, &SessionFilter::default())
+        .into_iter()
+        .find(|s| s.session.id == "ses_root")
+        .unwrap();
+    let calls: Vec<_> = se
+        .events
+        .iter()
+        .filter_map(|e| match &e.kind {
+            EventKind::ToolCall(c) => Some((c.name.as_str(), e.agent_id.as_deref())),
+            _ => None,
+        })
+        .collect();
+    assert!(calls.contains(&("bash", Some("ses_sub"))), "{calls:?}");
+    assert_eq!(
+        calls.iter().filter(|(_, id)| id.is_some()).count(),
+        1,
+        "the calls of the root session name no run: {calls:?}"
+    );
+    // What the call gives (the issue of the commit, the delivery) belongs to the same run.
+    let derived: Vec<_> = se
+        .events
+        .iter()
+        .filter(|e| {
+            matches!(
+                e.kind,
+                EventKind::CommitIssue { issue: 7 } | EventKind::Delivered { .. }
+            )
+        })
+        .map(|e| e.agent_id.as_deref())
+        .collect();
+    assert_eq!(derived, [Some("ses_sub"), Some("ses_sub")]);
+    // The requests of the child session too, and an `AgentRun` names none.
+    for e in &se.events {
+        match &e.kind {
+            EventKind::Usage(u) => assert_eq!(
+                e.agent_id.as_deref(),
+                u.agent.as_ref().and_then(|a| a.agent_id.as_deref())
+            ),
+            EventKind::AgentRun { .. } => assert_eq!(e.agent_id, None),
+            _ => {}
+        }
+    }
+}
+
+#[test]
+fn a_skill_load_in_a_legacy_child_session_carries_its_run() {
+    let home = legacy_home();
+    put(
+        &home,
+        "part/msg_s/prt_sk.json",
+        r#"{"id":"prt_sk","messageID":"msg_s","sessionID":"ses_legacy_sub","type":"tool","tool":"skill","state":{"status":"completed","input":{"name":"child-skill"},"output":"0123","time":{"start":1780000032000,"end":1780000033000}}}"#,
+    );
+    let all = read(&home, &SessionFilter::default());
+    let loads: Vec<_> = all[0]
+        .events
+        .iter()
+        .filter_map(|e| match &e.kind {
+            EventKind::SkillInvoked(s) => Some((s.name.as_str(), e.agent_id.as_deref())),
+            _ => None,
+        })
+        .collect();
+    assert!(loads.contains(&("demo-skill", None)), "{loads:?}");
+    assert!(
+        loads.contains(&("child-skill", Some("ses_legacy_sub"))),
+        "{loads:?}"
+    );
+}

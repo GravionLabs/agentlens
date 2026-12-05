@@ -3755,6 +3755,7 @@ mod tests {
             session: Session::new("s", Source::ClaudeCode),
             events: (0..n)
                 .map(|_| Event {
+                    agent_id: None,
                     at: None,
                     kind: EventKind::ToolCall(ToolCall {
                         name: tool.into(),
@@ -4032,6 +4033,7 @@ mod tests {
             events: reqs
                 .iter()
                 .map(|&(model, input, cache_read, cache_write, subagent)| Event {
+                    agent_id: None,
                     at: None,
                     kind: EventKind::Usage(Usage {
                         model: Some(model.into()),
@@ -4546,6 +4548,7 @@ mod tests {
             events: events
                 .iter()
                 .map(|e| Event {
+                    agent_id: None,
                     at: None,
                     kind: match *e {
                         Ev::Call(input, failed) => call("Bash", input, failed),
@@ -5084,6 +5087,7 @@ mod tests {
             events: events
                 .iter()
                 .map(|e| Event {
+                    agent_id: None,
                     at: None,
                     kind: match *e {
                         Hy::Req(tokens) | Hy::Sub(tokens) => EventKind::Usage(Usage {
@@ -5214,6 +5218,7 @@ mod tests {
         cleared.events.insert(
             0,
             crate::model::Event {
+                agent_id: None,
                 at: None,
                 kind: EventKind::Clear,
             },
@@ -5337,6 +5342,7 @@ mod tests {
         next.events.insert(
             0,
             crate::model::Event {
+                agent_id: None,
                 at: at("10:20:30"),
                 kind: EventKind::Clear,
             },
@@ -5384,6 +5390,7 @@ mod tests {
         // Another model, so that the compactions of the others give it no observed window.
         let mut big = hy("big", Source::ClaudeCode, "claude-h2", &[]);
         big.events.push(crate::model::Event {
+            agent_id: None,
             at: None,
             kind: EventKind::Usage(Usage {
                 model: Some("claude-h2".into()),
@@ -5628,6 +5635,7 @@ mod tests {
         events.events.insert(
             10,
             crate::model::Event {
+                agent_id: None,
                 at: None,
                 kind: EventKind::Compaction,
             },
@@ -5637,6 +5645,7 @@ mod tests {
         events.events.insert(
             12,
             crate::model::Event {
+                agent_id: None,
                 at: None,
                 kind: EventKind::Compaction,
             },
@@ -5833,7 +5842,11 @@ mod tests {
         reqs.push(("m", 1_000, 0, 0, true));
         let mut se = requests(id, &reqs);
         se.session.source = source;
-        let event = |kind| Event { at: None, kind };
+        let event = |kind| Event {
+            agent_id: None,
+            at: None,
+            kind,
+        };
         for path in written {
             se.events.push(event(EventKind::FileTouched {
                 path: (*path).to_owned(),
@@ -6046,6 +6059,7 @@ mod tests {
                 .iter()
                 .map(
                     |&(secs, model, cache_read, cache_write, cache_write_1h, subagent)| Event {
+                        agent_id: None,
                         at: secs.map(|s| start + jiff::SignedDuration::from_secs(s)),
                         kind: EventKind::Usage(Usage {
                             model: Some(model.into()),
@@ -6251,7 +6265,13 @@ mod tests {
         use crate::model::{DeliveredKind, Event, ToolCall};
         let mut se = requests_of(id, requests);
         se.session.source = source;
-        let mut push = |kind: EventKind| se.events.push(Event { at: None, kind });
+        let mut push = |kind: EventKind| {
+            se.events.push(Event {
+                agent_id: None,
+                at: None,
+                kind,
+            })
+        };
         let call = |status| {
             EventKind::ToolCall(ToolCall {
                 name: "Bash".into(),

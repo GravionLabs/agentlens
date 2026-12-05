@@ -121,8 +121,15 @@ impl SessionEvents {
         }
     }
 
+    /// Adds an event of the main agent (or of a source that does not name the run).
     pub fn push(&mut self, at: Option<Timestamp>, kind: EventKind) {
-        self.events.push(Event { at, kind });
+        self.events.push(Event::new(at, kind));
+    }
+
+    /// Adds an event that happened in the run `agent_id` (see [`EventKind::AgentRun`]); `None`
+    /// is the main agent, as [`SessionEvents::push`].
+    pub fn push_in(&mut self, at: Option<Timestamp>, kind: EventKind, agent_id: Option<String>) {
+        self.events.push(Event { at, kind, agent_id });
     }
 
     pub fn warn(&mut self, warning: Warning) {
@@ -134,6 +141,22 @@ impl SessionEvents {
 pub struct Event {
     pub at: Option<Timestamp>,
     pub kind: EventKind,
+    /// The run the event happened in: the `agent_id` of an [`EventKind::AgentRun`] of the same
+    /// session. `None` is the main agent, or a source that does not tie the event to a run (never
+    /// a guess). An `AgentRun` itself carries none; its caller is `parent_agent_id`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_id: Option<String>,
+}
+
+impl Event {
+    /// An event of the main agent (or of a source that does not name the run).
+    pub fn new(at: Option<Timestamp>, kind: EventKind) -> Self {
+        Event {
+            at,
+            kind,
+            agent_id: None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

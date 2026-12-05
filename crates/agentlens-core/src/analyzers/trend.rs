@@ -526,7 +526,11 @@ mod tests {
             session: s,
             events: kinds
                 .into_iter()
-                .map(|kind| Event { at: None, kind })
+                .map(|kind| Event {
+                    agent_id: None,
+                    at: None,
+                    kind,
+                })
                 .collect(),
             warnings: Vec::new(),
         }

@@ -261,8 +261,9 @@ fn the_json_of_every_analysis_keeps_its_shape() {
     );
 }
 
-/// The usage events of a workflow subagent carry `agent`. This is a compatible change (a field was
-/// added): the field is left out when the client says nothing about the agent, as for the main session.
+/// The usage events of a workflow subagent carry `agent`, and the event names its run in `agent_id`.
+/// Both are compatible changes (a field was added): `agent` is null when the client says nothing
+/// about the agent, and `agent_id` is left out for an event of the main session.
 #[test]
 fn a_workflow_subagent_shows_its_agent_in_the_usage_events() {
     use agentlens_core::adapter::{Adapter, SessionFilter};
@@ -293,14 +294,21 @@ fn a_workflow_subagent_shows_its_agent_in_the_usage_events() {
         .events
         .iter()
         .filter_map(|e| match &e.kind {
-            EventKind::Usage(u) => Some(u),
+            EventKind::Usage(u) => Some((e, u)),
             _ => None,
         })
-        .map(|u| serde_json::json!({ "subagent": u.subagent, "agent": u.agent }))
+        .map(|(e, u)| {
+            let mut v = serde_json::json!({ "subagent": u.subagent, "agent": u.agent });
+            // As the event serializes it: absent for the main session.
+            if let Some(id) = serde_json::to_value(e).unwrap().get("agent_id") {
+                v["agent_id"] = id.clone();
+            }
+            v
+        })
         .collect();
     let body = serde_json::to_string_pretty(&usages).unwrap();
     insta::with_settings!({
-        description => "The agent field of a workflow subagent's usage events (compatible: a field was added).",
+        description => "The agent field of a workflow subagent's usage events and the run the event names (compatible: fields were added).",
         omit_expression => true,
     }, {
         insta::assert_snapshot!("usage_workflow_subagent", body);
