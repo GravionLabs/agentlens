@@ -166,7 +166,7 @@ Installed skills (loaded or used through their files), agents (`.claude/agents`,
 ## Flow
 
 ```sh
-agentlens flow --section growth     # growth, errors or hooks
+agentlens flow --section growth     # growth, errors, hooks or calls
 ```
 
 How sessions unfold.
@@ -175,7 +175,9 @@ How sessions unfold.
 - **Errors** counts failed tool calls per tool. A call without a recorded outcome is `unknown`, never an error. A **retry loop** is three or more adjacent identical calls (same tool and input summary) where the first two failed; calls without an input summary cannot be compared. Shell calls are compared by program name only, because arguments are never stored.
 - **Hooks** sums hook runs, failures and runtime per hook type and counts permission prompts with the time until the answer (including time you were away). It needs events the client records (Copilot CLI today).
 
-CSV holds one table, so it needs `--section`.
+- **Calls** (`--section calls --session ID`) prints the *call tree* of one session: the main agent as the root, every agent run under the run that started it (siblings in the order of their start), a forked skill as a `forked-skill` node named by its skill. A node shows its role (the key of the `efficiency` roles table), agent type, depth, model, start, duration (`n/a` without an end) and its own figures: requests, input, cache read, cache write and output tokens, and cost with measured and estimated apart (`usd_measured`, `usd_estimated`; a tilde marks an estimate). For the root these are the requests that belong to no run. A run whose caller is unknown (the client does not say, or the caller is not in the session) hangs under the main agent with `linked: false`. The JSON has the tree under `call_tree`. It needs exactly one `--session`, and `--source` when several sources have that id. Only names, sizes, counts, durations and timestamps appear, never the description of a run or a prompt. The MCP tool `call_tree` returns the same data.
+
+CSV holds one table, so it needs `--section` (not `calls`).
 
 ## Cost
 

@@ -653,6 +653,42 @@ export interface Timeline {
   thinned_from: number | null;
 }
 
+/** One agent of a call tree. */
+export interface CallNode {
+  /** null for the main agent. */
+  agent_id: string | null;
+  kind: "main" | "agent" | "forked-skill";
+  /** The key of the efficiency roles table. */
+  role: string;
+  agent_type: string | null;
+  depth: number | null;
+  model: string | null;
+  started_at: string | null;
+  /** null without an end. */
+  duration_ms: number | null;
+  /** false: the caller of the run is unknown and it hangs under the main agent. */
+  linked: boolean;
+  /** Own figures only; for the root the requests without a run. */
+  requests: number;
+  input: number;
+  cache_read: number;
+  cache_write: number;
+  output: number;
+  /** Every request of the node was measured. */
+  measured: boolean;
+  usd_measured: number;
+  usd_estimated: number;
+  unpriced_requests: number;
+  children: CallNode[];
+}
+
+/** The call tree of one session (`call_tree`). */
+export interface CallTree {
+  source: string;
+  session: string;
+  root: CallNode;
+}
+
 /** A newer release than the running application. */
 export interface UpdateInfo {
   version: string;

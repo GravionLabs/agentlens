@@ -1,9 +1,10 @@
 use agentlens_core::adapter::{Registry, SessionFilter};
+use agentlens_core::analyzers::calls::{CallNode, NodeKind};
 use agentlens_core::analyzers::flow::{HooksReport, RetryLoop, SessionGrowth, ToolErrors};
 use agentlens_core::env::Env;
 use agentlens_core::export;
 use agentlens_core::model::Source;
-use agentlens_core::pipeline::{FlowRun, flow_run};
+use agentlens_core::pipeline::{FlowRun, flow_run, session_call_tree};
 use anyhow::{Result, bail};
 use serde_json::json;
 
@@ -233,6 +234,108 @@ fn hooks_table(r: &HooksReport, top: usize) {
     }
 }
 
+fn node_line(n: &CallNode, display: output::Display) -> String {
+    let id = n.agent_id.as_deref().map(short).unwrap_or_default();
+    let kind = match n.kind {
+        NodeKind::Main => "main",
+        NodeKind::Agent => "agent",
+        NodeKind::ForkedSkill => "forked-skill",
+    };
+    let est = if n.measured { "" } else { "~" };
+    let usd = n.usd_measured + n.usd_estimated;
+    let cost = if n.unpriced_requests > 0 && usd == 0.0 {
+        "n/a".to_owned()
+    } else {
+        format!("{}${usd:.4}", if n.usd_estimated > 0.0 { "~" } else { "" })
+    };
+    let mut parts = vec![format!("{kind} {}", n.role)];
+    if !id.is_empty() {
+        parts.push(id);
+    }
+    if let Some(t) = &n.agent_type {
+        parts.push(format!("type {t}"));
+    }
+    if let Some(d) = n.depth {
+        parts.push(format!("depth {d}"));
+    }
+    if let Some(m) = &n.model {
+        parts.push(m.clone());
+    }
+    if let Some(s) = n.started_at {
+        parts.push(format!("start {s}"));
+    }
+    parts.push(match n.duration_ms {
+        Some(ms) => format!("{}s", seconds(ms)),
+        None => "duration n/a".into(),
+    });
+    parts.push(format!(
+        "{} requests, in {est}{}, cache read {est}{}, cache write {est}{}, out {est}{}, {cost}",
+        n.requests,
+        display.count(n.input),
+        display.count(n.cache_read),
+        display.count(n.cache_write),
+        display.count(n.output),
+    ));
+    if !n.linked {
+        parts.push("linked: false".into());
+    }
+    parts.join(" | ")
+}
+
+fn print_tree(n: &CallNode, prefix: &str, last: Option<bool>, display: output::Display) {
+    match last {
+        None => println!("{}", node_line(n, display)),
+        Some(last) => println!(
+            "{prefix}{}{}",
+            if last { "`- " } else { "|- " },
+            node_line(n, display)
+        ),
+    }
+    let child_prefix = match last {
+        None => String::new(),
+        Some(last) => format!("{prefix}{}", if last { "   " } else { "|  " }),
+    };
+    for (i, c) in n.children.iter().enumerate() {
+        print_tree(c, &child_prefix, Some(i + 1 == n.children.len()), display);
+    }
+}
+
+fn calls(
+    registry: &Registry,
+    env: &Env,
+    filter: &SessionFilter,
+    only: &[Source],
+    display: output::Display,
+) -> Result<()> {
+    let [id] = filter.session.as_slice() else {
+        bail!("--section calls shows one session: choose it with --session ID");
+    };
+    if display.format == Format::Csv {
+        bail!("--format csv is not available for --section calls; use --format json");
+    }
+    let prices = agentlens_core::prices::load(env, None)
+        .map_err(|e| anyhow::anyhow!("cannot load prices: {e}"))?;
+    let tree =
+        session_call_tree(registry, env, filter, only, id, &prices).map_err(anyhow::Error::msg)?;
+    if display.format == Format::Json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&json!({ "call_tree": tree }))?
+        );
+        return Ok(());
+    }
+    println!(
+        "Call tree of session {} ({})",
+        tree.session,
+        tree.source.id()
+    );
+    print_tree(&tree.root, "", None, display);
+    println!(
+        "Own figures per node. ~ = estimated (tokens or cost not reported by the client); `linked: false` = the caller of the run is unknown, so it hangs under the main agent."
+    );
+    Ok(())
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn run(
     registry: &Registry,
@@ -244,6 +347,9 @@ pub fn run(
     top: usize,
     display: output::Display,
 ) -> Result<()> {
+    if section == FlowSection::Calls {
+        return calls(registry, env, filter, only, display);
+    }
     if display.format == Format::Csv && section == FlowSection::All {
         bail!("--format csv holds one table; choose it with --section growth|errors|hooks");
     }
