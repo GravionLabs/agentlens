@@ -1,6 +1,9 @@
 //! The call tree of one session: the main agent as the root, every agent run under the run that
 //! started it, forked skills named by their skill.
 //!
+//! Under each agent the tree also holds detail nodes (skill loads, compactions, runs of the same
+//! tool), in the order they happened and between its child runs. They carry no requests and no cost.
+//!
 //! Only names, sizes, counts, durations and timestamps appear: never the description of a run, the
 //! `tool_use` that started it, a prompt or file content.
 
@@ -10,8 +13,12 @@ use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use crate::analyzers::efficiency::{MAIN_ROLE, role_of, run_infos};
-use crate::model::{EventKind, SessionEvents, Source, Usage};
+use crate::model::{EventKind, SessionEvents, SkillTrigger, Source, ToolStatus, Usage};
 use crate::prices::PriceTable;
+
+/// Above this many nodes the tree is thinned: every agent, forked-skill and compaction node stays,
+/// neighboring detail nodes of an agent are merged.
+pub const MAX_NODES: usize = 500;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -21,6 +28,12 @@ pub enum NodeKind {
     Agent,
     /// A run with a skill `name`.
     ForkedSkill,
+    /// A skill load of the agent (`name`, `trigger`, `tokens_estimated`).
+    SkillLoad,
+    /// A compaction of the context.
+    Compaction,
+    /// A run of consecutive calls of one tool (`name`, `count`, `failed`, `duration_ms`).
+    ToolCalls,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -53,6 +66,21 @@ pub struct CallNode {
     pub usd_estimated: f64,
     /// Requests no price is known for.
     pub unpriced_requests: u64,
+    /// Detail nodes: the tool or skill name; `None` on a merged summary node.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// Detail nodes: the number of calls or loads.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub count: Option<u64>,
+    /// `tool-calls`: the calls that failed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failed: Option<u64>,
+    /// `skill-load`: how the skill was started; `None` on a merged node.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trigger: Option<SkillTrigger>,
+    /// `skill-load`: the estimated tokens of the loaded content (never measured).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tokens_estimated: Option<u64>,
     pub children: Vec<CallNode>,
 }
 
@@ -60,6 +88,8 @@ pub struct CallNode {
 pub struct CallTree {
     pub source: Source,
     pub session: String,
+    /// The number of nodes before thinning, if the tree was thinned.
+    pub thinned_from: Option<u64>,
     pub root: CallNode,
 }
 
@@ -99,6 +129,11 @@ fn node(
         usd_measured: 0.0,
         usd_estimated: 0.0,
         unpriced_requests: 0,
+        name: None,
+        count: None,
+        failed: None,
+        trigger: None,
+        tokens_estimated: None,
         children: Vec::new(),
     };
     for u in usages {
@@ -250,11 +285,161 @@ pub fn call_tree(se: &SessionEvents, prices: &PriceTable) -> CallTree {
         }
     }
     sort(&mut root);
+
+    // Detail events by the run they belong to; an unknown run means the main agent.
+    let mut details: BTreeMap<Option<String>, Vec<Detail>> = BTreeMap::new();
+    let mut last_at = None;
+    for e in &se.events {
+        last_at = e.at.or(last_at);
+        let item = match &e.kind {
+            EventKind::SkillInvoked(s) => {
+                let mut n = detail(NodeKind::SkillLoad, e.at, se);
+                n.name = Some(s.name.clone());
+                n.count = Some(1);
+                n.trigger = Some(s.trigger);
+                n.tokens_estimated = s.content_tokens;
+                n
+            }
+            EventKind::Compaction => detail(NodeKind::Compaction, e.at, se),
+            EventKind::ToolCall(c) => {
+                let mut n = detail(NodeKind::ToolCalls, e.at, se);
+                n.name = Some(c.name.clone());
+                n.count = Some(1);
+                n.failed = Some(u64::from(c.status == ToolStatus::Error));
+                n.duration_ms = c.duration_ms;
+                n
+            }
+            _ => continue,
+        };
+        let run = e.agent_id.as_deref().filter(|id| runs.contains_key(id));
+        details
+            .entry(run.map(str::to_owned))
+            .or_default()
+            .push(Detail {
+                key: e.at.or(last_at),
+                node: item,
+            });
+    }
+    weave(&mut root, &mut details);
+    let total = count_nodes(&root);
+    let thinned_from = (total > MAX_NODES).then(|| {
+        thin(&mut root, false);
+        if count_nodes(&root) > MAX_NODES {
+            thin(&mut root, true);
+        }
+        total as u64
+    });
     CallTree {
         source: se.session.source,
         session: se.session.id.clone(),
+        thinned_from,
         root,
     }
+}
+
+struct Detail {
+    /// When it happened (the last known time before it, if the event has none).
+    key: Option<Timestamp>,
+    node: CallNode,
+}
+
+/// An empty detail node: no requests, no cost.
+fn detail(kind: NodeKind, at: Option<Timestamp>, se: &SessionEvents) -> CallNode {
+    let mut n = node(None, kind, String::new(), &[], se, &PriceTable::default());
+    n.started_at = at;
+    n
+}
+
+/// Puts the detail nodes of every agent between its child runs, in the order they happened, and
+/// folds consecutive calls of one tool into one node.
+fn weave(n: &mut CallNode, details: &mut BTreeMap<Option<String>, Vec<Detail>>) {
+    n.children.iter_mut().for_each(|c| weave(c, details));
+    let mut mine = details.remove(&n.agent_id).unwrap_or_default().into_iter();
+    let mut next = mine.next();
+    let mut out: Vec<CallNode> = Vec::new();
+    let mut push = |c: CallNode| {
+        if let (Some(last), NodeKind::ToolCalls) = (out.last_mut(), c.kind)
+            && last.kind == NodeKind::ToolCalls
+            && last.name == c.name
+        {
+            last.count = last.count.zip(c.count).map(|(a, b)| a + b);
+            last.failed = last.failed.zip(c.failed).map(|(a, b)| a + b);
+            last.duration_ms = sum_known(last.duration_ms, c.duration_ms);
+            return;
+        }
+        out.push(c);
+    };
+    for run in std::mem::take(&mut n.children) {
+        while let Some(d) = next.take_if(|d| match (d.key, run.started_at) {
+            (Some(k), Some(s)) => k <= s,
+            (_, None) => true,
+            (None, Some(_)) => true,
+        }) {
+            push(d.node);
+            next = mine.next();
+        }
+        push(run);
+    }
+    while let Some(d) = next.take() {
+        push(d.node);
+        next = mine.next();
+    }
+    n.children = out;
+}
+
+fn sum_known(a: Option<u64>, b: Option<u64>) -> Option<u64> {
+    match (a, b) {
+        (None, None) => None,
+        (a, b) => Some(a.unwrap_or(0) + b.unwrap_or(0)),
+    }
+}
+
+fn count_nodes(n: &CallNode) -> usize {
+    1 + n.children.iter().map(count_nodes).sum::<usize>()
+}
+
+/// An agent or forked-skill run (not a detail node).
+fn is_run(n: &CallNode) -> bool {
+    matches!(n.kind, NodeKind::Agent | NodeKind::ForkedSkill)
+}
+
+fn is_detail(n: &CallNode) -> bool {
+    matches!(n.kind, NodeKind::SkillLoad | NodeKind::ToolCalls)
+}
+
+fn merge_into(into: &mut CallNode, n: CallNode) {
+    into.name = None;
+    into.trigger = None;
+    into.count = into.count.zip(n.count).map(|(a, b)| a + b);
+    into.failed = match (into.failed, n.failed) {
+        (None, None) => None,
+        (a, b) => Some(a.unwrap_or(0) + b.unwrap_or(0)),
+    };
+    into.tokens_estimated = sum_known(into.tokens_estimated, n.tokens_estimated);
+    into.duration_ms = sum_known(into.duration_ms, n.duration_ms);
+}
+
+/// Merges detail nodes of an agent. First pass: neighbors of one kind. Second pass (`all`): every
+/// detail node of the agent of one kind, wherever it sits. Agents, forked skills and compactions stay.
+fn thin(n: &mut CallNode, all: bool) {
+    n.children.iter_mut().for_each(|c| thin(c, all));
+    let mut out: Vec<CallNode> = Vec::new();
+    for c in std::mem::take(&mut n.children) {
+        let target = if is_detail(&c) {
+            if all {
+                out.iter_mut().find(|o| o.kind == c.kind)
+            } else {
+                out.last_mut().filter(|o| o.kind == c.kind)
+            }
+        } else {
+            None
+        };
+        match target {
+            Some(t) => merge_into(t, c),
+            None => out.push(c),
+        }
+    }
+    n.children = out;
 }
 
 /// A node of the aggregated call graph: the main agent or a role.
@@ -305,7 +490,7 @@ pub fn call_graph(sessions: &[SessionEvents], prices: &PriceTable) -> CallGraph 
     let mut kinds: BTreeMap<String, (NodeKind, u64)> = BTreeMap::new();
 
     fn walk(p: &CallNode, edges: &mut BTreeMap<Key, CallEdge>, seen: &mut BTreeSet<Key>) {
-        for c in &p.children {
+        for c in p.children.iter().filter(|c| is_run(c)) {
             let key = (p.role.clone(), c.role.clone(), c.linked);
             let e = edges.entry(key.clone()).or_insert_with(|| CallEdge {
                 from: key.0.clone(),
@@ -344,7 +529,7 @@ pub fn call_graph(sessions: &[SessionEvents], prices: &PriceTable) -> CallGraph 
         let tree = call_tree(se, prices);
         walk(&tree.root, &mut edges, &mut BTreeSet::new());
         fn count(n: &CallNode, kinds: &mut BTreeMap<String, (NodeKind, u64)>) {
-            for c in &n.children {
+            for c in n.children.iter().filter(|c| is_run(c)) {
                 kinds.entry(c.role.clone()).or_insert((c.kind, 0)).1 += 1;
                 count(c, kinds);
             }
@@ -390,7 +575,7 @@ fn sort(n: &mut CallNode) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::{AgentInfo, Session};
+    use crate::model::{AgentInfo, Session, SkillInvoked};
 
     fn run(
         id: &str,
@@ -524,6 +709,140 @@ mod tests {
         assert_eq!(t.root.children[0].duration_ms, None);
     }
 
+    fn call(name: &str, ok: bool, ms: Option<u64>) -> EventKind {
+        EventKind::ToolCall(crate::model::ToolCall {
+            name: name.into(),
+            input_summary: Some("never shown".into()),
+            status: if ok {
+                ToolStatus::Ok
+            } else {
+                ToolStatus::Error
+            },
+            duration_ms: ms,
+        })
+    }
+
+    fn tree_in(events: Vec<(Option<&str>, EventKind)>) -> CallTree {
+        let mut se = SessionEvents::new(Session::new("s", Source::ClaudeCode));
+        for (agent, k) in events {
+            se.push_in(None, k, agent.map(Into::into));
+        }
+        call_tree(&se, &PriceTable::bundled())
+    }
+
+    fn shape(n: &CallNode) -> Vec<String> {
+        n.children
+            .iter()
+            .map(|c| match c.kind {
+                NodeKind::ToolCalls => {
+                    format!("{}x{}", c.name.as_deref().unwrap_or("*"), c.count.unwrap())
+                }
+                NodeKind::SkillLoad => format!("skill:{}", c.name.as_deref().unwrap_or("*")),
+                NodeKind::Compaction => "compaction".into(),
+                _ => format!("run:{}", c.agent_id.as_deref().unwrap()),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn consecutive_calls_of_one_tool_are_one_node_and_another_tool_ends_it() {
+        let t = tree_in(vec![
+            (None, call("Read", true, Some(5))),
+            (None, call("Read", false, None)),
+            (None, call("Read", true, Some(7))),
+            (None, call("Bash", true, None)),
+            (None, call("Read", true, None)),
+            (Some("a"), call("Grep", true, None)),
+            (None, EventKind::Compaction),
+            (None, call("Read", true, None)),
+        ]);
+        assert_eq!(
+            shape(&t.root),
+            [
+                "Readx3",
+                "Bashx1",
+                "Readx1",
+                "Grepx1",
+                "compaction",
+                "Readx1"
+            ]
+        );
+        let first = &t.root.children[0];
+        assert_eq!((first.failed, first.duration_ms), (Some(1), Some(12)));
+        assert_eq!((first.requests, first.usd_estimated), (0, 0.0));
+        // `a` has no run event: its call is shown under the main agent.
+        assert_eq!(t.thinned_from, None);
+    }
+
+    #[test]
+    fn details_sit_under_their_agent_between_child_runs() {
+        let mut se = SessionEvents::new(Session::new("s", Source::ClaudeCode));
+        let at = |s: &str| Some(s.parse::<Timestamp>().unwrap());
+        se.push(at("2026-10-01T12:00:00Z"), call("Read", true, None));
+        se.push(
+            at("2026-10-01T12:01:00Z"),
+            run("a", None, Some(1), "2026-10-01T12:01:00Z", None),
+        );
+        se.push_in(
+            at("2026-10-01T12:02:00Z"),
+            call("Grep", true, None),
+            Some("a".into()),
+        );
+        let mut skill = SkillInvoked::new("review", SkillTrigger::Model);
+        skill.content_tokens = Some(40);
+        se.push_in(
+            at("2026-10-01T12:03:00Z"),
+            EventKind::SkillInvoked(skill),
+            Some("a".into()),
+        );
+        se.push(at("2026-10-01T12:04:00Z"), call("Read", true, None));
+        let t = call_tree(&se, &PriceTable::bundled());
+        assert_eq!(shape(&t.root), ["Readx1", "run:a", "Readx1"]);
+        let a = &t.root.children[1];
+        assert_eq!(shape(a), ["Grepx1", "skill:review"]);
+        let load = &a.children[1];
+        assert_eq!(
+            (load.trigger, load.tokens_estimated),
+            (Some(SkillTrigger::Model), Some(40))
+        );
+    }
+
+    #[test]
+    fn a_long_session_is_thinned_and_keeps_agents_and_compactions() {
+        let mut ev = vec![(None, run("a", None, Some(1), "2026-10-01T12:00:00Z", None))];
+        for i in 0..MAX_NODES {
+            ev.push((
+                None,
+                call(if i % 2 == 0 { "Read" } else { "Bash" }, true, None),
+            ));
+            ev.push((
+                Some("a"),
+                call(if i % 2 == 0 { "Read" } else { "Bash" }, true, None),
+            ));
+        }
+        ev.insert(5, (None, EventKind::Compaction));
+        let t = tree_in(
+            ev.into_iter()
+                .map(|(a, k)| (a.map(|_: &str| "a"), k))
+                .collect(),
+        );
+        let total = 1 + 1 + 1 + 2 * MAX_NODES;
+        assert_eq!(t.thinned_from, Some(total as u64));
+        assert!(count_nodes(&t.root) <= MAX_NODES);
+        let kinds: Vec<_> = t.root.children.iter().map(|c| c.kind).collect();
+        assert!(kinds.contains(&NodeKind::Compaction));
+        assert!(kinds.contains(&NodeKind::Agent));
+        let calls: u64 = t
+            .root
+            .children
+            .iter()
+            .chain(t.root.children.iter().flat_map(|c| &c.children))
+            .filter(|c| c.kind == NodeKind::ToolCalls)
+            .filter_map(|c| c.count)
+            .sum();
+        assert_eq!(calls, 2 * MAX_NODES as u64);
+    }
+
     #[test]
     fn the_graph_sums_the_runs_on_edges() {
         let mut se = SessionEvents::new(Session::new("s", Source::ClaudeCode));
@@ -559,5 +878,14 @@ mod tests {
         let skill = g.edges.iter().find(|e| e.to == "review").unwrap();
         assert_eq!(skill.from, "general-purpose");
         assert!(call_graph(&[], &PriceTable::bundled()).edges.is_empty());
+    }
+
+    #[test]
+    fn the_graph_ignores_detail_nodes() {
+        let mut se = SessionEvents::new(Session::new("s", Source::ClaudeCode));
+        se.push(None, call("Read", true, None));
+        se.push(None, EventKind::Compaction);
+        let g = call_graph(&[se], &PriceTable::bundled());
+        assert!(g.edges.is_empty() && g.nodes.is_empty());
     }
 }

@@ -234,12 +234,49 @@ fn hooks_table(r: &HooksReport, top: usize) {
     }
 }
 
+fn detail_line(n: &CallNode, display: output::Display) -> Option<String> {
+    let name = n.name.as_deref();
+    let count = n.count.unwrap_or(1);
+    let mut line = match n.kind {
+        NodeKind::ToolCalls => match name {
+            Some(t) => format!("{t} x{count}"),
+            None => format!("tool calls x{count}"),
+        },
+        NodeKind::SkillLoad => {
+            let mut l = match name {
+                Some(s) => format!("skill {s}"),
+                None => format!("skill loads x{count}"),
+            };
+            if let Some(t) = n.trigger {
+                l.push_str(&format!(" ({})", format!("{t:?}").to_lowercase()));
+            }
+            if let Some(t) = n.tokens_estimated {
+                l.push_str(&format!(", ~{} tokens", display.count(t)));
+            }
+            l
+        }
+        NodeKind::Compaction => "compaction".to_owned(),
+        _ => return None,
+    };
+    if let Some(f) = n.failed.filter(|f| *f > 0) {
+        line.push_str(&format!(", {f} failed"));
+    }
+    if let Some(ms) = n.duration_ms {
+        line.push_str(&format!(", {}s", seconds(ms)));
+    }
+    Some(line)
+}
+
 fn node_line(n: &CallNode, display: output::Display) -> String {
+    if let Some(l) = detail_line(n, display) {
+        return l;
+    }
     let id = n.agent_id.as_deref().map(short).unwrap_or_default();
     let kind = match n.kind {
         NodeKind::Main => "main",
         NodeKind::Agent => "agent",
         NodeKind::ForkedSkill => "forked-skill",
+        NodeKind::SkillLoad | NodeKind::Compaction | NodeKind::ToolCalls => unreachable!(),
     };
     let est = if n.measured { "" } else { "~" };
     let usd = n.usd_measured + n.usd_estimated;
@@ -404,8 +441,11 @@ fn calls(
         tree.source.id()
     );
     print_tree(&tree.root, "", None, display);
+    if let Some(n) = tree.thinned_from {
+        println!("Thinned from {n} nodes: neighboring detail nodes of an agent are merged.");
+    }
     println!(
-        "Own figures per node. ~ = estimated (tokens or cost not reported by the client); `linked: false` = the caller of the run is unknown, so it hangs under the main agent."
+        "Own figures per node; indented lines are what an agent did (tool calls in a row, skill loads, compactions) and carry no requests or cost. ~ = estimated (tokens or cost not reported by the client); `linked: false` = the caller of the run is unknown, so it hangs under the main agent."
     );
     Ok(())
 }

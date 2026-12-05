@@ -519,6 +519,29 @@ fn the_call_tree_keeps_its_shape() {
     assert!(parent.children[0].linked);
 }
 
+/// The compactions of a session are `compaction` nodes under the root, in order (compatible: a node
+/// kind was added).
+#[test]
+fn the_call_tree_has_a_node_per_compaction() {
+    let home = TempHome::new();
+    home.copy_fixture(
+        "claude_code/two_compactions.jsonl",
+        ".claude/projects/-work-demo/compact-2.jsonl",
+    );
+    let ctx = Context {
+        env: home.env(),
+        registry: default_registry(),
+    };
+    let answer = api::call_tree(&ctx, &Filters::default(), "claude-code", "compact-2").unwrap();
+    let kinds: Vec<_> = answer.data.root.children.iter().map(|c| c.kind).collect();
+    let compactions = kinds
+        .iter()
+        .filter(|k| **k == agentlens_core::analyzers::calls::NodeKind::Compaction)
+        .count();
+    assert_eq!(compactions, 2, "{kinds:?}");
+    assert_eq!(answer.data.thinned_from, None);
+}
+
 /// The timeline of a session that delegated to a subagent has an `agent-call` marker. This is a
 /// compatible change (a marker kind was added): the `timeline` snapshot has no agent runs.
 #[test]
