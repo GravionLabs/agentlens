@@ -274,7 +274,7 @@ impl AgentLensServer {
     }
 
     #[tool(
-        description = "How sessions unfold: context growth with compactions, tool errors and retry loops, hooks and permission waits.",
+        description = "How sessions unfold: context growth with compactions, tool errors and retry loops, hooks and permission waits, and the call graph: which agent or skill (role) started which over the period, with runs, sessions, requests, tokens and cost per edge; `linked: false` marks runs whose caller is unknown.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     async fn flow(&self, Parameters(q): Parameters<RoleQuery>) -> CallToolResult {

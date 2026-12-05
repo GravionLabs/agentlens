@@ -307,6 +307,52 @@ fn a_workflow_subagent_shows_its_agent_in_the_usage_events() {
     });
 }
 
+/// `flow` gains `calls`: a compatible change (a field was added). Its snapshot is the call graph
+/// over the home with subagents of the call tree.
+#[test]
+fn the_call_graph_keeps_its_shape() {
+    let home = TempHome::new();
+    let slug = ".claude/projects/-work-demo";
+    home.copy_fixture(
+        "claude_code/main_with_subagent.jsonl",
+        &format!("{slug}/main.jsonl"),
+    );
+    for (path, meta) in [
+        ("agent-parent-1", Some("agent_depth1")),
+        ("agent-a2", Some("agent_depth2")),
+        ("agent-a3", Some("agent_forked_skill")),
+        ("agent-a4", Some("agent_old")),
+        ("agent-a5", None),
+        ("workflows/run-1/agent-w1", Some("workflow_subagent")),
+    ] {
+        home.copy_fixture(
+            "claude_code/subagent.jsonl",
+            &format!("{slug}/main/subagents/{path}.jsonl"),
+        );
+        if let Some(meta) = meta {
+            home.copy_fixture(
+                &format!("claude_code/{meta}.meta.json"),
+                &format!("{slug}/main/subagents/{path}.meta.json"),
+            );
+        }
+    }
+    let ctx = Context {
+        env: home.env(),
+        registry: default_registry(),
+    };
+    let answer = api::flow(&ctx, &Filters::default()).unwrap();
+    insta::with_settings!({
+        description => "flow.calls (compatible: a field was added). A change here changes the CLI JSON, the MCP tool and the application.",
+        omit_expression => true,
+    }, {
+        insta::assert_snapshot!("flow_calls", text(&home, &answer));
+    });
+    let edges = &answer.data.calls.edges;
+    assert!(edges.iter().any(|e| e.from == "main" && e.linked));
+    assert!(edges.iter().any(|e| e.from == "main" && !e.linked));
+    assert!(edges.iter().any(|e| e.to == "review"));
+}
+
 /// The call tree is a new analysis: a compatible change (an analysis was added). Its home holds a
 /// session with every kind of run: depth one and two (the second names the first), a forked skill, an
 /// old meta file, a run without a meta file and a workflow run with its subagent.

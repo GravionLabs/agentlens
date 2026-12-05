@@ -228,7 +228,7 @@ pub enum FlowSection {
     Growth,
     Errors,
     Hooks,
-    /// The call tree of one session (needs --session)
+    /// The call graph over the period; with --session, the call tree of that session
     Calls,
 }
 

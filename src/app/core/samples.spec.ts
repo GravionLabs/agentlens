@@ -19,6 +19,7 @@ import type {
 } from "./types";
 import advice from "./samples/advice.json";
 import callTree from "./samples/call_tree.json";
+import calls from "./samples/calls.json";
 import cliTools from "./samples/cli_tools.json";
 import compare from "./samples/compare.json";
 import context from "./samples/context.json";
@@ -52,6 +53,7 @@ describe("samples from the backend", () => {
       sessions as unknown as Answer<SessionSummary[]>,
       timeline as unknown as Answer<Timeline>,
       callTree as unknown as Answer<CallTree>,
+      calls as unknown as Answer<FlowData>,
       trend as unknown as Answer<TrendReport>,
     ];
     for (const a of answers) {
