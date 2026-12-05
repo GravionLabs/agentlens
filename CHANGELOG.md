@@ -5,6 +5,27 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [0.17.0] — 2026-12-05
+
+### Bug Fixes
+- **analyzers**: Detail nodes in the call tree: skill loads, compactions, tool-call groups (#603) (#647)
+
+
+### Features
+- **analyzers**: An AgentCall marker on the timeline (#389) (#642)
+- **analyzers**: Flow --section calls --session: call tree of agent runs and forked skills (#388) (#643)
+- **core**: Events name the agent run they belong to (#602) (#645)
+- **analyzers**: Flow --section calls: aggregated call graph over a period (#601) (#646)
+- **analyzers**: Detail nodes in the call tree: skill loads, compactions, tool-call groups (#603) (#647)
+
+
+### Security
+- Renovate opens one grouped pull request on release/next (#640)
+- Renovate opens one grouped pull request on release/next (#640)
+- Renovate opens one grouped pull request on release/next (#640)
+- Renovate opens one grouped pull request on release/next (#640)
+
+
 ## [0.16.1] — 2026-12-05
 
 ### Bug Fixes
