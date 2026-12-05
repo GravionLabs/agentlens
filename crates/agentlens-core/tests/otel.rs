@@ -572,3 +572,90 @@ fn deeper_agents_name_their_calling_run_and_tool_call() {
         Some("s2")
     );
 }
+
+#[test]
+fn tool_calls_and_requests_inside_a_subagent_name_its_run() {
+    let home = TempHome::new();
+    let lines = [
+        span("m", None, "invoke_agent", ""),
+        span(
+            "t1",
+            Some("m"),
+            "execute_tool",
+            r#","gen_ai.tool.name":"task","gen_ai.tool.call.id":"call_a""#,
+        ),
+        span("s1", Some("t1"), "invoke_agent", ""),
+        span(
+            "t2",
+            Some("s1"),
+            "execute_tool",
+            r#","gen_ai.tool.name":"grep""#,
+        ),
+        span(
+            "c1",
+            Some("s1"),
+            "chat",
+            r#","gen_ai.usage.input_tokens":10"#,
+        ),
+        span(
+            "c0",
+            Some("m"),
+            "chat",
+            r#","gen_ai.usage.input_tokens":20"#,
+        ),
+    ];
+    let path = home.write("nest.jsonl", lines.join("\n") + "\n");
+    let se = OtelAdapter::new(vec![path])
+        .sessions(&home.env(), &SessionFilter::default())
+        .map(|r| r.unwrap())
+        .find(|s| s.session.id == "conv-nest")
+        .unwrap();
+    let mut got: Vec<_> = se
+        .events
+        .iter()
+        .filter_map(|e| match &e.kind {
+            EventKind::ToolCall(c) => Some((c.name.clone(), e.agent_id.as_deref())),
+            EventKind::Usage(u) => Some((format!("chat:{}", u.input), e.agent_id.as_deref())),
+            EventKind::AgentRun { .. } => {
+                assert_eq!(e.agent_id, None);
+                None
+            }
+            _ => None,
+        })
+        .collect();
+    got.sort();
+    assert_eq!(
+        got,
+        [
+            ("chat:10".to_owned(), Some("s1")),
+            ("chat:20".to_owned(), None),
+            ("grep".to_owned(), Some("s1")),
+            // The call that started the run belongs to its caller, the main agent.
+            ("task".to_owned(), None),
+        ]
+    );
+}
+
+#[test]
+fn the_copilot_fixture_ties_only_the_request_of_its_subagent() {
+    // The tool spans of `copilot_cli.jsonl` hang under the main agent, so they name no run.
+    let se = copilot();
+    let tied: Vec<_> = se
+        .events
+        .iter()
+        .filter_map(|e| Some((&e.kind, e.agent_id.as_deref()?)))
+        .map(|(k, id)| (matches!(k, EventKind::Usage(_)), id))
+        .collect();
+    assert_eq!(tied, [(true, "agent2")]);
+}
+
+#[test]
+fn claude_code_signals_name_no_run() {
+    // The Claude Code export has no agent spans: a request flagged as a subagent's stays unnamed.
+    assert!(
+        read()
+            .iter()
+            .flat_map(|se| &se.events)
+            .all(|e| e.agent_id.is_none())
+    );
+}

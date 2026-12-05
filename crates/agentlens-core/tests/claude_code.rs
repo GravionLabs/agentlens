@@ -1117,3 +1117,78 @@ fn the_timeline_marks_where_the_session_delegated() {
 
     assert!(agent_calls(&session_with(&[])).is_empty());
 }
+
+/// The events that are not an `AgentRun`, as (kind name, run).
+fn event_runs(se: &SessionEvents) -> Vec<(&'static str, Option<&str>)> {
+    se.events
+        .iter()
+        .filter_map(|e| {
+            let kind = match &e.kind {
+                EventKind::AgentRun { .. } => return None,
+                EventKind::ToolCall(_) => "tool-call",
+                EventKind::SkillInvoked(_) => "skill-invoked",
+                EventKind::Usage(_) => "usage",
+                _ => "other",
+            };
+            Some((kind, e.agent_id.as_deref()))
+        })
+        .collect()
+}
+
+#[test]
+fn the_events_of_a_subagent_transcript_name_their_run_with_or_without_meta() {
+    let main_only = session_with(&[]);
+    let main_events = event_runs(&read_all(&main_only).remove(0)).len();
+
+    let home = session_with(&[
+        ("agent-a1", Some("claude_code/agent_depth1.meta.json")),
+        ("agent-b2", None),
+    ]);
+    let se = read_all(&home).remove(0);
+    let ids: Vec<String> = runs(&se).into_iter().map(|r| r.id).collect();
+    assert_eq!(ids, ["a1", "b2"]);
+    let events = event_runs(&se);
+    for run in ["a1", "b2"] {
+        let calls = events
+            .iter()
+            .filter(|(k, id)| *k == "tool-call" && *id == Some(run))
+            .count();
+        assert_eq!(calls, 1, "{run}: {events:?}");
+        assert!(
+            events
+                .iter()
+                .any(|(k, id)| *k == "usage" && *id == Some(run))
+        );
+    }
+    // What the main transcript gives names no run.
+    let main = events.iter().filter(|(_, id)| id.is_none()).count();
+    assert_eq!(main, main_events, "{events:?}");
+    assert!(se.events.iter().all(|e| match &e.kind {
+        EventKind::AgentRun { .. } => e.agent_id.is_none(),
+        _ => true,
+    }));
+}
+
+#[test]
+fn a_skill_load_in_a_subagent_transcript_names_its_run() {
+    let home = TempHome::new();
+    home.copy_fixture("claude_code/skills.jsonl", &format!("{SLUG}/main.jsonl"));
+    home.copy_fixture(
+        "claude_code/subagent_skill.jsonl",
+        &format!("{SLUG}/main/subagents/agent-1.jsonl"),
+    );
+    let se = read_all(&home).remove(0);
+    let loads: Vec<_> = se
+        .events
+        .iter()
+        .filter_map(|e| match &e.kind {
+            EventKind::SkillInvoked(s) => Some((s.subagent, e.agent_id.as_deref())),
+            _ => None,
+        })
+        .collect();
+    assert!(loads.contains(&(true, Some("1"))), "{loads:?}");
+    assert!(
+        loads.iter().all(|(subagent, id)| *subagent == id.is_some()),
+        "{loads:?}"
+    );
+}

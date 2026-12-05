@@ -565,6 +565,9 @@ fn read_session(store: &Store, row: &SessionRow, run: Option<RunLink>, se: &mut 
         .map(|m| (m.id.clone(), message_info(m)))
         .collect();
 
+    // The run of a subagent session, when its `AgentRun` is emitted below; the events of the
+    // session name it.
+    let agent_id = run.as_ref().and(row.created).map(|_| row.id.clone());
     if let Some(link) = &run {
         match row.created {
             Some(started_at) => se.push(
@@ -621,7 +624,7 @@ fn read_session(store: &Store, row: &SessionRow, run: Option<RunLink>, se: &mut 
     {
         let msg = messages.get(&message_id);
         match str_of(&part, "type") {
-            Some("tool") => tool_part(&part, subagent, se),
+            Some("tool") => tool_part(&part, subagent, agent_id.as_deref(), se),
             Some("step-finish") => {
                 let model = msg.and_then(|m| m.model.clone());
                 let usage = usage_of(
@@ -631,7 +634,7 @@ fn read_session(store: &Store, row: &SessionRow, run: Option<RunLink>, se: &mut 
                     run.as_ref(),
                     row,
                 );
-                se.push(at, EventKind::Usage(usage));
+                se.push_in(at, EventKind::Usage(usage), agent_id.clone());
             }
             Some("compaction") if !subagent => se.push(at, EventKind::Compaction),
             _ => {}
@@ -645,7 +648,7 @@ fn read_session(store: &Store, row: &SessionRow, run: Option<RunLink>, se: &mut 
             "assistant" if !info.has_steps => {
                 if let Some(tokens) = &info.tokens {
                     let usage = usage_of(tokens, info.cost, info.model.clone(), run.as_ref(), row);
-                    se.push(info.at, EventKind::Usage(usage));
+                    se.push_in(info.at, EventKind::Usage(usage), agent_id.clone());
                 }
             }
             _ => {}
@@ -668,7 +671,8 @@ fn message_info(m: &Raw) -> MessageInfo {
     }
 }
 
-fn tool_part(part: &Value, subagent: bool, se: &mut SessionEvents) {
+fn tool_part(part: &Value, subagent: bool, agent_id: Option<&str>, se: &mut SessionEvents) {
+    let mut push = |at, kind| se.push_in(at, kind, agent_id.map(str::to_owned));
     let Some(name) = str_of(part, "tool") else {
         return;
     };
@@ -692,21 +696,21 @@ fn tool_part(part: &Value, subagent: bool, se: &mut SessionEvents) {
         status,
         duration_ms,
     };
-    se.push(at, EventKind::ToolCall(call));
+    push(at, EventKind::ToolCall(call));
     if let Some(kind) = files::event(Source::OpenCode, name, input) {
-        se.push(at, kind);
+        push(at, kind);
     }
     if name == "bash"
         && let Some(issue) = str_of(input, "command").and_then(commit_issue)
     {
-        se.push(at, EventKind::CommitIssue { issue });
+        push(at, EventKind::CommitIssue { issue });
     }
     if name == "bash"
         && status != ToolStatus::Error
         && let Some(command) = str_of(input, "command")
     {
         for kind in delivered(command) {
-            se.push(
+            push(
                 at,
                 EventKind::Delivered {
                     kind,
@@ -729,7 +733,7 @@ fn tool_part(part: &Value, subagent: bool, se: &mut SessionEvents) {
             .get("output")
             .and_then(Value::as_str)
             .map(|o| o.len() as u64);
-        se.push(at, EventKind::SkillInvoked(ev));
+        push(at, EventKind::SkillInvoked(ev));
     }
 }
 

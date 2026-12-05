@@ -964,3 +964,76 @@ fn without_the_table_the_tool_calls_give_estimated_files_and_no_warning() {
         assert_eq!((files.written, files.read, files.measured), (2, 1, false));
     }
 }
+
+#[test]
+fn store_rows_of_a_subagent_name_the_run_on_the_event() {
+    let se = session(&home(true), "cp-1");
+    let got: Vec<_> = se
+        .events
+        .iter()
+        .filter_map(|e| match &e.kind {
+            EventKind::Usage(u) => Some((u.subagent, e.agent_id.as_deref())),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(got, [(false, None), (false, None), (true, Some("c3"))]);
+}
+
+/// The kinds and runs of the events that are not an `AgentRun`.
+fn event_runs(se: &SessionEvents) -> Vec<(String, Option<&str>)> {
+    se.events
+        .iter()
+        .filter(|e| !matches!(e.kind, EventKind::AgentRun { .. }))
+        .map(|e| {
+            let kind = match &e.kind {
+                EventKind::ToolCall(c) => format!("tool:{}", c.name),
+                EventKind::SkillInvoked(s) => format!("skill:{}", s.name),
+                EventKind::CommitIssue { issue } => format!("issue:{issue}"),
+                EventKind::Delivered { .. } => "delivered".to_owned(),
+                EventKind::Hook(h) => format!("hook:{}", h.kind),
+                other => format!("{other:?}"),
+            };
+            (kind, e.agent_id.as_deref())
+        })
+        .collect()
+}
+
+#[test]
+fn events_under_a_subagent_name_its_run_and_the_rest_stay_with_the_main_agent() {
+    let home = events_home(&[
+        r#"{"type":"user.message","data":{"content":"synthetic"},"timestamp":"2026-07-15T04:00:00.000Z"}"#,
+        r#"{"type":"tool.execution_start","data":{"toolCallId":"t0","toolName":"task","arguments":{}},"timestamp":"2026-07-15T04:00:01.000Z"}"#,
+        r#"{"type":"subagent.started","data":{"toolCallId":"t0","agentName":"explore"},"timestamp":"2026-07-15T04:00:02.000Z"}"#,
+        r#"{"type":"tool.execution_start","data":{"toolCallId":"t1","toolName":"bash","arguments":{"command":"git commit -m \"fix (#7)\""},"parentToolCallId":"t0"},"timestamp":"2026-07-15T04:00:03.000Z"}"#,
+        r#"{"type":"tool.execution_complete","data":{"toolCallId":"t1","success":true,"parentToolCallId":"t0"},"timestamp":"2026-07-15T04:00:04.000Z"}"#,
+        r#"{"type":"skill.invoked","data":{"name":"inner-skill","trigger":"agent-invoked","parentToolCallId":"t0"},"timestamp":"2026-07-15T04:00:05.000Z"}"#,
+        r#"{"type":"tool.execution_start","data":{"toolCallId":"t2","toolName":"view","arguments":{},"parentToolCallId":"not-a-run"},"timestamp":"2026-07-15T04:00:06.000Z"}"#,
+        r#"{"type":"subagent.completed","data":{"toolCallId":"t0"},"timestamp":"2026-07-15T04:00:07.000Z"}"#,
+        r#"{"type":"tool.execution_complete","data":{"toolCallId":"t0","success":true},"timestamp":"2026-07-15T04:00:08.000Z"}"#,
+        r#"{"type":"skill.invoked","data":{"name":"outer-skill","trigger":"agent-invoked"},"timestamp":"2026-07-15T04:00:09.000Z"}"#,
+    ]);
+    let se = session(&home, "cp-9");
+    let got = event_runs(&se);
+    let expect: Vec<(String, Option<&str>)> = vec![
+        ("UserTurn".into(), None),
+        // The call that started the run belongs to its caller, the main agent.
+        ("tool:task".into(), None),
+        ("tool:bash".into(), Some("t0")),
+        ("delivered".into(), Some("t0")),
+        ("issue:7".into(), Some("t0")),
+        ("skill:inner-skill".into(), Some("t0")),
+        // A `parentToolCallId` that is not a run is not guessed into one.
+        ("tool:view".into(), None),
+        // A line without `parentToolCallId` is the main agent's.
+        ("skill:outer-skill".into(), None),
+    ];
+    assert_eq!(got, expect);
+}
+
+#[test]
+fn the_fixture_session_names_no_run_on_its_events() {
+    // `with_store.jsonl` has no `parentToolCallId`: its tool calls, skill loads, hooks and prompts
+    // stay with the main agent; only the store row of the subagent names its run.
+    let se = session(&home(false), "cp-1");
+    assert!(se.events.iter().all(|e| e.agent_id.is_none()));
+}

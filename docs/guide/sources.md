@@ -19,17 +19,25 @@ The clients differ in what they record, and AgentLens shows the difference inste
 
   What ties a Claude Code run to its caller is the `agent-<id>.meta.json` next to each subagent transcript. AgentLens reads only its `agentType`, `name` (the skill of a forked skill), `description`, `model`, `parentAgentId`, `spawnDepth`, `toolUseId` and `workflowPhase`, never the worktree path or a prompt. A run with `spawnDepth` 1 and no parent was called by the main session; an older meta file without those keys counts as depth 1 when the transcript sits directly in `subagents/`. A workflow run (`subagents/workflows/<run>/`) is a run of its own at depth 1, and its subagents are at depth 2 under it. A missing or unreadable meta file gives a warning and a run whose caller is unknown, never a guess.
 
+  Which events name their run: every event read from a subagent transcript (tool calls, skill loads, requests, files, commits) names the run of that transcript, also when its meta file is missing. The events of the main transcript name none. A transcript without timestamps gives no run, and its events name none either.
+
 - **OpenCode** reports tokens per request and the cost it computed itself (shown as is).
 
   What ties an OpenCode run to its caller is `parent_id` in the `session` table: a session with a parent is a run of that parent. Its depth is the length of the `parent_id` chain (1 when the main session called it), and its start and end are the `time_created` and `time_updated` of the session. The requests of that session belong to the run. The agent type is the `agent` of the first user message of the session, when it has one. A parent chain that loops yields no run and no depth.
+
+  Which events name their run: the tool calls, skill loads, files, commits and requests of a child session name the run of that session; the events of the root session name none.
 
 - **Copilot CLI** reports tokens, premium requests and AI credits per request from `session-store.db` (`total_nano_aiu`, one credit is 1e9 nano units; `0` or `NULL`, as in the rows from before the client billed in credits, means none recorded, and a store without the column is read without credits); the credits are measured and are not USD (`session.usage_record` carries them as `usage.copilotUsage.totalNanoAiu` and `session.shutdown` as `totalNanoAiu` per model); a session without rows in the store is read from the `session.usage_record` events of newer versions (one per request, measured), and failing that from the session totals, which cannot be split per request. When both the store and the records exist, the store is used and the records are not counted again. The records carry no subagent marker as far as seen, so their requests count as main-agent requests. It also records hooks and permission prompts.
 
   What ties a Copilot CLI run to its caller is the `subagent.started`, `subagent.completed` and `subagent.failed` events: one run per `toolCallId`, with `agentName` as the agent type, `agentDisplayName` as the description and the event times as start and end (a run that never completes has no end). Without a named caller the main session started it (depth 1); a `parentToolCallId` that names another run nests it there, and one that names no run leaves the caller unknown. In the store, a row with a `parent_tool_call_id` belongs to the run with that id.
 
+  Which events name their run: an event whose line carries a `parentToolCallId` that is a run (a tool call, a skill load, a hook or a permission prompt, as far as the client records the id there) names that run, and so do the files, commits and deliveries of such a tool call; a store row names the run of its `parent_tool_call_id`. An event without the id, or with one that names no run, stays with the main agent: the client does not tie it, and AgentLens does not guess from the times.
+
 - **OpenTelemetry** exports of the Copilot CLI tie a run to its caller through the span tree: an `invoke_agent` span nested in another one is a run, its depth is the number of agent spans above it, its parent is the nearest agent span above that is a run itself (none when the main agent called it), and the `gen_ai.tool.call.id` of a tool span directly above it is the calling tool call. Requests (`chat` spans) inside it belong to the run.
 
-- **VS Code Copilot** reports prompt and completion tokens per request without a cache split, plus the share of system instructions and tool definitions in the prompt, which `agentlens context` uses as reported token counts.
+  Which events name their run: `execute_tool` and `chat` spans name the run of the nearest `invoke_agent` span above them (the tool span that starts a run belongs to its caller). The Claude Code export has no agent spans, so its events name no run.
+
+- **VS Code Copilot** reports prompt and completion tokens per request without a cache split, plus the share of system instructions and tool definitions in the prompt, which `agentlens context` uses as reported token counts. It records no subagent runs, so no event names one.
 
 A value a client does not record is `n/a`, never 0.
 
