@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { TimelinePoint } from "../../core/types";
+import type { MarkerKind, TimelinePoint } from "../../core/types";
 import {
   HEIGHT,
   MARGIN,
@@ -53,6 +53,23 @@ describe("timeline chart", () => {
     expect(markerLabel({ type: "permission-prompt", wait_ms: null })).toBe("permission prompt");
     expect(markerLabel({ type: "model-switch", from: "opus", to: "haiku" })).toBe(
       "model switch: opus to haiku",
+    );
+    const call = {
+      type: "agent-call",
+      agent_type: null,
+      name: null,
+      depth: null,
+      duration_ms: null,
+    };
+    expect(markerLabel({ ...call } as MarkerKind)).toBe("agent call: agent");
+    expect(markerLabel({ ...call, agent_type: "Explore", duration_ms: 12300 } as MarkerKind)).toBe(
+      "agent call: Explore (12.3 s)",
+    );
+    expect(markerLabel({ ...call, name: "review", agent_type: "x", depth: 1 } as MarkerKind)).toBe(
+      "agent call: review",
+    );
+    expect(markerLabel({ ...call, name: "review", depth: 2, duration_ms: 500 } as MarkerKind)).toBe(
+      "agent call: review at depth 2 (0.5 s)",
     );
     expect(yTicks(4000)).toEqual([0, 2000, 4000]);
   });

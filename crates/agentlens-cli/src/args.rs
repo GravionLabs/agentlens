@@ -228,6 +228,8 @@ pub enum FlowSection {
     Growth,
     Errors,
     Hooks,
+    /// The call graph over the period; with --session, the call tree of that session
+    Calls,
 }
 
 #[derive(ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]

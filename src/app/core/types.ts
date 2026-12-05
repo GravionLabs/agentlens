@@ -425,6 +425,7 @@ export interface FlowData {
     permissions: PermissionStats[];
     unavailable: Partial<Record<SourceId, number>>;
   };
+  calls: CallGraph;
 }
 
 /** Where the issue number of a session comes from, in the order they are tried. */
@@ -638,7 +639,14 @@ export type MarkerKind =
   | { type: "tool-error"; tool: string }
   | { type: "hook-failed"; hook: string }
   | { type: "permission-prompt"; wait_ms: number | null }
-  | { type: "model-switch"; from: string; to: string };
+  | { type: "model-switch"; from: string; to: string }
+  | {
+      type: "agent-call";
+      agent_type: string | null;
+      name: string | null;
+      depth: number | null;
+      duration_ms: number | null;
+    };
 
 export interface TimelineMarker {
   request: number;
@@ -651,6 +659,86 @@ export interface Timeline {
   points: TimelinePoint[];
   markers: TimelineMarker[];
   thinned_from: number | null;
+}
+
+/** One agent of a call tree. */
+export interface CallNode {
+  /** null for the main agent. */
+  agent_id: string | null;
+  kind: "main" | "agent" | "forked-skill" | "skill-load" | "compaction" | "tool-calls";
+  /** The key of the efficiency roles table. */
+  role: string;
+  agent_type: string | null;
+  depth: number | null;
+  model: string | null;
+  started_at: string | null;
+  /** null without an end. */
+  duration_ms: number | null;
+  /** false: the caller of the run is unknown and it hangs under the main agent. */
+  linked: boolean;
+  /** Own figures only; for the root the requests without a run. */
+  requests: number;
+  input: number;
+  cache_read: number;
+  cache_write: number;
+  output: number;
+  /** Every request of the node was measured. */
+  measured: boolean;
+  usd_measured: number;
+  usd_estimated: number;
+  unpriced_requests: number;
+  /** Detail nodes: the tool or skill name; absent on a merged summary node. */
+  name?: string;
+  /** Detail nodes: the number of calls or loads. */
+  count?: number;
+  /** `tool-calls`: the failed calls. */
+  failed?: number;
+  /** `skill-load`: how the skill was started; absent on a merged node. */
+  trigger?: "model" | "user" | "nested";
+  /** `skill-load`: the estimated tokens of the content (never measured). */
+  tokens_estimated?: number;
+  children: CallNode[];
+}
+
+/** The call tree of one session (`call_tree`). */
+export interface CallTree {
+  source: string;
+  session: string;
+  /** The number of nodes before thinning; null if the tree was not thinned. */
+  thinned_from: number | null;
+  root: CallNode;
+}
+
+/** A node of the call graph: the main agent or a role. */
+export interface GraphNode {
+  role: string;
+  kind: "main" | "agent" | "forked-skill";
+  /** Runs of this role started over the period. */
+  runs: number;
+}
+
+/** The runs of role `to` that `from` started (`linked: false`: the caller is unknown). */
+export interface CallEdge {
+  from: string;
+  to: string;
+  linked: boolean;
+  runs: number;
+  sessions: number;
+  requests: number;
+  input: number;
+  cache_read: number;
+  cache_write: number;
+  output: number;
+  measured: boolean;
+  usd_measured: number;
+  usd_estimated: number;
+  unpriced_requests: number;
+}
+
+/** Which agent or skill started which over a period (`flow.calls`), edges by cost. */
+export interface CallGraph {
+  nodes: GraphNode[];
+  edges: CallEdge[];
 }
 
 /** A newer release than the running application. */

@@ -140,7 +140,10 @@ fn skills_context_and_flow_return_the_report_types_of_the_core() {
     );
 
     let flow = api::flow(&ctx, &claude()).unwrap();
-    assert_eq!(keys(&json(&flow)["data"]), ["errors", "growth", "hooks"]);
+    assert_eq!(
+        keys(&json(&flow)["data"]),
+        ["calls", "errors", "growth", "hooks"]
+    );
     assert_eq!(flow.data.growth.sessions[0].peak_tokens, 1060);
 }
 
@@ -215,11 +218,56 @@ fn sessions_and_timeline_follow_each_other() {
     );
 }
 
+/// A home with the session `main` and its runs: a forked skill, a run with a nested one and a run
+/// without a meta file.
+fn call_tree_setup() -> (TempDir, Context) {
+    let dir = tempfile::tempdir().unwrap();
+    let main = dir.path().join(".claude/projects/-work-demo");
+    fs::create_dir_all(main.join("main/subagents")).unwrap();
+    fs::copy(
+        fixtures().join("claude_code/main_with_subagent.jsonl"),
+        main.join("main.jsonl"),
+    )
+    .unwrap();
+    for (name, meta) in [
+        ("agent-parent-1", Some("agent_depth1")),
+        ("agent-a2", Some("agent_depth2")),
+        ("agent-a3", Some("agent_forked_skill")),
+        ("agent-a5", None),
+    ] {
+        fs::copy(
+            fixtures().join("claude_code/subagent.jsonl"),
+            main.join(format!("main/subagents/{name}.jsonl")),
+        )
+        .unwrap();
+        if let Some(meta) = meta {
+            fs::copy(
+                fixtures().join(format!("claude_code/{meta}.meta.json")),
+                main.join(format!("main/subagents/{name}.meta.json")),
+            )
+            .unwrap();
+        }
+    }
+    let ctx = Context {
+        env: Env::for_home(dir.path()),
+        registry: default_registry(),
+    };
+    let prices = agentlens_core::prices::user_file(&ctx.env);
+    fs::create_dir_all(prices.parent().unwrap()).unwrap();
+    fs::write(
+        prices,
+        r#"{"claude-test-1":{"input":3,"output":15,"cache_read":0.3,"cache_write":3.75}}"#,
+    )
+    .unwrap();
+    (dir, ctx)
+}
+
 /// The JSON the frontend receives is a contract: the TypeScript types mirror it
 /// and its unit tests read these samples. Run with `UPDATE_SAMPLES=1` to rewrite them.
 #[test]
 fn json_samples_for_the_frontend_are_up_to_date() {
     let (dir, ctx) = setup();
+    let (_tree_dir, tree_ctx) = call_tree_setup();
     let all = Filters::default();
     let samples: Vec<(&str, String)> = vec![
         (
@@ -314,6 +362,17 @@ fn json_samples_for_the_frontend_are_up_to_date() {
                 .unwrap(),
             )
             .unwrap(),
+        ),
+        (
+            "call_tree",
+            serde_json::to_string_pretty(
+                &api::call_tree(&tree_ctx, &claude(), "claude-code", "main").unwrap(),
+            )
+            .unwrap(),
+        ),
+        (
+            "calls",
+            serde_json::to_string_pretty(&api::flow(&tree_ctx, &claude()).unwrap()).unwrap(),
         ),
         (
             "cli_tools",
@@ -429,6 +488,7 @@ fn csv_exports_have_the_columns_of_the_cli() {
         ("growth", "source,session,project,model"),
         ("errors", "source,tool,calls,errors"),
         ("hooks", "source,hook,runs,failures"),
+        ("calls", "from,to,linked,runs,sessions"),
     ] {
         let options = ExportOptions {
             section: Some(section.into()),

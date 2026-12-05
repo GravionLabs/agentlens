@@ -331,6 +331,7 @@ pub(crate) fn insert_delivered(events: &mut Vec<Event>, mut found: Vec<(usize, D
         let Some(Event {
             at,
             kind: EventKind::ToolCall(call),
+            agent_id,
         }) = events.get(idx)
         else {
             continue;
@@ -339,6 +340,7 @@ pub(crate) fn insert_delivered(events: &mut Vec<Event>, mut found: Vec<(usize, D
             continue;
         }
         let at = *at;
+        let agent_id = agent_id.clone();
         events.insert(
             idx + 1,
             Event {
@@ -347,6 +349,7 @@ pub(crate) fn insert_delivered(events: &mut Vec<Event>, mut found: Vec<(usize, D
                     kind,
                     measured: false,
                 },
+                agent_id,
             },
         );
     }
@@ -470,6 +473,7 @@ mod tests {
     fn a_failed_call_delivers_nothing() {
         use crate::model::ToolCall;
         let call = |status| Event {
+            agent_id: None,
             at: None,
             kind: EventKind::ToolCall(ToolCall {
                 name: "Bash".into(),

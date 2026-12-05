@@ -105,6 +105,8 @@ fn no_tool_returns_what_was_written_in_a_session() {
     }
     messages.push(json!({"jsonrpc":"2.0","id":99,"method":"tools/call",
         "params":{"name":"timeline","arguments":{"source":"claude-code","id":"canary"}}}));
+    messages.push(json!({"jsonrpc":"2.0","id":98,"method":"tools/call",
+        "params":{"name":"call_tree","arguments":{"source":"claude-code","id":"canary"}}}));
     for m in &messages {
         writeln!(stdin, "{m}").unwrap();
     }
@@ -114,7 +116,7 @@ fn no_tool_returns_what_was_written_in_a_session() {
     let mut everything = String::new();
     let mut answered = 0;
     let mut line = String::new();
-    while answered < tools.len() + 1 {
+    while answered < tools.len() + 2 {
         line.clear();
         assert!(
             reader.read_line(&mut line).unwrap() > 0,

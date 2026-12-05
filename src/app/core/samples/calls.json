@@ -1,0 +1,146 @@
+{
+  "schema_version": 2,
+  "data": {
+    "growth": {
+      "sessions": [
+        {
+          "source": "claude-code",
+          "session": "main",
+          "project": "/work/demo",
+          "model": "claude-test-1",
+          "requests": 2,
+          "first_tokens": 310,
+          "last_tokens": 310,
+          "peak_tokens": 310,
+          "compactions": [],
+          "window": 200000,
+          "window_basis": "documented",
+          "near_limit": false,
+          "files_written": 0,
+          "files_read": 0,
+          "files_measured": false
+        }
+      ]
+    },
+    "errors": {
+      "tools": [
+        {
+          "source": "claude-code",
+          "tool": "Grep",
+          "calls": 4,
+          "errors": 0,
+          "unknown": 0,
+          "loops": 0
+        },
+        {
+          "source": "claude-code",
+          "tool": "Task",
+          "calls": 1,
+          "errors": 0,
+          "unknown": 1,
+          "loops": 0
+        }
+      ],
+      "loops": []
+    },
+    "hooks": {
+      "hooks": [],
+      "permissions": [],
+      "unavailable": {
+        "claude-code": 1
+      }
+    },
+    "calls": {
+      "nodes": [
+        {
+          "role": "main",
+          "kind": "main",
+          "runs": 0
+        },
+        {
+          "role": "(unknown)",
+          "kind": "agent",
+          "runs": 1
+        },
+        {
+          "role": "general-purpose",
+          "kind": "agent",
+          "runs": 2
+        },
+        {
+          "role": "review",
+          "kind": "forked-skill",
+          "runs": 1
+        }
+      ],
+      "edges": [
+        {
+          "from": "general-purpose",
+          "to": "general-purpose",
+          "linked": true,
+          "runs": 1,
+          "sessions": 1,
+          "requests": 1,
+          "input": 10,
+          "cache_read": 100,
+          "cache_write": 200,
+          "output": 7,
+          "measured": true,
+          "usd_measured": 0.0,
+          "usd_estimated": 0.000915,
+          "unpriced_requests": 0
+        },
+        {
+          "from": "main",
+          "to": "(unknown)",
+          "linked": false,
+          "runs": 1,
+          "sessions": 1,
+          "requests": 1,
+          "input": 10,
+          "cache_read": 100,
+          "cache_write": 200,
+          "output": 7,
+          "measured": true,
+          "usd_measured": 0.0,
+          "usd_estimated": 0.000915,
+          "unpriced_requests": 0
+        },
+        {
+          "from": "main",
+          "to": "general-purpose",
+          "linked": true,
+          "runs": 1,
+          "sessions": 1,
+          "requests": 1,
+          "input": 10,
+          "cache_read": 100,
+          "cache_write": 200,
+          "output": 7,
+          "measured": true,
+          "usd_measured": 0.0,
+          "usd_estimated": 0.000915,
+          "unpriced_requests": 0
+        },
+        {
+          "from": "main",
+          "to": "review",
+          "linked": true,
+          "runs": 1,
+          "sessions": 1,
+          "requests": 1,
+          "input": 10,
+          "cache_read": 100,
+          "cache_write": 200,
+          "output": 7,
+          "measured": true,
+          "usd_measured": 0.0,
+          "usd_estimated": 0.000915,
+          "unpriced_requests": 0
+        }
+      ]
+    }
+  },
+  "warnings": 1,
+  "errors": []
+}

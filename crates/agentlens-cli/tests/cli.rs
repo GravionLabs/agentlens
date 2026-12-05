@@ -2341,3 +2341,140 @@ fn tips_changed_at_in_the_future_is_an_error_and_since_is_ignored() {
         .success()
         .stderr(predicates::str::contains("since is ignored"));
 }
+
+/// A home with one session `main` that has a forked skill, a nested run and one run without a
+/// meta file, and the session `basic`.
+fn home_with_runs() -> TempDir {
+    let dir = home();
+    let main = dir.path().join(".claude/projects/-work-demo/main");
+    fs::create_dir_all(main.join("subagents")).unwrap();
+    fs::copy(
+        fixtures().join("main_with_subagent.jsonl"),
+        dir.path().join(".claude/projects/-work-demo/main.jsonl"),
+    )
+    .unwrap();
+    for (name, meta) in [
+        ("agent-parent-1", Some("agent_depth1")),
+        ("agent-a2", Some("agent_depth2")),
+        ("agent-a3", Some("agent_forked_skill")),
+        ("agent-a5", None),
+    ] {
+        fs::copy(
+            fixtures().join("subagent.jsonl"),
+            main.join(format!("subagents/{name}.jsonl")),
+        )
+        .unwrap();
+        if let Some(meta) = meta {
+            fs::copy(
+                fixtures().join(format!("{meta}.meta.json")),
+                main.join(format!("subagents/{name}.meta.json")),
+            )
+            .unwrap();
+        }
+    }
+    dir
+}
+
+#[test]
+fn flow_calls_prints_the_call_tree_of_one_session() {
+    let home = home_with_runs();
+    let v = json(agentlens(&home).args([
+        "flow",
+        "--section",
+        "calls",
+        "--session",
+        "main",
+        "--format",
+        "json",
+    ]));
+    let root = &v["call_tree"]["root"];
+    assert_eq!(root["kind"], "main");
+    let kids = root["children"].as_array().unwrap();
+    let runs = || kids.iter().filter(|k| k["agent_id"].is_string());
+    assert_eq!(runs().count(), 3, "{v}");
+    assert!(kids.iter().any(|k| k["kind"] == "forked-skill"));
+    // The detail nodes: the main agent's call under the root, a subagent's under its node.
+    assert!(
+        kids.iter()
+            .any(|k| k["kind"] == "tool-calls" && k["name"] == "Task" && k["count"] == 1)
+    );
+    assert!(runs().all(|k| {
+        k["children"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| c["kind"] == "tool-calls" && c["name"] == "Grep")
+    }));
+    assert!(v["call_tree"]["thinned_from"].is_null());
+    assert!(kids.iter().any(|k| k["linked"] == false));
+    assert!(v.get("growth").is_none());
+
+    agentlens(&home)
+        .args(["flow", "--section", "calls", "--session", "main"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("forked-skill review"))
+        .stdout(predicate::str::contains("Grep x1"))
+        .stdout(predicate::str::contains("linked: false"));
+}
+
+#[test]
+fn flow_calls_over_a_period_prints_the_edges() {
+    let home = home_with_runs();
+    let v = json(agentlens(&home).args(["flow", "--section", "calls", "--format", "json"]));
+    let edges = v["calls"]["edges"].as_array().unwrap();
+    assert!(
+        edges
+            .iter()
+            .any(|e| e["from"] == "main" && e["linked"] == true)
+    );
+    assert!(
+        edges
+            .iter()
+            .any(|e| e["from"] == "main" && e["linked"] == false)
+    );
+    assert!(edges.iter().any(|e| e["to"] == "review"));
+    assert!(v.get("growth").is_none());
+    let all = json(agentlens(&home).args(["flow", "--format", "json"]));
+    assert_eq!(all["calls"], v["calls"]);
+
+    agentlens(&home)
+        .args(["flow", "--section", "calls"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("Call graph"))
+        .stdout(predicate::str::contains("review"));
+    agentlens(&home)
+        .args(["flow", "--section", "calls", "--format", "csv"])
+        .assert()
+        .success()
+        .stdout(predicate::str::starts_with("from,to,linked,runs,sessions,"));
+    agentlens(&home)
+        .args(["flow", "--format", "csv"])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("calls"));
+}
+
+#[test]
+fn flow_calls_with_a_session_needs_a_known_one() {
+    let home = home_with_runs();
+    agentlens(&home)
+        .args(["flow", "--section", "calls", "--session", "nope"])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("not found"));
+    agentlens(&home)
+        .args([
+            "flow",
+            "--section",
+            "calls",
+            "--session",
+            "main",
+            "--format",
+            "csv",
+        ])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("--format json"));
+}

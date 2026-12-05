@@ -1,9 +1,10 @@
 use agentlens_core::adapter::{Registry, SessionFilter};
+use agentlens_core::analyzers::calls::{CallEdge, CallNode, NodeKind};
 use agentlens_core::analyzers::flow::{HooksReport, RetryLoop, SessionGrowth, ToolErrors};
 use agentlens_core::env::Env;
 use agentlens_core::export;
 use agentlens_core::model::Source;
-use agentlens_core::pipeline::{FlowRun, flow_run};
+use agentlens_core::pipeline::{FlowRun, flow_run, session_call_tree};
 use anyhow::{Result, bail};
 use serde_json::json;
 
@@ -233,6 +234,222 @@ fn hooks_table(r: &HooksReport, top: usize) {
     }
 }
 
+fn detail_line(n: &CallNode, display: output::Display) -> Option<String> {
+    let name = n.name.as_deref();
+    let count = n.count.unwrap_or(1);
+    let mut line = match n.kind {
+        NodeKind::ToolCalls => match name {
+            Some(t) => format!("{t} x{count}"),
+            None => format!("tool calls x{count}"),
+        },
+        NodeKind::SkillLoad => {
+            let mut l = match name {
+                Some(s) => format!("skill {s}"),
+                None => format!("skill loads x{count}"),
+            };
+            if let Some(t) = n.trigger {
+                l.push_str(&format!(" ({})", format!("{t:?}").to_lowercase()));
+            }
+            if let Some(t) = n.tokens_estimated {
+                l.push_str(&format!(", ~{} tokens", display.count(t)));
+            }
+            l
+        }
+        NodeKind::Compaction => "compaction".to_owned(),
+        _ => return None,
+    };
+    if let Some(f) = n.failed.filter(|f| *f > 0) {
+        line.push_str(&format!(", {f} failed"));
+    }
+    if let Some(ms) = n.duration_ms {
+        line.push_str(&format!(", {}s", seconds(ms)));
+    }
+    Some(line)
+}
+
+fn node_line(n: &CallNode, display: output::Display) -> String {
+    if let Some(l) = detail_line(n, display) {
+        return l;
+    }
+    let id = n.agent_id.as_deref().map(short).unwrap_or_default();
+    let kind = match n.kind {
+        NodeKind::Main => "main",
+        NodeKind::Agent => "agent",
+        NodeKind::ForkedSkill => "forked-skill",
+        NodeKind::SkillLoad | NodeKind::Compaction | NodeKind::ToolCalls => unreachable!(),
+    };
+    let est = if n.measured { "" } else { "~" };
+    let usd = n.usd_measured + n.usd_estimated;
+    let cost = if n.unpriced_requests > 0 && usd == 0.0 {
+        "n/a".to_owned()
+    } else {
+        format!("{}${usd:.4}", if n.usd_estimated > 0.0 { "~" } else { "" })
+    };
+    let mut parts = vec![format!("{kind} {}", n.role)];
+    if !id.is_empty() {
+        parts.push(id);
+    }
+    if let Some(t) = &n.agent_type {
+        parts.push(format!("type {t}"));
+    }
+    if let Some(d) = n.depth {
+        parts.push(format!("depth {d}"));
+    }
+    if let Some(m) = &n.model {
+        parts.push(m.clone());
+    }
+    if let Some(s) = n.started_at {
+        parts.push(format!("start {s}"));
+    }
+    parts.push(match n.duration_ms {
+        Some(ms) => format!("{}s", seconds(ms)),
+        None => "duration n/a".into(),
+    });
+    parts.push(format!(
+        "{} requests, in {est}{}, cache read {est}{}, cache write {est}{}, out {est}{}, {cost}",
+        n.requests,
+        display.count(n.input),
+        display.count(n.cache_read),
+        display.count(n.cache_write),
+        display.count(n.output),
+    ));
+    if !n.linked {
+        parts.push("linked: false".into());
+    }
+    parts.join(" | ")
+}
+
+fn print_tree(n: &CallNode, prefix: &str, last: Option<bool>, display: output::Display) {
+    match last {
+        None => println!("{}", node_line(n, display)),
+        Some(last) => println!(
+            "{prefix}{}{}",
+            if last { "`- " } else { "|- " },
+            node_line(n, display)
+        ),
+    }
+    let child_prefix = match last {
+        None => String::new(),
+        Some(last) => format!("{prefix}{}", if last { "   " } else { "|  " }),
+    };
+    for (i, c) in n.children.iter().enumerate() {
+        print_tree(c, &child_prefix, Some(i + 1 == n.children.len()), display);
+    }
+}
+
+fn edges_table(edges: &[CallEdge], top: usize, display: output::Display) {
+    println!("Call graph");
+    let rows = edges
+        .iter()
+        .take(shown(top, edges.len()))
+        .map(|e| {
+            let est = if e.measured { "" } else { "~" };
+            let usd = e.usd_measured + e.usd_estimated;
+            let cost = if e.unpriced_requests > 0 && usd == 0.0 {
+                "n/a".to_owned()
+            } else {
+                format!("{}${usd:.4}", if e.usd_estimated > 0.0 { "~" } else { "" })
+            };
+            vec![
+                e.from.clone(),
+                e.to.clone(),
+                if e.linked { "yes" } else { "no" }.to_owned(),
+                output::number(e.runs),
+                output::number(e.sessions),
+                output::number(e.requests),
+                format!("{est}{}", display.count(e.input)),
+                format!("{est}{}", display.count(e.cache_read)),
+                format!("{est}{}", display.count(e.cache_write)),
+                format!("{est}{}", display.count(e.output)),
+                cost,
+            ]
+        })
+        .collect();
+    println!(
+        "{}",
+        output::table(
+            &[
+                "from",
+                "to",
+                "linked",
+                "runs",
+                "sessions",
+                "requests",
+                "input",
+                "cache read",
+                "cache write",
+                "output",
+                "cost",
+            ],
+            rows,
+            3
+        )
+    );
+    println!(
+        "An edge is the runs of `to` that `from` started (the main agent or a role); figures are those of the started runs only. ~ = estimated; `linked: no` = the caller is unknown, so the runs hang under the main agent."
+    );
+    more(top, edges.len());
+}
+
+fn calls(
+    registry: &Registry,
+    env: &Env,
+    filter: &SessionFilter,
+    only: &[Source],
+    roles: &[String],
+    top: usize,
+    display: output::Display,
+) -> Result<()> {
+    let prices = agentlens_core::prices::load(env, None)
+        .map_err(|e| anyhow::anyhow!("cannot load prices: {e}"))?;
+    let [id] = filter.session.as_slice() else {
+        let run = flow_run(registry, env, filter, only, roles, &prices);
+        match display.format {
+            Format::Json => println!(
+                "{}",
+                serde_json::to_string_pretty(&json!({ "calls": run.calls }))?
+            ),
+            Format::Csv => print!("{}", export::csv::calls(&run.calls.edges)?),
+            Format::Table => edges_table(&run.calls.edges, top, display),
+        }
+        if run.warnings > 0 {
+            eprintln!(
+                "{} warnings while reading sessions (run `agentlens scan` for details)",
+                run.warnings
+            );
+        }
+        for e in &run.errors {
+            eprintln!("error: {e}");
+        }
+        return Ok(());
+    };
+    if display.format == Format::Csv {
+        bail!("--format csv is not available for one session; use --format json");
+    }
+    let tree =
+        session_call_tree(registry, env, filter, only, id, &prices).map_err(anyhow::Error::msg)?;
+    if display.format == Format::Json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&json!({ "call_tree": tree }))?
+        );
+        return Ok(());
+    }
+    println!(
+        "Call tree of session {} ({})",
+        tree.session,
+        tree.source.id()
+    );
+    print_tree(&tree.root, "", None, display);
+    if let Some(n) = tree.thinned_from {
+        println!("Thinned from {n} nodes: neighboring detail nodes of an agent are merged.");
+    }
+    println!(
+        "Own figures per node; indented lines are what an agent did (tool calls in a row, skill loads, compactions) and carry no requests or cost. ~ = estimated (tokens or cost not reported by the client); `linked: false` = the caller of the run is unknown, so it hangs under the main agent."
+    );
+    Ok(())
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn run(
     registry: &Registry,
@@ -244,10 +461,15 @@ pub fn run(
     top: usize,
     display: output::Display,
 ) -> Result<()> {
-    if display.format == Format::Csv && section == FlowSection::All {
-        bail!("--format csv holds one table; choose it with --section growth|errors|hooks");
+    if section == FlowSection::Calls {
+        return calls(registry, env, filter, only, roles, top, display);
     }
-    let run: FlowRun = flow_run(registry, env, filter, only, roles);
+    if display.format == Format::Csv && section == FlowSection::All {
+        bail!("--format csv holds one table; choose it with --section growth|errors|hooks|calls");
+    }
+    let prices = agentlens_core::prices::load(env, None)
+        .map_err(|e| anyhow::anyhow!("cannot load prices: {e}"))?;
+    let run: FlowRun = flow_run(registry, env, filter, only, roles, &prices);
     let want = |s: FlowSection| section == FlowSection::All || section == s;
 
     match display.format {
@@ -261,6 +483,9 @@ pub fn run(
             }
             if want(FlowSection::Hooks) {
                 v.insert("hooks".into(), json!(run.hooks));
+            }
+            if section == FlowSection::All {
+                v.insert("calls".into(), json!(run.calls));
             }
             println!("{}", serde_json::to_string_pretty(&v)?);
         }

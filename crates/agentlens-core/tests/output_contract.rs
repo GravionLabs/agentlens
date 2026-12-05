@@ -261,8 +261,9 @@ fn the_json_of_every_analysis_keeps_its_shape() {
     );
 }
 
-/// The usage events of a workflow subagent carry `agent`. This is a compatible change (a field was
-/// added): the field is left out when the client says nothing about the agent, as for the main session.
+/// The usage events of a workflow subagent carry `agent`, and the event names its run in `agent_id`.
+/// Both are compatible changes (a field was added): `agent` is null when the client says nothing
+/// about the agent, and `agent_id` is left out for an event of the main session.
 #[test]
 fn a_workflow_subagent_shows_its_agent_in_the_usage_events() {
     use agentlens_core::adapter::{Adapter, SessionFilter};
@@ -293,16 +294,284 @@ fn a_workflow_subagent_shows_its_agent_in_the_usage_events() {
         .events
         .iter()
         .filter_map(|e| match &e.kind {
-            EventKind::Usage(u) => Some(u),
+            EventKind::Usage(u) => Some((e, u)),
             _ => None,
         })
-        .map(|u| serde_json::json!({ "subagent": u.subagent, "agent": u.agent }))
+        .map(|(e, u)| {
+            let mut v = serde_json::json!({ "subagent": u.subagent, "agent": u.agent });
+            // As the event serializes it: absent for the main session.
+            if let Some(id) = serde_json::to_value(e).unwrap().get("agent_id") {
+                v["agent_id"] = id.clone();
+            }
+            v
+        })
         .collect();
     let body = serde_json::to_string_pretty(&usages).unwrap();
     insta::with_settings!({
-        description => "The agent field of a workflow subagent's usage events (compatible: a field was added).",
+        description => "The agent field of a workflow subagent's usage events and the run the event names (compatible: fields were added).",
         omit_expression => true,
     }, {
         insta::assert_snapshot!("usage_workflow_subagent", body);
+    });
+}
+
+/// `flow` gains `calls`: a compatible change (a field was added). Its snapshot is the call graph
+/// over the home with subagents of the call tree.
+#[test]
+fn the_call_graph_keeps_its_shape() {
+    let home = TempHome::new();
+    let slug = ".claude/projects/-work-demo";
+    home.copy_fixture(
+        "claude_code/main_with_subagent.jsonl",
+        &format!("{slug}/main.jsonl"),
+    );
+    for (path, meta) in [
+        ("agent-parent-1", Some("agent_depth1")),
+        ("agent-a2", Some("agent_depth2")),
+        ("agent-a3", Some("agent_forked_skill")),
+        ("agent-a4", Some("agent_old")),
+        ("agent-a5", None),
+        ("workflows/run-1/agent-w1", Some("workflow_subagent")),
+    ] {
+        home.copy_fixture(
+            "claude_code/subagent.jsonl",
+            &format!("{slug}/main/subagents/{path}.jsonl"),
+        );
+        if let Some(meta) = meta {
+            home.copy_fixture(
+                &format!("claude_code/{meta}.meta.json"),
+                &format!("{slug}/main/subagents/{path}.meta.json"),
+            );
+        }
+    }
+    let ctx = Context {
+        env: home.env(),
+        registry: default_registry(),
+    };
+    let answer = api::flow(&ctx, &Filters::default()).unwrap();
+    insta::with_settings!({
+        description => "flow.calls (compatible: a field was added). A change here changes the CLI JSON, the MCP tool and the application.",
+        omit_expression => true,
+    }, {
+        insta::assert_snapshot!("flow_calls", text(&home, &answer));
+    });
+    let edges = &answer.data.calls.edges;
+    assert!(edges.iter().any(|e| e.from == "main" && e.linked));
+    assert!(edges.iter().any(|e| e.from == "main" && !e.linked));
+    assert!(edges.iter().any(|e| e.to == "review"));
+}
+
+/// Over the fixtures of all sources each one that has runs contributes its edges, per source and as
+/// a sum, and VS Code Copilot contributes none. The cost of the edges into a role is that role's row
+/// of `efficiency --section roles`.
+#[test]
+fn the_call_graph_aggregates_the_runs_of_every_source() {
+    use agentlens_core::adapters::registry_with_otel;
+    use rusqlite::Connection;
+
+    let home = TempHome::new();
+    let slug = ".claude/projects/-work-demo";
+    home.copy_fixture(
+        "claude_code/main_with_subagent.jsonl",
+        &format!("{slug}/main.jsonl"),
+    );
+    home.copy_fixture(
+        "claude_code/subagent.jsonl",
+        &format!("{slug}/main/subagents/agent-parent-1.jsonl"),
+    );
+    home.copy_fixture(
+        "claude_code/agent_depth1.meta.json",
+        &format!("{slug}/main/subagents/agent-parent-1.meta.json"),
+    );
+    home.copy_fixture(
+        "copilot_cli/with_store.jsonl",
+        ".copilot/session-state/cp-1/events.jsonl",
+    );
+    home.copy_fixture(
+        "vscode_copilot/session.json",
+        ".config/Code/User/workspaceStorage/ws1/chatSessions/vs-1.json",
+    );
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    let db = home.path().join(".local/share/opencode/opencode.db");
+    std::fs::create_dir_all(db.parent().unwrap()).unwrap();
+    let conn = Connection::open(&db).unwrap();
+    for name in ["schema.sql", "session.sql"] {
+        conn.execute_batch(&std::fs::read_to_string(fixtures.join("opencode").join(name)).unwrap())
+            .unwrap();
+    }
+    drop(conn);
+    let ctx = Context {
+        env: home.env(),
+        registry: registry_with_otel(vec![fixtures.join("otel/copilot_cli.jsonl")]),
+    };
+    let edges = |sources: &[&str]| {
+        let filters = Filters {
+            sources: sources.iter().map(|s| s.to_string()).collect(),
+            ..all()
+        };
+        api::flow(&ctx, &filters).unwrap().data.calls.edges
+    };
+    for source in ["claude-code", "opencode", "copilot-cli", "otel"] {
+        let found = edges(&[source]);
+        assert!(!found.is_empty(), "{source} contributes edges");
+        assert!(found.iter().all(|e| e.runs > 0));
+    }
+    assert!(
+        edges(&["vscode-copilot"]).is_empty(),
+        "VS Code Copilot has no runs"
+    );
+    let every = edges(&[]);
+    // An OpenTelemetry export of a Copilot CLI session merges into the local copy of that session,
+    // so the sources do not simply add up; none of them is lost.
+    let total =
+        |e: &[agentlens_core::analyzers::calls::CallEdge]| e.iter().map(|e| e.runs).sum::<u64>();
+    for source in ["claude-code", "opencode", "copilot-cli", "otel"] {
+        assert!(total(&every) >= total(&edges(&[source])), "{source}");
+    }
+    // The edges into a role cost what the role's row in the roles table costs.
+    let roles = api::efficiency(&ctx, &all(), "session").unwrap().data.roles;
+    let mut compared = 0;
+    for row in roles
+        .iter()
+        .filter(|r| every.iter().any(|e| e.to == r.role))
+    {
+        let into: f64 = every
+            .iter()
+            .filter(|e| e.to == row.role)
+            .map(|e| e.usd_measured + e.usd_estimated)
+            .sum();
+        let usd = row.usd.unwrap_or(0.0);
+        assert!((into - usd).abs() < 1e-9, "{}: {into} vs {usd}", row.role);
+        compared += 1;
+    }
+    assert!(compared > 0);
+}
+
+/// The call tree is a new analysis: a compatible change (an analysis was added). Its home holds a
+/// session with every kind of run: depth one and two (the second names the first), a forked skill, an
+/// old meta file, a run without a meta file and a workflow run with its subagent.
+#[test]
+fn the_call_tree_keeps_its_shape() {
+    let home = TempHome::new();
+    let slug = ".claude/projects/-work-demo";
+    home.copy_fixture(
+        "claude_code/main_with_subagent.jsonl",
+        &format!("{slug}/main.jsonl"),
+    );
+    for (path, meta) in [
+        ("agent-parent-1", Some("agent_depth1")),
+        ("agent-a2", Some("agent_depth2")),
+        ("agent-a3", Some("agent_forked_skill")),
+        ("agent-a4", Some("agent_old")),
+        ("agent-a5", None),
+        ("workflows/run-1/agent-w1", Some("workflow_subagent")),
+    ] {
+        home.copy_fixture(
+            "claude_code/subagent.jsonl",
+            &format!("{slug}/main/subagents/{path}.jsonl"),
+        );
+        if let Some(meta) = meta {
+            home.copy_fixture(
+                &format!("claude_code/{meta}.meta.json"),
+                &format!("{slug}/main/subagents/{path}.meta.json"),
+            );
+        }
+    }
+    let ctx = Context {
+        env: home.env(),
+        registry: default_registry(),
+    };
+    let answer = api::call_tree(&ctx, &Filters::default(), "claude-code", "main").unwrap();
+    insta::with_settings!({
+        description => "A new analysis (compatible). A change here changes the CLI JSON and the MCP tool: see the top of tests/output_contract.rs.",
+        omit_expression => true,
+    }, {
+        insta::assert_snapshot!("call_tree", text(&home, &answer));
+    });
+
+    // The nodes add up to the session, and nothing private is in the answer.
+    let root = &answer.data.root;
+    fn sum(n: &agentlens_core::analyzers::calls::CallNode) -> (u64, u64) {
+        n.children
+            .iter()
+            .map(sum)
+            .fold((n.requests, n.input), |a, b| (a.0 + b.0, a.1 + b.1))
+    }
+    let (requests, input) = sum(root);
+    let timeline = api::timeline(&ctx, &Filters::default(), "claude-code", "main").unwrap();
+    assert!(requests >= timeline.data.points.len() as u64);
+    assert!(input > 0);
+    let json = serde_json::to_string(&answer.data).unwrap();
+    for secret in ["toolu_0", "find things", "forked skill", "/secret/path"] {
+        assert!(!json.contains(secret), "{secret} leaked");
+    }
+    assert!(
+        root.children
+            .iter()
+            .any(|c| c.agent_id.as_deref() == Some("a5") && !c.linked)
+    );
+    let parent = root
+        .children
+        .iter()
+        .find(|c| c.agent_id.as_deref() == Some("parent-1"))
+        .unwrap();
+    assert_eq!(parent.children[0].agent_id.as_deref(), Some("a2"));
+    assert!(parent.children[0].linked);
+}
+
+/// The compactions of a session are `compaction` nodes under the root, in order (compatible: a node
+/// kind was added).
+#[test]
+fn the_call_tree_has_a_node_per_compaction() {
+    let home = TempHome::new();
+    home.copy_fixture(
+        "claude_code/two_compactions.jsonl",
+        ".claude/projects/-work-demo/compact-2.jsonl",
+    );
+    let ctx = Context {
+        env: home.env(),
+        registry: default_registry(),
+    };
+    let answer = api::call_tree(&ctx, &Filters::default(), "claude-code", "compact-2").unwrap();
+    let kinds: Vec<_> = answer.data.root.children.iter().map(|c| c.kind).collect();
+    let compactions = kinds
+        .iter()
+        .filter(|k| **k == agentlens_core::analyzers::calls::NodeKind::Compaction)
+        .count();
+    assert_eq!(compactions, 2, "{kinds:?}");
+    assert_eq!(answer.data.thinned_from, None);
+}
+
+/// The timeline of a session that delegated to a subagent has an `agent-call` marker. This is a
+/// compatible change (a marker kind was added): the `timeline` snapshot has no agent runs.
+#[test]
+fn the_timeline_of_a_session_with_a_subagent_has_an_agent_call_marker() {
+    let home = TempHome::new();
+    let slug = ".claude/projects/-work-demo";
+    home.copy_fixture(
+        "claude_code/main_with_subagent.jsonl",
+        &format!("{slug}/main.jsonl"),
+    );
+    home.copy_fixture(
+        "claude_code/subagent.jsonl",
+        &format!("{slug}/main/subagents/agent-a1.jsonl"),
+    );
+    home.copy_fixture(
+        "claude_code/agent_depth1.meta.json",
+        &format!("{slug}/main/subagents/agent-a1.meta.json"),
+    );
+    let ctx = Context {
+        env: home.env(),
+        registry: default_registry(),
+    };
+    let body = text(
+        &home,
+        &api::timeline(&ctx, &claude(), "claude-code", "main").unwrap(),
+    );
+    insta::with_settings!({
+        description => "The agent-call marker (compatible: a marker kind was added).",
+        omit_expression => true,
+    }, {
+        insta::assert_snapshot!("timeline_agent_call", body);
     });
 }

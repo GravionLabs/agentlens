@@ -12,6 +12,7 @@ use std::time::Duration;
 use crate::adapter::{Registry, SessionFilter};
 use crate::adapters::default_registry;
 use crate::analyzers::advice::AdviceReport;
+use crate::analyzers::calls::CallTree;
 use crate::analyzers::compare::CompareReport;
 use crate::analyzers::context::ContextReport;
 use crate::analyzers::cost::{CostReport, Grouping, WhatIfReport};
@@ -491,15 +492,19 @@ pub struct FlowData {
     pub growth: GrowthReport,
     pub errors: ErrorReport,
     pub hooks: HooksReport,
+    /// Which agent or skill started which, over the period.
+    pub calls: crate::analyzers::calls::CallGraph,
 }
 
 pub fn flow(ctx: &Context, f: &Filters) -> Result<Answer<FlowData>, String> {
     let (filter, only) = f.resolve(Timestamp::now())?;
-    let run = pipeline::flow_run(&ctx.registry, &ctx.env, &filter, &only, &f.roles);
+    let prices = load_prices(ctx)?;
+    let run = pipeline::flow_run(&ctx.registry, &ctx.env, &filter, &only, &f.roles, &prices);
     let data = FlowData {
         growth: run.growth,
         errors: run.tool_errors,
         hooks: run.hooks,
+        calls: run.calls,
     };
     answer(data, run.warnings, run.errors)
 }
@@ -619,6 +624,21 @@ pub fn timeline(
         pipeline::session_timeline(&ctx.registry, &ctx.env, &filter, source, id, &prices)
             .ok_or_else(|| format!("session `{id}` not found"))?;
     answer(timeline, 0, Vec::new())
+}
+
+/// The call tree of one session (the session and source as for [`timeline`]).
+pub fn call_tree(
+    ctx: &Context,
+    f: &Filters,
+    source: &str,
+    id: &str,
+) -> Result<Answer<CallTree>, String> {
+    let source = Source::from_id(source).ok_or_else(|| format!("unknown source `{source}`"))?;
+    let (filter, _) = f.resolve(Timestamp::now())?;
+    let prices = load_prices(ctx)?;
+    let tree =
+        pipeline::session_call_tree(&ctx.registry, &ctx.env, &filter, &[source], id, &prices)?;
+    answer(tree, 0, Vec::new())
 }
 
 /// The options of the views that have them, as the views pass them to their analysis.
@@ -794,6 +814,7 @@ pub fn export(
                 "growth" => csv_export::growth(&a.data.growth.sessions),
                 "errors" => csv_export::errors(&a.data.errors.tools),
                 "hooks" => csv_export::hooks(&a.data.hooks.hooks),
+                "calls" => csv_export::calls(&a.data.calls.edges),
                 other => return Err(format!("unknown section `{other}`")),
             };
             csv_file(view, content, a.warnings, a.errors)

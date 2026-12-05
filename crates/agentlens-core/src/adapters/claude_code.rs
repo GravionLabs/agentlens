@@ -415,6 +415,7 @@ pub fn parse_session(
                         w.1 = w.1.max(last);
                     }
                     sub_events.push(Event {
+                        agent_id: None,
                         at: Some(first),
                         kind: EventKind::AgentRun {
                             agent_id,
@@ -434,6 +435,10 @@ pub fn parse_session(
                         Warning::new("subagent transcript without timestamps; run skipped")
                             .at(file),
                     );
+                    // No run is emitted, so its events cannot name one.
+                    for e in &mut sub_events {
+                        e.agent_id = None;
+                    }
                 }
                 events.append(&mut sub_events);
             }
@@ -442,6 +447,7 @@ pub fn parse_session(
     }
     for (run, (first, last)) in workflows {
         events.push(Event {
+            agent_id: None,
             at: Some(first),
             kind: EventKind::AgentRun {
                 agent_id: run,
@@ -566,7 +572,8 @@ fn text_of(content: &Value) -> String {
 
 impl Parser<'_> {
     fn push(&mut self, at: Option<Timestamp>, kind: EventKind) -> usize {
-        self.events.push(Event { at, kind });
+        let agent_id = self.agent.as_ref().and_then(|a| a.agent_id.clone());
+        self.events.push(Event { at, kind, agent_id });
         self.events.len() - 1
     }
 

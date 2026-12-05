@@ -8,6 +8,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::fs::{self, File};
 use std::io::{BufRead, BufReader};
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 use jiff::Timestamp;
@@ -467,6 +468,10 @@ fn parse_session(
     let mut records: Vec<UsageRow> = Vec::new();
     // `toolCallId` of a subagent -> index of its `AgentRun` event and the caller it names, if any.
     let mut runs: HashMap<String, (usize, Option<String>)> = HashMap::new();
+    // Events read from a line that names a `parentToolCallId` (their index range and that id):
+    // they belong to that run once it is known to be one.
+    let mut ties: Vec<(Range<usize>, String)> = Vec::new();
+    let mut open_tie: Option<(usize, String)> = None;
     // Shell calls that commit or open a pull request, by index of their `ToolCall`; used only when
     // the store has no refs for the session.
     let mut deliveries: Vec<(usize, DeliveredKind)> = Vec::new();
@@ -475,6 +480,9 @@ fn parse_session(
     let mut model: Option<String> = None;
 
     for (n, line) in BufReader::new(file).lines().enumerate() {
+        if let Some((start, parent)) = open_tie.take() {
+            ties.push((start..se.events.len(), parent));
+        }
         let line = line.map_err(io)?;
         if line.trim().is_empty() {
             continue;
@@ -494,6 +502,11 @@ fn parse_session(
         let Some(kind) = str_of(&v, "type") else {
             continue;
         };
+        if kind != "subagent.started"
+            && let Some(parent) = str_of(data, "parentToolCallId")
+        {
+            open_tie = Some((se.events.len(), parent.to_owned()));
+        }
         match kind {
             "session.start" => {
                 let ctx = data.get("context").unwrap_or(&Value::Null);
@@ -668,7 +681,11 @@ fn parse_session(
         }
     }
 
+    if let Some((start, parent)) = open_tie.take() {
+        ties.push((start..se.events.len(), parent));
+    }
     link_runs(&mut se, &runs);
+    tie_events(&mut se, &ties, &runs);
 
     // The client's own list of written files is measured and includes what only it names
     // (`apply_patch`); the tool calls stay as the estimated events, one per call.
@@ -710,7 +727,14 @@ fn parse_session(
         }
     } else {
         for row in rows {
-            se.push(row.at, EventKind::Usage(row.usage));
+            // A request of a known run belongs to it (the store names the run by its tool call id).
+            let agent_id = row
+                .usage
+                .agent
+                .as_ref()
+                .and_then(|a| a.agent_id.clone())
+                .filter(|id| runs.contains_key(id));
+            se.push_in(row.at, EventKind::Usage(row.usage), agent_id);
         }
     }
     if !unknown.is_empty() {
@@ -763,6 +787,23 @@ fn link_runs(se: &mut SessionEvents, runs: &HashMap<String, (usize, Option<Strin
         {
             *parent_agent_id = known.then(|| parent.clone());
             *d = depth;
+        }
+    }
+}
+
+/// The events of a line that names a `parentToolCallId` belong to that run when it is one of the
+/// session; a caller that is not a run (an ordinary tool call) leaves them with the main agent.
+fn tie_events(
+    se: &mut SessionEvents,
+    ties: &[(Range<usize>, String)],
+    runs: &HashMap<String, (usize, Option<String>)>,
+) {
+    for (range, parent) in ties {
+        if !runs.contains_key(parent) {
+            continue;
+        }
+        for e in &mut se.events[range.clone()] {
+            e.agent_id = Some(parent.clone());
         }
     }
 }

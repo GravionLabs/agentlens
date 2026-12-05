@@ -1,14 +1,18 @@
-// Renovate keeps npm packages, Cargo crates (the workspace: crates/ and src-tauri) and GitHub Actions current: a few
-// grouped pull requests a week against the default branch, gated by CI, merged by a person (no automerge). See AGENTS.md.
+// Renovate keeps npm packages, Cargo crates (the workspace: crates/ and src-tauri) and GitHub Actions current: one
+// grouped pull request a week for every non-major update (majors on their own) against release/next, gated by CI, merged
+// by a person (no automerge). See AGENTS.md.
 {
   $schema: "https://docs.renovatebot.com/renovate-schema.json",
   // github>GravionLabs/ci: 7 days minimum release age (security fixes and GravionLabs/ci exempt), actions pinned to
   // commit SHAs. GravionLabs/ci itself is followed at the major tag @v1 in the workflows and not pinned.
+  // github>GravionLabs/ci:release-next: pull requests against release/next, every minor, patch, pin and digest update and
+  // every security fix in one group "all non-major dependencies". No groupName here: a later rule would split that group.
   extends: [
     "config:recommended",
     ":semanticCommits",
     ":dependencyDashboard",
     "github>GravionLabs/ci",
+    "github>GravionLabs/ci:release-next",
   ],
   // `chore(deps): ...` keeps dependency updates out of the release notes.
   // Issue titles start with their level (AGENTS.md): the dashboard is a PBI.
@@ -24,29 +28,12 @@
   labels: ["dependencies"],
   enabledManagers: ["npm", "cargo", "github-actions"],
   ignorePaths: ["**/node_modules/**", "**/target/**"],
-  // A known vulnerability gets a pull request at once, outside the schedule.
+  // A known vulnerability gets a pull request at once, outside the schedule (it joins the group of the preset).
   vulnerabilityAlerts: { enabled: true, labels: ["security"], schedule: ["at any time"] },
   osvVulnerabilityAlerts: true,
   packageRules: [
     {
-      // Rust patch and minor updates in one pull request; majors stay separate.
-      groupName: "rust",
-      matchManagers: ["cargo"],
-      matchUpdateTypes: ["minor", "patch"],
-    },
-    {
-      groupName: "angular",
-      // Angular pins the range of TypeScript it supports: they move together.
-      matchPackageNames: ["@angular/**", "@angular-devkit/**", "@schematics/angular", "typescript"],
-    },
-    {
-      // The Tauri crates and the npm packages release together.
-      groupName: "tauri",
-      matchPackageNames: ["tauri", "tauri-*", "@tauri-apps/**"],
-    },
-    {
       // helix-ui and helix-shell are released together and pinned to an exact version (docs/adr/0007-helix-ui.md).
-      groupName: "helix",
       matchManagers: ["npm"],
       matchPackageNames: ["@gravionlabs/helix-shell", "@gravionlabs/helix-ui"],
       rangeStrategy: "pin",

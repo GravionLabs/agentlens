@@ -709,6 +709,7 @@ mod tests {
             .into_iter()
             .enumerate()
             .map(|(i, kind)| Event {
+                agent_id: None,
                 at: Some(Timestamp::from_second(1_790_000_000 + i as i64).unwrap()),
                 kind,
             })
@@ -1464,6 +1465,7 @@ mod duplicate_tests {
         s.project_dir = Some(project.into());
         let events = (0..requests)
             .map(|_| Event {
+                agent_id: None,
                 at: None,
                 kind: EventKind::Usage(Usage::default()),
             })

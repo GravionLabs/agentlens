@@ -76,6 +76,14 @@ pub enum MarkerKind {
         from: String,
         to: String,
     },
+    /// The session delegated to an agent run (a subagent, a forked skill or a workflow run): one
+    /// marker per run, at its start. `duration_ms` is `None` for a run without an end.
+    AgentCall {
+        agent_type: Option<String>,
+        name: Option<String>,
+        depth: Option<u32>,
+        duration_ms: Option<u64>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -203,6 +211,25 @@ pub fn timeline(se: &SessionEvents, prices: &PriceTable) -> Timeline {
                 request,
                 at: e.at,
                 kind: MarkerKind::PermissionPrompt { wait_ms: p.wait_ms },
+            }),
+            EventKind::AgentRun {
+                agent_type,
+                name,
+                depth,
+                started_at,
+                ended_at,
+                ..
+            } => markers.push(Marker {
+                request,
+                at: Some(*started_at),
+                kind: MarkerKind::AgentCall {
+                    agent_type: agent_type.clone(),
+                    name: name.clone(),
+                    depth: *depth,
+                    duration_ms: ended_at.and_then(|end| {
+                        u64::try_from(end.as_millisecond() - started_at.as_millisecond()).ok()
+                    }),
+                },
             }),
             _ => {}
         }
@@ -463,5 +490,55 @@ mod tests {
             ["new", "old"]
         );
         assert_eq!(l[0].peak_tokens, 20);
+    }
+
+    #[test]
+    fn an_agent_run_gets_one_marker_at_its_start() {
+        let run = |ended: Option<&str>, name: Option<&str>| EventKind::AgentRun {
+            agent_id: "a1".into(),
+            parent_agent_id: None,
+            tool_use_id: None,
+            agent_type: Some("Explore".into()),
+            name: name.map(Into::into),
+            description: Some("secret".into()),
+            model: None,
+            depth: Some(1),
+            started_at: "2026-10-01T10:00:02Z".parse().unwrap(),
+            ended_at: ended.map(|t| t.parse().unwrap()),
+        };
+        let se = session(
+            "r",
+            vec![
+                (at("2026-10-01T10:00:01Z"), request(10, false)),
+                (
+                    at("2026-10-01T10:00:02Z"),
+                    run(Some("2026-10-01T10:00:14.300Z"), None),
+                ),
+                (at("2026-10-01T10:00:03Z"), run(None, Some("review"))),
+                (at("2026-10-01T10:00:04Z"), request(10, false)),
+            ],
+        );
+        let t = timeline(&se, &PriceTable::bundled());
+        assert_eq!(t.markers.len(), 2);
+        assert_eq!(t.markers[0].request, 1);
+        assert_eq!(t.markers[0].at, at("2026-10-01T10:00:02Z"));
+        assert_eq!(
+            t.markers[0].kind,
+            MarkerKind::AgentCall {
+                agent_type: Some("Explore".into()),
+                name: None,
+                depth: Some(1),
+                duration_ms: Some(12_300),
+            }
+        );
+        assert!(matches!(
+            &t.markers[1].kind,
+            MarkerKind::AgentCall { name: Some(n), duration_ms: None, .. } if n == "review"
+        ));
+        assert!(
+            !serde_json::to_string(&t.markers[0])
+                .unwrap()
+                .contains("secret")
+        );
     }
 }

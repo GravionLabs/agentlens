@@ -402,6 +402,28 @@ fn copilot_spans(spans: &[Value], sessions: &mut Sessions, skipped: &mut BTreeMa
         .iter()
         .filter_map(|s| Some((s.get("spanId")?.as_str()?, s)))
         .collect();
+    // The `invoke_agent` spans that become an `AgentRun` below, with their conversation id.
+    let runs: HashMap<&str, &str> = spans
+        .iter()
+        .filter_map(|s| {
+            let attrs = s.get("attributes")?;
+            let id = s.get("spanId")?.as_str()?;
+            let conversation = attrs
+                .get("gen_ai.conversation.id")?
+                .as_str()
+                .filter(|c| !c.is_empty())?;
+            (attrs.get("gen_ai.operation.name")?.as_str()? == "invoke_agent"
+                && agent_depth(id, &index) >= 2
+                && span_time(s.get("startTime")).is_some())
+            .then_some((id, conversation))
+        })
+        .collect();
+    // The run a span happened in: its nearest agent span, when that is a run of the same session.
+    let run_of = |span: &Value, conversation: &str| -> Option<String> {
+        let id = span.get("spanId").and_then(Value::as_str)?;
+        let agent = nearest_agent(id, &index)?;
+        (runs.get(agent) == Some(&conversation)).then(|| agent.to_owned())
+    };
     for span in spans {
         let attrs = span.get("attributes").unwrap_or(&Value::Null);
         let operation = attrs.get("gen_ai.operation.name").and_then(Value::as_str);
@@ -438,7 +460,7 @@ fn copilot_spans(spans: &[Value], sessions: &mut Sessions, skipped: &mut BTreeMa
                     count(attrs, "gen_ai.usage.cache_read.input_tokens"),
                     count(attrs, "gen_ai.usage.cache_write.input_tokens"),
                 );
-                se.push(
+                se.push_in(
                     // The local session store stamps a request when it ends.
                     end.or(start),
                     EventKind::Usage(Usage {
@@ -469,6 +491,7 @@ fn copilot_spans(spans: &[Value], sessions: &mut Sessions, skipped: &mut BTreeMa
                             None
                         },
                     }),
+                    run_of(span, id),
                 );
             }
             Some("execute_tool") => {
@@ -490,7 +513,7 @@ fn copilot_spans(spans: &[Value], sessions: &mut Sessions, skipped: &mut BTreeMa
                     }
                     _ => None,
                 };
-                se.push(
+                se.push_in(
                     start,
                     EventKind::ToolCall(ToolCall {
                         name: name.to_owned(),
@@ -498,6 +521,7 @@ fn copilot_spans(spans: &[Value], sessions: &mut Sessions, skipped: &mut BTreeMa
                         status,
                         duration_ms,
                     }),
+                    run_of(span, id),
                 );
             }
             Some("invoke_agent") => {
