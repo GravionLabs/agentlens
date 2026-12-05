@@ -1,6 +1,7 @@
 //! Analyzers turn normalized events into reports. They never see raw client data.
 
 pub mod advice;
+pub mod calls;
 pub mod compare;
 pub mod context;
 pub mod cost;

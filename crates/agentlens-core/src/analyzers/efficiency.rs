@@ -145,12 +145,12 @@ struct RoleAcc {
 /// What a run says about itself, merged from its `AgentRun` event and the info on its requests,
 /// whichever comes first.
 #[derive(Default)]
-struct RunInfo {
-    name: Option<String>,
-    phase: Option<String>,
+pub(crate) struct RunInfo {
+    pub(crate) name: Option<String>,
+    pub(crate) phase: Option<String>,
     /// From the `AgentRun` event; preferred over the one on the requests.
-    agent_type: Option<String>,
-    request_agent_type: Option<String>,
+    pub(crate) agent_type: Option<String>,
+    pub(crate) request_agent_type: Option<String>,
 }
 
 /// Keep a known value: the first non-blank one wins.
@@ -162,7 +162,7 @@ fn fill(slot: &mut Option<String>, value: &Option<String>) {
     }
 }
 
-fn role_of(info: &RunInfo) -> (String, RoleKind) {
+pub(crate) fn role_of(info: &RunInfo) -> (String, RoleKind) {
     if let Some(n) = &info.name {
         (n.clone(), RoleKind::Skill)
     } else if let Some(p) = &info.phase {
@@ -180,7 +180,7 @@ fn role_of(info: &RunInfo) -> (String, RoleKind) {
 
 /// The run info of every run of a session, keyed by agent id, merged from its `AgentRun` events and
 /// the info on its requests.
-fn run_infos(se: &SessionEvents) -> BTreeMap<&str, RunInfo> {
+pub(crate) fn run_infos(se: &SessionEvents) -> BTreeMap<&str, RunInfo> {
     let mut infos: BTreeMap<&str, RunInfo> = BTreeMap::new();
     for e in &se.events {
         match &e.kind {

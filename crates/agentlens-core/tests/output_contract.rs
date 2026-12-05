@@ -307,6 +307,78 @@ fn a_workflow_subagent_shows_its_agent_in_the_usage_events() {
     });
 }
 
+/// The call tree is a new analysis: a compatible change (an analysis was added). Its home holds a
+/// session with every kind of run: depth one and two (the second names the first), a forked skill, an
+/// old meta file, a run without a meta file and a workflow run with its subagent.
+#[test]
+fn the_call_tree_keeps_its_shape() {
+    let home = TempHome::new();
+    let slug = ".claude/projects/-work-demo";
+    home.copy_fixture(
+        "claude_code/main_with_subagent.jsonl",
+        &format!("{slug}/main.jsonl"),
+    );
+    for (path, meta) in [
+        ("agent-parent-1", Some("agent_depth1")),
+        ("agent-a2", Some("agent_depth2")),
+        ("agent-a3", Some("agent_forked_skill")),
+        ("agent-a4", Some("agent_old")),
+        ("agent-a5", None),
+        ("workflows/run-1/agent-w1", Some("workflow_subagent")),
+    ] {
+        home.copy_fixture(
+            "claude_code/subagent.jsonl",
+            &format!("{slug}/main/subagents/{path}.jsonl"),
+        );
+        if let Some(meta) = meta {
+            home.copy_fixture(
+                &format!("claude_code/{meta}.meta.json"),
+                &format!("{slug}/main/subagents/{path}.meta.json"),
+            );
+        }
+    }
+    let ctx = Context {
+        env: home.env(),
+        registry: default_registry(),
+    };
+    let answer = api::call_tree(&ctx, &Filters::default(), "claude-code", "main").unwrap();
+    insta::with_settings!({
+        description => "A new analysis (compatible). A change here changes the CLI JSON and the MCP tool: see the top of tests/output_contract.rs.",
+        omit_expression => true,
+    }, {
+        insta::assert_snapshot!("call_tree", text(&home, &answer));
+    });
+
+    // The nodes add up to the session, and nothing private is in the answer.
+    let root = &answer.data.root;
+    fn sum(n: &agentlens_core::analyzers::calls::CallNode) -> (u64, u64) {
+        n.children
+            .iter()
+            .map(sum)
+            .fold((n.requests, n.input), |a, b| (a.0 + b.0, a.1 + b.1))
+    }
+    let (requests, input) = sum(root);
+    let timeline = api::timeline(&ctx, &Filters::default(), "claude-code", "main").unwrap();
+    assert!(requests >= timeline.data.points.len() as u64);
+    assert!(input > 0);
+    let json = serde_json::to_string(&answer.data).unwrap();
+    for secret in ["toolu_0", "find things", "forked skill", "/secret/path"] {
+        assert!(!json.contains(secret), "{secret} leaked");
+    }
+    assert!(
+        root.children
+            .iter()
+            .any(|c| c.agent_id.as_deref() == Some("a5") && !c.linked)
+    );
+    let parent = root
+        .children
+        .iter()
+        .find(|c| c.agent_id.as_deref() == Some("parent-1"))
+        .unwrap();
+    assert_eq!(parent.children[0].agent_id.as_deref(), Some("a2"));
+    assert!(parent.children[0].linked);
+}
+
 /// The timeline of a session that delegated to a subagent has an `agent-call` marker. This is a
 /// compatible change (a marker kind was added): the `timeline` snapshot has no agent runs.
 #[test]

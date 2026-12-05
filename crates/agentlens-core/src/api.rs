@@ -12,6 +12,7 @@ use std::time::Duration;
 use crate::adapter::{Registry, SessionFilter};
 use crate::adapters::default_registry;
 use crate::analyzers::advice::AdviceReport;
+use crate::analyzers::calls::CallTree;
 use crate::analyzers::compare::CompareReport;
 use crate::analyzers::context::ContextReport;
 use crate::analyzers::cost::{CostReport, Grouping, WhatIfReport};
@@ -619,6 +620,21 @@ pub fn timeline(
         pipeline::session_timeline(&ctx.registry, &ctx.env, &filter, source, id, &prices)
             .ok_or_else(|| format!("session `{id}` not found"))?;
     answer(timeline, 0, Vec::new())
+}
+
+/// The call tree of one session (the session and source as for [`timeline`]).
+pub fn call_tree(
+    ctx: &Context,
+    f: &Filters,
+    source: &str,
+    id: &str,
+) -> Result<Answer<CallTree>, String> {
+    let source = Source::from_id(source).ok_or_else(|| format!("unknown source `{source}`"))?;
+    let (filter, _) = f.resolve(Timestamp::now())?;
+    let prices = load_prices(ctx)?;
+    let tree =
+        pipeline::session_call_tree(&ctx.registry, &ctx.env, &filter, &[source], id, &prices)?;
+    answer(tree, 0, Vec::new())
 }
 
 /// The options of the views that have them, as the views pass them to their analysis.

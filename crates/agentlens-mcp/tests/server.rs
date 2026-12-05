@@ -130,7 +130,7 @@ impl Drop for Client {
     }
 }
 
-const TOOLS: [&str; 13] = [
+const TOOLS: [&str; 14] = [
     "sources",
     "skills",
     "advice",
@@ -144,6 +144,7 @@ const TOOLS: [&str; 13] = [
     "trend",
     "sessions",
     "timeline",
+    "call_tree",
 ];
 
 #[test]
@@ -350,7 +351,10 @@ fn until_not_after_since_is_an_error_the_agent_can_read() {
 fn every_tool_answers_on_fixture_sessions() {
     let home = home();
     let mut client = Client::start(home.path());
-    for tool in TOOLS.iter().filter(|t| **t != "timeline") {
+    for tool in TOOLS
+        .iter()
+        .filter(|t| !["timeline", "call_tree"].contains(t))
+    {
         let result = client.call(tool, json!({"sources": ["claude-code"]}));
         assert_eq!(result["isError"], false, "{tool}: {result}");
         let data = &result["structuredContent"]["data"];
@@ -364,6 +368,19 @@ fn every_tool_answers_on_fixture_sessions() {
         json!({"sources": ["claude-code"], "source": first["source"], "id": first["id"]}),
     );
     assert_eq!(timeline["isError"], false, "{timeline}");
+    // The call tree of the same session: the main agent as the root.
+    let tree = client.call(
+        "call_tree",
+        json!({"sources": ["claude-code"], "source": first["source"], "id": first["id"]}),
+    );
+    assert_eq!(tree["isError"], false, "{tree}");
+    let root = &tree["structuredContent"]["data"]["root"];
+    assert_eq!(root["kind"], "main", "{tree}");
+    let missing = client.call(
+        "call_tree",
+        json!({"source": first["source"], "id": "nope"}),
+    );
+    assert_eq!(missing["isError"], true, "{missing}");
 }
 
 #[test]

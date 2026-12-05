@@ -353,6 +353,16 @@ impl AgentLensServer {
         let (source, id) = (q.source, q.id);
         self.run(move |c| api::timeline(c, &f, &source, &id)).await
     }
+
+    #[tool(
+        description = "The call tree of one session: the main agent, every agent run under the run that started it and forked skills named by their skill, each with its own requests, tokens and cost. A run whose caller is unknown hangs under the main agent with linked false.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn call_tree(&self, Parameters(q): Parameters<TimelineQuery>) -> CallToolResult {
+        let f = q.query.filters();
+        let (source, id) = (q.source, q.id);
+        self.run(move |c| api::call_tree(c, &f, &source, &id)).await
+    }
 }
 
 #[prompt_router]

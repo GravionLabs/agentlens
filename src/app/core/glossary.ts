@@ -63,6 +63,13 @@ export const GLOSSARY: GlossaryEntry[] = [
     long: "Subagents work in their own context. Their requests are counted separately from the main agent's, which is why context size only covers main-agent requests.",
   },
   {
+    id: "call-tree",
+    term: "Call tree",
+    group: "Basics",
+    short: "Which agent started which in one session.",
+    long: "The main agent is the root and every agent run hangs under the run that started it; a forked skill is named by its skill. A node shows its own requests, tokens and cost. A run whose caller is unknown hangs under the main agent and is marked `linked: false`. `agentlens flow --section calls --session ID`, the MCP tool `call_tree`.",
+  },
+  {
     id: "subagent-share",
     term: "Subagent share",
     group: "Cost",

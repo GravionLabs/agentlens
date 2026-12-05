@@ -567,3 +567,31 @@ pub fn session_timeline(
         .find(|s| s.session.id == id && s.session.source == source)
         .map(|s| timeline::timeline(&s, prices))
 }
+
+/// The call tree of the session `id`, searched in the sources of `only` (empty: all). An id that
+/// several sources have is an error: the caller names the source.
+pub fn session_call_tree(
+    registry: &Registry,
+    env: &Env,
+    filter: &SessionFilter,
+    only: &[Source],
+    id: &str,
+    prices: &crate::prices::PriceTable,
+) -> Result<crate::analyzers::calls::CallTree, String> {
+    let mut found: Vec<_> = registry
+        .sessions(env, filter, only)
+        .filter_map(Result::ok)
+        .filter(|s| s.session.id == id)
+        .collect();
+    match found.len() {
+        0 => Err(format!("session `{id}` not found")),
+        1 => Ok(crate::analyzers::calls::call_tree(&found.remove(0), prices)),
+        _ => {
+            let sources: Vec<_> = found.iter().map(|s| s.session.source.id()).collect();
+            Err(format!(
+                "session `{id}` exists in several sources ({}); choose one with --source",
+                sources.join(", ")
+            ))
+        }
+    }
+}

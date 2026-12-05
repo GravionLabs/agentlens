@@ -30,6 +30,10 @@ A source is one supported client: Claude Code, OpenCode, Copilot CLI or VS Code 
 
 Subagents work in their own context. Their requests are counted separately from the main agent's, which is why context size only covers main-agent requests.
 
+### Call tree
+
+The main agent is the root and every agent run hangs under the run that started it; a forked skill is named by its skill. A node shows its own requests, tokens and cost. A run whose caller is unknown hangs under the main agent and is marked `linked: false`. `agentlens flow --section calls --session ID`, the MCP tool `call_tree`.
+
 ### Trend
 
 A trend compares the current period with a comparison window and shows both values and the change between them. A change is “n/a” when either window has no sessions, and the percentage is “n/a” when the earlier value is 0. A change of an estimated value is an estimate.

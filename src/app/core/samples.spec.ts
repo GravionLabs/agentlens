@@ -13,10 +13,12 @@ import type {
   SourceOverview,
   TipsReport,
   Timeline,
+  CallTree,
   TrendReport,
   UnusedReport,
 } from "./types";
 import advice from "./samples/advice.json";
+import callTree from "./samples/call_tree.json";
 import cliTools from "./samples/cli_tools.json";
 import compare from "./samples/compare.json";
 import context from "./samples/context.json";
@@ -49,6 +51,7 @@ describe("samples from the backend", () => {
       compare as unknown as Answer<CompareReport>,
       sessions as unknown as Answer<SessionSummary[]>,
       timeline as unknown as Answer<Timeline>,
+      callTree as unknown as Answer<CallTree>,
       trend as unknown as Answer<TrendReport>,
     ];
     for (const a of answers) {
@@ -69,6 +72,10 @@ describe("samples from the backend", () => {
     const t = (timeline as unknown as Answer<Timeline>).data;
     expect(t.markers[0].kind.type).toBe("compaction");
     expect(t.points.length).toBeGreaterThan(0);
+    const tree = (callTree as unknown as Answer<CallTree>).data.root;
+    expect(tree.kind).toBe("main");
+    expect(tree.children.some((n) => n.kind === "forked-skill")).toBe(true);
+    expect(tree.children.some((n) => !n.linked)).toBe(true);
     const c = (cost as unknown as Answer<CostData>).data;
     expect(c.what_if?.target).toBe("claude-haiku-4-5");
     const o = (overview as unknown as Answer<SourceOverview[]>).data;
