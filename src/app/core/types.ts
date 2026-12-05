@@ -638,7 +638,14 @@ export type MarkerKind =
   | { type: "tool-error"; tool: string }
   | { type: "hook-failed"; hook: string }
   | { type: "permission-prompt"; wait_ms: number | null }
-  | { type: "model-switch"; from: string; to: string };
+  | { type: "model-switch"; from: string; to: string }
+  | {
+      type: "agent-call";
+      agent_type: string | null;
+      name: string | null;
+      depth: number | null;
+      duration_ms: number | null;
+    };
 
 export interface TimelineMarker {
   request: number;

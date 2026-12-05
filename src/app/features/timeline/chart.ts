@@ -62,6 +62,12 @@ export function markerLabel(kind: MarkerKind): string {
         : `permission prompt (${(kind.wait_ms / 1000).toFixed(1)} s)`;
     case "model-switch":
       return `model switch: ${kind.from} to ${kind.to}`;
+    case "agent-call": {
+      const depth = kind.depth !== null && kind.depth > 1 ? ` at depth ${kind.depth}` : "";
+      const duration =
+        kind.duration_ms === null ? "" : ` (${(kind.duration_ms / 1000).toFixed(1)} s)`;
+      return `agent call: ${kind.name ?? kind.agent_type ?? "agent"}${depth}${duration}`;
+    }
   }
 }
 
@@ -72,6 +78,7 @@ export const MARKER_COLORS: Record<MarkerKind["type"], string> = {
   "hook-failed": "var(--c-carry)",
   "permission-prompt": "var(--h-text-muted-color)",
   "model-switch": "var(--h-primary-color)",
+  "agent-call": "var(--c-follow)",
 };
 
 /** Markers sit between two requests: the x of the gap before request `request`. */
