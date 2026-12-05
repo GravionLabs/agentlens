@@ -5,10 +5,11 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
-## [Unreleased]
+## [0.16.1] — 2026-12-05
 
 ### Bug Fixes
 - **deps**: Match the npm Tauri packages to the locked crates (#635)
+- **ci**: Issues runs on pull_request instead of pull_request_target (#638) (#639)
 
 
 ## [0.16.0] — 2026-12-04
