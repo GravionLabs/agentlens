@@ -140,7 +140,10 @@ fn skills_context_and_flow_return_the_report_types_of_the_core() {
     );
 
     let flow = api::flow(&ctx, &claude()).unwrap();
-    assert_eq!(keys(&json(&flow)["data"]), ["errors", "growth", "hooks"]);
+    assert_eq!(
+        keys(&json(&flow)["data"]),
+        ["calls", "errors", "growth", "hooks"]
+    );
     assert_eq!(flow.data.growth.sessions[0].peak_tokens, 1060);
 }
 
@@ -368,6 +371,10 @@ fn json_samples_for_the_frontend_are_up_to_date() {
             .unwrap(),
         ),
         (
+            "calls",
+            serde_json::to_string_pretty(&api::flow(&tree_ctx, &claude()).unwrap()).unwrap(),
+        ),
+        (
             "cli_tools",
             serde_json::to_string_pretty(&cli_tools_sample()).unwrap(),
         ),
@@ -481,6 +488,7 @@ fn csv_exports_have_the_columns_of_the_cli() {
         ("growth", "source,session,project,model"),
         ("errors", "source,tool,calls,errors"),
         ("hooks", "source,hook,runs,failures"),
+        ("calls", "from,to,linked,runs,sessions"),
     ] {
         let options = ExportOptions {
             section: Some(section.into()),

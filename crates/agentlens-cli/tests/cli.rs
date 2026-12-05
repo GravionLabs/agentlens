@@ -2419,13 +2419,46 @@ fn flow_calls_prints_the_call_tree_of_one_session() {
 }
 
 #[test]
-fn flow_calls_needs_exactly_one_known_session() {
+fn flow_calls_over_a_period_prints_the_edges() {
     let home = home_with_runs();
+    let v = json(agentlens(&home).args(["flow", "--section", "calls", "--format", "json"]));
+    let edges = v["calls"]["edges"].as_array().unwrap();
+    assert!(
+        edges
+            .iter()
+            .any(|e| e["from"] == "main" && e["linked"] == true)
+    );
+    assert!(
+        edges
+            .iter()
+            .any(|e| e["from"] == "main" && e["linked"] == false)
+    );
+    assert!(edges.iter().any(|e| e["to"] == "review"));
+    assert!(v.get("growth").is_none());
+    let all = json(agentlens(&home).args(["flow", "--format", "json"]));
+    assert_eq!(all["calls"], v["calls"]);
+
     agentlens(&home)
         .args(["flow", "--section", "calls"])
         .assert()
+        .success()
+        .stdout(predicate::str::contains("Call graph"))
+        .stdout(predicate::str::contains("review"));
+    agentlens(&home)
+        .args(["flow", "--section", "calls", "--format", "csv"])
+        .assert()
+        .success()
+        .stdout(predicate::str::starts_with("from,to,linked,runs,sessions,"));
+    agentlens(&home)
+        .args(["flow", "--format", "csv"])
+        .assert()
         .failure()
-        .stderr(predicate::str::contains("--session"));
+        .stderr(predicate::str::contains("calls"));
+}
+
+#[test]
+fn flow_calls_with_a_session_needs_a_known_one() {
+    let home = home_with_runs();
     agentlens(&home)
         .args(["flow", "--section", "calls", "--session", "nope"])
         .assert()
@@ -2438,10 +2471,10 @@ fn flow_calls_needs_exactly_one_known_session() {
             "calls",
             "--session",
             "main",
-            "--session",
-            "basic",
+            "--format",
+            "csv",
         ])
         .assert()
         .failure()
-        .stderr(predicate::str::contains("--session"));
+        .stderr(predicate::str::contains("--format json"));
 }

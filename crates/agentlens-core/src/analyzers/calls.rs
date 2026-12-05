@@ -398,6 +398,11 @@ fn count_nodes(n: &CallNode) -> usize {
     1 + n.children.iter().map(count_nodes).sum::<usize>()
 }
 
+/// An agent or forked-skill run (not a detail node).
+fn is_run(n: &CallNode) -> bool {
+    matches!(n.kind, NodeKind::Agent | NodeKind::ForkedSkill)
+}
+
 fn is_detail(n: &CallNode) -> bool {
     matches!(n.kind, NodeKind::SkillLoad | NodeKind::ToolCalls)
 }
@@ -435,6 +440,124 @@ fn thin(n: &mut CallNode, all: bool) {
         }
     }
     n.children = out;
+}
+
+/// A node of the aggregated call graph: the main agent or a role.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct GraphNode {
+    /// `main` or the key of the efficiency roles table.
+    pub role: String,
+    pub kind: NodeKind,
+    /// Runs of this role started over the period (0 for the main agent).
+    pub runs: u64,
+}
+
+/// "Started": the runs of role `to` that a run of role `from` (or the main agent) started.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CallEdge {
+    pub from: String,
+    pub to: String,
+    /// `false` if the caller of the runs is unknown: the edge then leaves the main agent.
+    pub linked: bool,
+    pub runs: u64,
+    /// Sessions the edge occurred in.
+    pub sessions: u64,
+    /// Requests of the started runs (their own, not those of their callees).
+    pub requests: u64,
+    pub input: u64,
+    pub cache_read: u64,
+    pub cache_write: u64,
+    pub output: u64,
+    /// `true` if every request was measured.
+    pub measured: bool,
+    pub usd_measured: f64,
+    pub usd_estimated: f64,
+    pub unpriced_requests: u64,
+}
+
+/// The call graph over a period: roles as nodes, "started" edges between them.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct CallGraph {
+    pub nodes: Vec<GraphNode>,
+    /// Sorted by cost, then by runs.
+    pub edges: Vec<CallEdge>,
+}
+
+/// Aggregates the call trees of the sessions into one graph.
+pub fn call_graph(sessions: &[SessionEvents], prices: &PriceTable) -> CallGraph {
+    type Key = (String, String, bool);
+    let mut edges: BTreeMap<Key, CallEdge> = BTreeMap::new();
+    let mut kinds: BTreeMap<String, (NodeKind, u64)> = BTreeMap::new();
+
+    fn walk(p: &CallNode, edges: &mut BTreeMap<Key, CallEdge>, seen: &mut BTreeSet<Key>) {
+        for c in p.children.iter().filter(|c| is_run(c)) {
+            let key = (p.role.clone(), c.role.clone(), c.linked);
+            let e = edges.entry(key.clone()).or_insert_with(|| CallEdge {
+                from: key.0.clone(),
+                to: key.1.clone(),
+                linked: key.2,
+                runs: 0,
+                sessions: 0,
+                requests: 0,
+                input: 0,
+                cache_read: 0,
+                cache_write: 0,
+                output: 0,
+                measured: true,
+                usd_measured: 0.0,
+                usd_estimated: 0.0,
+                unpriced_requests: 0,
+            });
+            if seen.insert(key) {
+                e.sessions += 1;
+            }
+            e.runs += 1;
+            e.requests += c.requests;
+            e.input += c.input;
+            e.cache_read += c.cache_read;
+            e.cache_write += c.cache_write;
+            e.output += c.output;
+            e.measured &= c.measured;
+            e.usd_measured += c.usd_measured;
+            e.usd_estimated += c.usd_estimated;
+            e.unpriced_requests += c.unpriced_requests;
+            walk(c, edges, seen);
+        }
+    }
+
+    for se in sessions {
+        let tree = call_tree(se, prices);
+        walk(&tree.root, &mut edges, &mut BTreeSet::new());
+        fn count(n: &CallNode, kinds: &mut BTreeMap<String, (NodeKind, u64)>) {
+            for c in n.children.iter().filter(|c| is_run(c)) {
+                kinds.entry(c.role.clone()).or_insert((c.kind, 0)).1 += 1;
+                count(c, kinds);
+            }
+        }
+        count(&tree.root, &mut kinds);
+    }
+    let mut edges: Vec<CallEdge> = edges.into_values().collect();
+    let cost = |e: &CallEdge| e.usd_measured + e.usd_estimated;
+    edges.sort_by(|a, b| {
+        cost(b)
+            .total_cmp(&cost(a))
+            .then(b.runs.cmp(&a.runs))
+            .then_with(|| (&a.from, &a.to, !a.linked).cmp(&(&b.from, &b.to, !b.linked)))
+    });
+    let mut nodes = Vec::new();
+    if !edges.is_empty() {
+        nodes.push(GraphNode {
+            role: MAIN_ROLE.into(),
+            kind: NodeKind::Main,
+            runs: 0,
+        });
+    }
+    nodes.extend(
+        kinds
+            .into_iter()
+            .map(|(role, (kind, runs))| GraphNode { role, kind, runs }),
+    );
+    CallGraph { nodes, edges }
 }
 
 /// Siblings in the order of their start; a run without a start goes last.
@@ -718,5 +841,51 @@ mod tests {
             .filter_map(|c| c.count)
             .sum();
         assert_eq!(calls, 2 * MAX_NODES as u64);
+    }
+
+    #[test]
+    fn the_graph_sums_the_runs_on_edges() {
+        let mut se = SessionEvents::new(Session::new("s", Source::ClaudeCode));
+        for k in [
+            run("a", None, Some(1), "2026-10-01T12:00:00Z", None),
+            run(
+                "b",
+                Some("a"),
+                Some(2),
+                "2026-10-01T12:01:00Z",
+                Some("review"),
+            ),
+            run("c", None, None, "2026-10-01T12:02:00Z", None),
+            request(Some("a"), 4, true, Some(1.0)),
+            request(Some("b"), 6, true, Some(0.5)),
+            request(Some("c"), 2, true, Some(0.1)),
+        ] {
+            se.push(None, k);
+        }
+        let g = call_graph(&[se.clone(), se], &PriceTable::bundled());
+        assert_eq!(g.edges.len(), 3);
+        let first = &g.edges[0];
+        assert_eq!(
+            (first.from.as_str(), first.to.as_str(), first.linked),
+            ("main", "general-purpose", true)
+        );
+        assert_eq!(
+            (first.runs, first.sessions, first.requests, first.input),
+            (2, 2, 2, 8)
+        );
+        let unlinked = g.edges.iter().find(|e| !e.linked).unwrap();
+        assert_eq!(unlinked.from, "main");
+        let skill = g.edges.iter().find(|e| e.to == "review").unwrap();
+        assert_eq!(skill.from, "general-purpose");
+        assert!(call_graph(&[], &PriceTable::bundled()).edges.is_empty());
+    }
+
+    #[test]
+    fn the_graph_ignores_detail_nodes() {
+        let mut se = SessionEvents::new(Session::new("s", Source::ClaudeCode));
+        se.push(None, call("Read", true, None));
+        se.push(None, EventKind::Compaction);
+        let g = call_graph(&[se], &PriceTable::bundled());
+        assert!(g.edges.is_empty() && g.nodes.is_empty());
     }
 }

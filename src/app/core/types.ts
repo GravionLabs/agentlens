@@ -425,6 +425,7 @@ export interface FlowData {
     permissions: PermissionStats[];
     unavailable: Partial<Record<SourceId, number>>;
   };
+  calls: CallGraph;
 }
 
 /** Where the issue number of a session comes from, in the order they are tried. */
@@ -706,6 +707,38 @@ export interface CallTree {
   /** The number of nodes before thinning; null if the tree was not thinned. */
   thinned_from: number | null;
   root: CallNode;
+}
+
+/** A node of the call graph: the main agent or a role. */
+export interface GraphNode {
+  role: string;
+  kind: "main" | "agent" | "forked-skill";
+  /** Runs of this role started over the period. */
+  runs: number;
+}
+
+/** The runs of role `to` that `from` started (`linked: false`: the caller is unknown). */
+export interface CallEdge {
+  from: string;
+  to: string;
+  linked: boolean;
+  runs: number;
+  sessions: number;
+  requests: number;
+  input: number;
+  cache_read: number;
+  cache_write: number;
+  output: number;
+  measured: boolean;
+  usd_measured: number;
+  usd_estimated: number;
+  unpriced_requests: number;
+}
+
+/** Which agent or skill started which over a period (`flow.calls`), edges by cost. */
+export interface CallGraph {
+  nodes: GraphNode[];
+  edges: CallEdge[];
 }
 
 /** A newer release than the running application. */

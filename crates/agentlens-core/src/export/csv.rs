@@ -533,6 +533,48 @@ pub fn roles(rows: &[RoleRow]) -> Result<String, CsvError> {
     write(&header, body)
 }
 
+/// `flow --section calls`: one row per edge. Costs are empty without a price.
+pub fn calls(edges: &[crate::analyzers::calls::CallEdge]) -> Result<String, CsvError> {
+    let header = [
+        "from",
+        "to",
+        "linked",
+        "runs",
+        "sessions",
+        "requests",
+        "input_tokens",
+        "cache_read_tokens",
+        "cache_write_tokens",
+        "output_tokens",
+        "tokens_measured",
+        "usd_measured",
+        "usd_estimated",
+        "unpriced_requests",
+    ];
+    let rows = edges
+        .iter()
+        .map(|e| {
+            vec![
+                e.from.clone(),
+                e.to.clone(),
+                e.linked.to_string(),
+                e.runs.to_string(),
+                e.sessions.to_string(),
+                e.requests.to_string(),
+                e.input.to_string(),
+                e.cache_read.to_string(),
+                e.cache_write.to_string(),
+                e.output.to_string(),
+                e.measured.to_string(),
+                format!("{:.6}", e.usd_measured),
+                format!("{:.6}", e.usd_estimated),
+                e.unpriced_requests.to_string(),
+            ]
+        })
+        .collect();
+    write(&header, rows)
+}
+
 /// `flow --section hooks`.
 pub fn hooks(hooks: &[HookStats]) -> Result<String, CsvError> {
     let header = [
