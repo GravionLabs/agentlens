@@ -315,6 +315,138 @@ fn a_workflow_subagent_shows_its_agent_in_the_usage_events() {
     });
 }
 
+/// `flow` gains `calls`: a compatible change (a field was added). Its snapshot is the call graph
+/// over the home with subagents of the call tree.
+#[test]
+fn the_call_graph_keeps_its_shape() {
+    let home = TempHome::new();
+    let slug = ".claude/projects/-work-demo";
+    home.copy_fixture(
+        "claude_code/main_with_subagent.jsonl",
+        &format!("{slug}/main.jsonl"),
+    );
+    for (path, meta) in [
+        ("agent-parent-1", Some("agent_depth1")),
+        ("agent-a2", Some("agent_depth2")),
+        ("agent-a3", Some("agent_forked_skill")),
+        ("agent-a4", Some("agent_old")),
+        ("agent-a5", None),
+        ("workflows/run-1/agent-w1", Some("workflow_subagent")),
+    ] {
+        home.copy_fixture(
+            "claude_code/subagent.jsonl",
+            &format!("{slug}/main/subagents/{path}.jsonl"),
+        );
+        if let Some(meta) = meta {
+            home.copy_fixture(
+                &format!("claude_code/{meta}.meta.json"),
+                &format!("{slug}/main/subagents/{path}.meta.json"),
+            );
+        }
+    }
+    let ctx = Context {
+        env: home.env(),
+        registry: default_registry(),
+    };
+    let answer = api::flow(&ctx, &Filters::default()).unwrap();
+    insta::with_settings!({
+        description => "flow.calls (compatible: a field was added). A change here changes the CLI JSON, the MCP tool and the application.",
+        omit_expression => true,
+    }, {
+        insta::assert_snapshot!("flow_calls", text(&home, &answer));
+    });
+    let edges = &answer.data.calls.edges;
+    assert!(edges.iter().any(|e| e.from == "main" && e.linked));
+    assert!(edges.iter().any(|e| e.from == "main" && !e.linked));
+    assert!(edges.iter().any(|e| e.to == "review"));
+}
+
+/// Over the fixtures of all sources each one that has runs contributes its edges, per source and as
+/// a sum, and VS Code Copilot contributes none. The cost of the edges into a role is that role's row
+/// of `efficiency --section roles`.
+#[test]
+fn the_call_graph_aggregates_the_runs_of_every_source() {
+    use agentlens_core::adapters::registry_with_otel;
+    use rusqlite::Connection;
+
+    let home = TempHome::new();
+    let slug = ".claude/projects/-work-demo";
+    home.copy_fixture(
+        "claude_code/main_with_subagent.jsonl",
+        &format!("{slug}/main.jsonl"),
+    );
+    home.copy_fixture(
+        "claude_code/subagent.jsonl",
+        &format!("{slug}/main/subagents/agent-parent-1.jsonl"),
+    );
+    home.copy_fixture(
+        "claude_code/agent_depth1.meta.json",
+        &format!("{slug}/main/subagents/agent-parent-1.meta.json"),
+    );
+    home.copy_fixture(
+        "copilot_cli/with_store.jsonl",
+        ".copilot/session-state/cp-1/events.jsonl",
+    );
+    home.copy_fixture(
+        "vscode_copilot/session.json",
+        ".config/Code/User/workspaceStorage/ws1/chatSessions/vs-1.json",
+    );
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    let db = home.path().join(".local/share/opencode/opencode.db");
+    std::fs::create_dir_all(db.parent().unwrap()).unwrap();
+    let conn = Connection::open(&db).unwrap();
+    for name in ["schema.sql", "session.sql"] {
+        conn.execute_batch(&std::fs::read_to_string(fixtures.join("opencode").join(name)).unwrap())
+            .unwrap();
+    }
+    drop(conn);
+    let ctx = Context {
+        env: home.env(),
+        registry: registry_with_otel(vec![fixtures.join("otel/copilot_cli.jsonl")]),
+    };
+    let edges = |sources: &[&str]| {
+        let filters = Filters {
+            sources: sources.iter().map(|s| s.to_string()).collect(),
+            ..all()
+        };
+        api::flow(&ctx, &filters).unwrap().data.calls.edges
+    };
+    for source in ["claude-code", "opencode", "copilot-cli", "otel"] {
+        let found = edges(&[source]);
+        assert!(!found.is_empty(), "{source} contributes edges");
+        assert!(found.iter().all(|e| e.runs > 0));
+    }
+    assert!(
+        edges(&["vscode-copilot"]).is_empty(),
+        "VS Code Copilot has no runs"
+    );
+    let every = edges(&[]);
+    // An OpenTelemetry export of a Copilot CLI session merges into the local copy of that session,
+    // so the sources do not simply add up; none of them is lost.
+    let total =
+        |e: &[agentlens_core::analyzers::calls::CallEdge]| e.iter().map(|e| e.runs).sum::<u64>();
+    for source in ["claude-code", "opencode", "copilot-cli", "otel"] {
+        assert!(total(&every) >= total(&edges(&[source])), "{source}");
+    }
+    // The edges into a role cost what the role's row in the roles table costs.
+    let roles = api::efficiency(&ctx, &all(), "session").unwrap().data.roles;
+    let mut compared = 0;
+    for row in roles
+        .iter()
+        .filter(|r| every.iter().any(|e| e.to == r.role))
+    {
+        let into: f64 = every
+            .iter()
+            .filter(|e| e.to == row.role)
+            .map(|e| e.usd_measured + e.usd_estimated)
+            .sum();
+        let usd = row.usd.unwrap_or(0.0);
+        assert!((into - usd).abs() < 1e-9, "{}: {into} vs {usd}", row.role);
+        compared += 1;
+    }
+    assert!(compared > 0);
+}
+
 /// The call tree is a new analysis: a compatible change (an analysis was added). Its home holds a
 /// session with every kind of run: depth one and two (the second names the first), a forked skill, an
 /// old meta file, a run without a meta file and a workflow run with its subagent.

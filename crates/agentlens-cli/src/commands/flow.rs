@@ -1,5 +1,5 @@
 use agentlens_core::adapter::{Registry, SessionFilter};
-use agentlens_core::analyzers::calls::{CallNode, NodeKind};
+use agentlens_core::analyzers::calls::{CallEdge, CallNode, NodeKind};
 use agentlens_core::analyzers::flow::{HooksReport, RetryLoop, SessionGrowth, ToolErrors};
 use agentlens_core::env::Env;
 use agentlens_core::export;
@@ -300,21 +300,95 @@ fn print_tree(n: &CallNode, prefix: &str, last: Option<bool>, display: output::D
     }
 }
 
+fn edges_table(edges: &[CallEdge], top: usize, display: output::Display) {
+    println!("Call graph");
+    let rows = edges
+        .iter()
+        .take(shown(top, edges.len()))
+        .map(|e| {
+            let est = if e.measured { "" } else { "~" };
+            let usd = e.usd_measured + e.usd_estimated;
+            let cost = if e.unpriced_requests > 0 && usd == 0.0 {
+                "n/a".to_owned()
+            } else {
+                format!("{}${usd:.4}", if e.usd_estimated > 0.0 { "~" } else { "" })
+            };
+            vec![
+                e.from.clone(),
+                e.to.clone(),
+                if e.linked { "yes" } else { "no" }.to_owned(),
+                output::number(e.runs),
+                output::number(e.sessions),
+                output::number(e.requests),
+                format!("{est}{}", display.count(e.input)),
+                format!("{est}{}", display.count(e.cache_read)),
+                format!("{est}{}", display.count(e.cache_write)),
+                format!("{est}{}", display.count(e.output)),
+                cost,
+            ]
+        })
+        .collect();
+    println!(
+        "{}",
+        output::table(
+            &[
+                "from",
+                "to",
+                "linked",
+                "runs",
+                "sessions",
+                "requests",
+                "input",
+                "cache read",
+                "cache write",
+                "output",
+                "cost",
+            ],
+            rows,
+            3
+        )
+    );
+    println!(
+        "An edge is the runs of `to` that `from` started (the main agent or a role); figures are those of the started runs only. ~ = estimated; `linked: no` = the caller is unknown, so the runs hang under the main agent."
+    );
+    more(top, edges.len());
+}
+
 fn calls(
     registry: &Registry,
     env: &Env,
     filter: &SessionFilter,
     only: &[Source],
+    roles: &[String],
+    top: usize,
     display: output::Display,
 ) -> Result<()> {
-    let [id] = filter.session.as_slice() else {
-        bail!("--section calls shows one session: choose it with --session ID");
-    };
-    if display.format == Format::Csv {
-        bail!("--format csv is not available for --section calls; use --format json");
-    }
     let prices = agentlens_core::prices::load(env, None)
         .map_err(|e| anyhow::anyhow!("cannot load prices: {e}"))?;
+    let [id] = filter.session.as_slice() else {
+        let run = flow_run(registry, env, filter, only, roles, &prices);
+        match display.format {
+            Format::Json => println!(
+                "{}",
+                serde_json::to_string_pretty(&json!({ "calls": run.calls }))?
+            ),
+            Format::Csv => print!("{}", export::csv::calls(&run.calls.edges)?),
+            Format::Table => edges_table(&run.calls.edges, top, display),
+        }
+        if run.warnings > 0 {
+            eprintln!(
+                "{} warnings while reading sessions (run `agentlens scan` for details)",
+                run.warnings
+            );
+        }
+        for e in &run.errors {
+            eprintln!("error: {e}");
+        }
+        return Ok(());
+    };
+    if display.format == Format::Csv {
+        bail!("--format csv is not available for one session; use --format json");
+    }
     let tree =
         session_call_tree(registry, env, filter, only, id, &prices).map_err(anyhow::Error::msg)?;
     if display.format == Format::Json {
@@ -348,12 +422,14 @@ pub fn run(
     display: output::Display,
 ) -> Result<()> {
     if section == FlowSection::Calls {
-        return calls(registry, env, filter, only, display);
+        return calls(registry, env, filter, only, roles, top, display);
     }
     if display.format == Format::Csv && section == FlowSection::All {
-        bail!("--format csv holds one table; choose it with --section growth|errors|hooks");
+        bail!("--format csv holds one table; choose it with --section growth|errors|hooks|calls");
     }
-    let run: FlowRun = flow_run(registry, env, filter, only, roles);
+    let prices = agentlens_core::prices::load(env, None)
+        .map_err(|e| anyhow::anyhow!("cannot load prices: {e}"))?;
+    let run: FlowRun = flow_run(registry, env, filter, only, roles, &prices);
     let want = |s: FlowSection| section == FlowSection::All || section == s;
 
     match display.format {
@@ -367,6 +443,9 @@ pub fn run(
             }
             if want(FlowSection::Hooks) {
                 v.insert("hooks".into(), json!(run.hooks));
+            }
+            if section == FlowSection::All {
+                v.insert("calls".into(), json!(run.calls));
             }
             println!("{}", serde_json::to_string_pretty(&v)?);
         }

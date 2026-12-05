@@ -492,15 +492,19 @@ pub struct FlowData {
     pub growth: GrowthReport,
     pub errors: ErrorReport,
     pub hooks: HooksReport,
+    /// Which agent or skill started which, over the period.
+    pub calls: crate::analyzers::calls::CallGraph,
 }
 
 pub fn flow(ctx: &Context, f: &Filters) -> Result<Answer<FlowData>, String> {
     let (filter, only) = f.resolve(Timestamp::now())?;
-    let run = pipeline::flow_run(&ctx.registry, &ctx.env, &filter, &only, &f.roles);
+    let prices = load_prices(ctx)?;
+    let run = pipeline::flow_run(&ctx.registry, &ctx.env, &filter, &only, &f.roles, &prices);
     let data = FlowData {
         growth: run.growth,
         errors: run.tool_errors,
         hooks: run.hooks,
+        calls: run.calls,
     };
     answer(data, run.warnings, run.errors)
 }
@@ -810,6 +814,7 @@ pub fn export(
                 "growth" => csv_export::growth(&a.data.growth.sessions),
                 "errors" => csv_export::errors(&a.data.errors.tools),
                 "hooks" => csv_export::hooks(&a.data.hooks.hooks),
+                "calls" => csv_export::calls(&a.data.calls.edges),
                 other => return Err(format!("unknown section `{other}`")),
             };
             csv_file(view, content, a.warnings, a.errors)

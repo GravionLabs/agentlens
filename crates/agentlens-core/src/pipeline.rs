@@ -336,6 +336,7 @@ pub struct FlowRun {
     pub growth: GrowthReport,
     pub tool_errors: ErrorReport,
     pub hooks: HooksReport,
+    pub calls: crate::analyzers::calls::CallGraph,
     pub warnings: u64,
     pub errors: Vec<String>,
 }
@@ -364,6 +365,7 @@ pub fn flow_run(
     filter: &SessionFilter,
     only: &[Source],
     roles: &[String],
+    prices: &crate::prices::PriceTable,
 ) -> FlowRun {
     let mut sessions: Vec<SessionEvents> = Vec::new();
     let mut errors = Vec::new();
@@ -378,6 +380,7 @@ pub fn flow_run(
         growth: flow::growth(&sessions),
         tool_errors: flow::errors(&sessions),
         hooks: flow::hooks(&sessions),
+        calls: crate::analyzers::calls::call_graph(&sessions, prices),
         warnings: sessions.iter().map(|s| s.warnings.len() as u64).sum(),
         errors,
     }

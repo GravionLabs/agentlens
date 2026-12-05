@@ -70,6 +70,13 @@ export const GLOSSARY: GlossaryEntry[] = [
     long: "The main agent is the root and every agent run hangs under the run that started it; a forked skill is named by its skill. A node shows its own requests, tokens and cost. A run whose caller is unknown hangs under the main agent and is marked `linked: false`. `agentlens flow --section calls --session ID`, the MCP tool `call_tree`.",
   },
   {
+    id: "call-graph",
+    term: "Call graph",
+    group: "Basics",
+    short: "Which agent or skill started which, how often and at what cost, over a period.",
+    long: "A node is the main agent or a role (the key of the efficiency roles table). An edge goes from the role that started runs to the role of those runs and carries their count, the sessions it occurred in, and their own requests, tokens and cost (measured and estimated apart). A run whose caller is unknown sits on an edge from the main agent marked `linked: false`. Sorted by cost. `agentlens flow --section calls`, the `calls` field of the MCP tool `flow`.",
+  },
+  {
     id: "subagent-share",
     term: "Subagent share",
     group: "Cost",
