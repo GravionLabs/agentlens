@@ -1067,3 +1067,53 @@ fn edits_writes_and_reads_are_files_touched_one_event_per_call() {
     let files = agentlens_core::analyzers::flow::files(&se).unwrap();
     assert_eq!((files.written, files.read, files.measured), (3, 3, false));
 }
+
+fn agent_calls(home: &TempHome) -> Vec<(u64, agentlens_core::analyzers::timeline::MarkerKind)> {
+    let se = read_all(home).remove(0);
+    agentlens_core::analyzers::timeline::timeline(
+        &se,
+        &agentlens_core::prices::PriceTable::bundled(),
+    )
+    .markers
+    .into_iter()
+    .filter(|m| {
+        matches!(
+            m.kind,
+            agentlens_core::analyzers::timeline::MarkerKind::AgentCall { .. }
+        )
+    })
+    .map(|m| (m.request, m.kind))
+    .collect()
+}
+
+#[test]
+fn the_timeline_marks_where_the_session_delegated() {
+    use agentlens_core::analyzers::timeline::MarkerKind::AgentCall;
+    let home = session_with(&[("agent-a1", Some("claude_code/agent_depth1.meta.json"))]);
+    let calls = agent_calls(&home);
+    assert_eq!(calls.len(), 1);
+    assert_eq!(calls[0].0, 1, "between the two main-agent requests");
+    assert!(matches!(
+        &calls[0].1,
+        AgentCall { agent_type: Some(t), depth: Some(1), duration_ms: Some(2000), .. } if t == "general-purpose"
+    ));
+
+    let forked = session_with(&[("agent-a3", Some("claude_code/agent_forked_skill.meta.json"))]);
+    assert!(matches!(
+        &agent_calls(&forked)[0].1,
+        AgentCall { name: Some(n), .. } if n == "review"
+    ));
+
+    let bare = session_with(&[("agent-a5", None)]);
+    assert!(matches!(
+        agent_calls(&bare)[0].1,
+        AgentCall {
+            agent_type: None,
+            name: None,
+            depth: None,
+            ..
+        }
+    ));
+
+    assert!(agent_calls(&session_with(&[])).is_empty());
+}

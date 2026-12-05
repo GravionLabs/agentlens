@@ -378,3 +378,37 @@ fn the_call_tree_keeps_its_shape() {
     assert_eq!(parent.children[0].agent_id.as_deref(), Some("a2"));
     assert!(parent.children[0].linked);
 }
+
+/// The timeline of a session that delegated to a subagent has an `agent-call` marker. This is a
+/// compatible change (a marker kind was added): the `timeline` snapshot has no agent runs.
+#[test]
+fn the_timeline_of_a_session_with_a_subagent_has_an_agent_call_marker() {
+    let home = TempHome::new();
+    let slug = ".claude/projects/-work-demo";
+    home.copy_fixture(
+        "claude_code/main_with_subagent.jsonl",
+        &format!("{slug}/main.jsonl"),
+    );
+    home.copy_fixture(
+        "claude_code/subagent.jsonl",
+        &format!("{slug}/main/subagents/agent-a1.jsonl"),
+    );
+    home.copy_fixture(
+        "claude_code/agent_depth1.meta.json",
+        &format!("{slug}/main/subagents/agent-a1.meta.json"),
+    );
+    let ctx = Context {
+        env: home.env(),
+        registry: default_registry(),
+    };
+    let body = text(
+        &home,
+        &api::timeline(&ctx, &claude(), "claude-code", "main").unwrap(),
+    );
+    insta::with_settings!({
+        description => "The agent-call marker (compatible: a marker kind was added).",
+        omit_expression => true,
+    }, {
+        insta::assert_snapshot!("timeline_agent_call", body);
+    });
+}

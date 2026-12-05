@@ -237,4 +237,4 @@ The table has the columns group, figure, before, after, change and change %; the
 
 ## Timeline
 
-The application (and the `timeline` tool of the MCP server) shows the context size of every request of one session, with its compactions, tool errors, failed hooks, permission prompts and model switches. Every point carries the model of its request (the request's model, else the session's), and a model switch is a marker where two consecutive main-agent requests ran on different models. There is no CLI command for it.
+The application (and the `timeline` tool of the MCP server) shows the context size of every request of one session, with its compactions, tool errors, failed hooks, permission prompts, model switches and agent calls. Every point carries the model of its request (the request's model, else the session's), and a model switch is a marker where two consecutive main-agent requests ran on different models. An agent call is a marker where the session delegated to an agent run (a subagent, a forked skill or a workflow run), one per run, with its type or name, its depth and its duration when the run has an end. There is no CLI command for it.

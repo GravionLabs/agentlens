@@ -27,6 +27,7 @@ const MARKER_LEGEND = [
   { label: "hook failed", color: MARKER_COLORS["hook-failed"] },
   { label: "permission prompt", color: MARKER_COLORS["permission-prompt"] },
   { label: "model switch", color: MARKER_COLORS["model-switch"] },
+  { label: "agent call", color: MARKER_COLORS["agent-call"] },
 ];
 
 @Component({
