@@ -664,7 +664,7 @@ export interface Timeline {
 export interface CallNode {
   /** null for the main agent. */
   agent_id: string | null;
-  kind: "main" | "agent" | "forked-skill";
+  kind: "main" | "agent" | "forked-skill" | "skill-load" | "compaction" | "tool-calls";
   /** The key of the efficiency roles table. */
   role: string;
   agent_type: string | null;
@@ -686,6 +686,16 @@ export interface CallNode {
   usd_measured: number;
   usd_estimated: number;
   unpriced_requests: number;
+  /** Detail nodes: the tool or skill name; absent on a merged summary node. */
+  name?: string;
+  /** Detail nodes: the number of calls or loads. */
+  count?: number;
+  /** `tool-calls`: the failed calls. */
+  failed?: number;
+  /** `skill-load`: how the skill was started; absent on a merged node. */
+  trigger?: "model" | "user" | "nested";
+  /** `skill-load`: the estimated tokens of the content (never measured). */
+  tokens_estimated?: number;
   children: CallNode[];
 }
 
@@ -693,6 +703,8 @@ export interface CallNode {
 export interface CallTree {
   source: string;
   session: string;
+  /** The number of nodes before thinning; null if the tree was not thinned. */
+  thinned_from: number | null;
   root: CallNode;
 }
 

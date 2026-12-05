@@ -2390,8 +2390,22 @@ fn flow_calls_prints_the_call_tree_of_one_session() {
     let root = &v["call_tree"]["root"];
     assert_eq!(root["kind"], "main");
     let kids = root["children"].as_array().unwrap();
-    assert_eq!(kids.len(), 3, "{v}");
+    let runs = || kids.iter().filter(|k| k["agent_id"].is_string());
+    assert_eq!(runs().count(), 3, "{v}");
     assert!(kids.iter().any(|k| k["kind"] == "forked-skill"));
+    // The detail nodes: the main agent's call under the root, a subagent's under its node.
+    assert!(
+        kids.iter()
+            .any(|k| k["kind"] == "tool-calls" && k["name"] == "Task" && k["count"] == 1)
+    );
+    assert!(runs().all(|k| {
+        k["children"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| c["kind"] == "tool-calls" && c["name"] == "Grep")
+    }));
+    assert!(v["call_tree"]["thinned_from"].is_null());
     assert!(kids.iter().any(|k| k["linked"] == false));
     assert!(v.get("growth").is_none());
 
@@ -2400,6 +2414,7 @@ fn flow_calls_prints_the_call_tree_of_one_session() {
         .assert()
         .success()
         .stdout(predicate::str::contains("forked-skill review"))
+        .stdout(predicate::str::contains("Grep x1"))
         .stdout(predicate::str::contains("linked: false"));
 }
 

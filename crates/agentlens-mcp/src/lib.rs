@@ -355,7 +355,7 @@ impl AgentLensServer {
     }
 
     #[tool(
-        description = "The call tree of one session: the main agent, every agent run under the run that started it and forked skills named by their skill, each with its own requests, tokens and cost. A run whose caller is unknown hangs under the main agent with linked false.",
+        description = "The call tree of one session: the main agent, every agent run under the run that started it and forked skills named by their skill, each with its own requests, tokens and cost. A run whose caller is unknown hangs under the main agent with linked false. Under each agent, detail nodes in order: skill-load (name, trigger, tokens_estimated), compaction and tool-calls (name, count, failed, duration_ms) for consecutive calls of one tool; they carry no requests or cost. thinned_from says how many nodes a long tree had before it was thinned.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     async fn call_tree(&self, Parameters(q): Parameters<TimelineQuery>) -> CallToolResult {
