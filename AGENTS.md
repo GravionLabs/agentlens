@@ -12,6 +12,7 @@ client files ─► Adapter ─► normalized events ─► Analyzer ─► repo
 - **Analyzer** (`agentlens-core/src/analyzers/`): consumes normalized events (and the skill inventory), never raw client data.
 - **CLI** (`agentlens-cli`): argument parsing and output formatting only. Logic belongs in `agentlens-core`.
 - `agentlens-core` has no UI or terminal dependencies, so other tools can embed it.
+- The Raycast extension (`raycast/`, a separate npm package outside the pnpm workspace) reads the CLI's JSON only and has its own tooling and CI job; see [ADR 0010](docs/adr/0010-raycast-extension.md).
 
 ### Rules
 
