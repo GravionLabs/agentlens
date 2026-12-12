@@ -2,7 +2,7 @@ Extends: node_modules/@gravionlabs/helix-ui/styleguide/STYLEGUIDE.md
 
 # UI style guide
 
-Binding for every UI change of the application (`src`). Read the base guide named above first (installed by `pnpm install`; [helix-ui 22.12.0](https://github.com/GravionLabs/helix/blob/v22.12.0/docs/styleguide/STYLEGUIDE.md)), then this file. This file holds only the rules of AgentLens and its deviations; where it says nothing, the base applies. A deviation not listed here needs a reason in the PR. The standalone report (`crates/agentlens-core/assets/report.html`) is not covered.
+Binding for every UI change of the application (`src`). Read the base guide named above first (installed by `pnpm install`; [helix-ui 23.1.2](https://github.com/GravionLabs/helix/blob/v23.1.2/docs/styleguide/STYLEGUIDE.md)), then this file. This file holds only the rules of AgentLens and its deviations; where it says nothing, the base applies. A deviation not listed here needs a reason in the PR. The standalone report (`crates/agentlens-core/assets/report.html`) is not covered.
 
 ## Color
 
