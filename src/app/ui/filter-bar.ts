@@ -25,20 +25,20 @@ import { SOURCES, type Answer, type EfficiencyReport, type SourceId } from "../c
   imports: [HxSelect, HxMultiSelect, HxInput, HxDateTimeRangePicker, HxSwitch],
   templateUrl: "./filter-bar.html",
   styles: `
-    /* A topbar action in the page header: it takes the free width there. */
+    /* In the toolbar of the shell: it takes the free width there. */
     :host {
       display: block;
       flex: 1 1 auto;
       min-width: 0;
       container-type: inline-size;
     }
-    /* The page header has a fixed height: one row that shrinks, never wraps. */
+    /* The toolbar is one row: the bar shrinks, never wraps. */
     .bar {
       display: flex;
       flex-wrap: nowrap;
       align-items: center;
       gap: var(--h-space-2, 8px);
-      /* Where the fields do not fit side by side, the row scrolls inside the header. */
+      /* Where the fields do not fit side by side, the row scrolls inside the toolbar. */
       overflow-x: auto;
       padding: 3px;
       scrollbar-width: thin;
@@ -59,10 +59,10 @@ import { SOURCES, type Answer, type EfficiencyReport, type SourceId } from "../c
       min-width: 11rem;
     }
     /*
-     * The header height is fixed, so the bar cannot wrap. Where the fields no longer fit side by
+     * The toolbar is one row, so the bar cannot wrap. Where the fields no longer fit side by
      * side (the custom period adds two more), they give up their minimum widths and shrink
      * together, and the switch drops its text: nothing is clipped or overlaps. The container is
-     * the bar itself, not the window (it shares the header with the nav rail, the title and the
+     * the bar itself, not the window (it shares the toolbar with the
      * refresh button), so the directory field keeps its 16rem minimum here: its placeholder
      * stays whole at a 1280 px window and the other fields shrink around it.
      */
@@ -90,7 +90,7 @@ import { SOURCES, type Answer, type EfficiencyReport, type SourceId } from "../c
       min-width: 14rem;
       max-width: 24rem;
     }
-    /* Below the page header, so it never changes the header height. */
+    /* Below the toolbar, so it never changes the toolbar height. */
     .error {
       position: fixed;
       top: calc(var(--helix-topbar-height, 3rem) + 2 * var(--helix-panel-gap, 4px) + 4px);
@@ -112,7 +112,7 @@ import { SOURCES, type Answer, type EfficiencyReport, type SourceId } from "../c
       font-size: var(--h-font-size-sm);
       white-space: nowrap;
     }
-    /* The fields keep their labels for assistive technology; the header has no room to show them. */
+    /* The fields keep their labels for assistive technology; the toolbar has no room to show them. */
     label:not(.compare) {
       position: absolute;
       width: 1px;

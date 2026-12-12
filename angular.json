@@ -29,6 +29,8 @@
               "node_modules/@gravionlabs/helix-ui/tokens.css",
               "node_modules/@gravionlabs/helix-ui/styles.css",
               "node_modules/@gravionlabs/helix-shell/styles.css",
+              "node_modules/@gravionlabs/helix-app/styles.css",
+              "node_modules/@gravionlabs/helix-app/frame.css",
               "src/styles.css",
               "src/styles/chart-colors.css",
               "src/helix-theme.css"

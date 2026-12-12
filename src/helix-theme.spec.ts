@@ -3,10 +3,17 @@ import { describe, expect, it } from "vitest";
 
 const read = (path: string) => readFileSync(path, "utf8");
 const theme = read("src/helix-theme.css");
-const tokens = read("node_modules/@gravionlabs/helix-ui/tokens.css");
-const shell = read("node_modules/@gravionlabs/helix-shell/styles.css");
 const styles = read("src/styles.css");
 const chart = read("src/styles/chart-colors.css");
+
+/** The global style sheets the build loads, in order (`angular.json`). */
+const loaded: string[] = JSON.parse(read("angular.json")).projects.agentlens.architect.build.options
+  .styles;
+/** The style sheets of the libraries: they define the tokens the app may read and override. */
+const library = loaded
+  .filter((path) => path.startsWith("node_modules/"))
+  .map(read)
+  .join("\n");
 
 /** The global style sheets and the TypeScript of the app (the component styles are inline). */
 const sources = [
@@ -27,8 +34,22 @@ const findings = (pattern: RegExp) =>
   );
 
 describe("helix theme", () => {
+  it("loads helix-ui, then helix-shell and the styles and frame of helix-app, then the app's sheets", () => {
+    const at = (path: string) => loaded.indexOf(path);
+    const ui = at("node_modules/@gravionlabs/helix-ui/styles.css");
+    const app = at("node_modules/@gravionlabs/helix-app/styles.css");
+    const frame = at("node_modules/@gravionlabs/helix-app/frame.css");
+    expect(at("node_modules/@gravionlabs/helix-ui/tokens.css")).toBeGreaterThanOrEqual(0);
+    expect(ui).toBeGreaterThanOrEqual(0);
+    expect(at("node_modules/@gravionlabs/helix-shell/styles.css")).toBeGreaterThan(ui);
+    expect(app).toBeGreaterThan(ui);
+    expect(frame).toBeGreaterThan(app);
+    expect(at("src/styles.css")).toBeGreaterThan(frame);
+    expect(loaded.at(-1)).toBe("src/helix-theme.css");
+  });
+
   it("overrides only tokens that helix defines (a typo would silently do nothing)", () => {
-    const known = new Set([...declared(tokens), ...declared(shell)]);
+    const known = declared(library);
     expect([...declared(theme)].filter((name) => !known.has(name))).toEqual([]);
   });
 
@@ -41,7 +62,7 @@ describe("helix theme", () => {
   });
 
   it("reads only tokens that helix or the chart series define", () => {
-    const known = new Set([...declared(tokens), ...declared(shell), ...declared(chart)]);
+    const known = new Set([...declared(library), ...declared(chart)]);
     const unknown = sources.flatMap((file) =>
       used(read(file))
         .filter((name) => !known.has(name))
