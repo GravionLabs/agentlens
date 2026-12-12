@@ -84,17 +84,20 @@ describe("settings", () => {
       sections: () => [],
     });
     await settle();
+    const view = el.querySelector("hx-settings-view");
     [...el.querySelectorAll<HTMLElement>(".hx-tree-node-label")]
       .find((label) => label.textContent?.trim() === "Probe")!
       .click();
     await settle();
     expect(TestBed.inject(Router).url).toBe("/settings/probe");
     expect(crumb()).toBe("General › Probe");
+    // The first navigation from `/settings` keeps the view, and with it the search and the focus.
+    expect(el.querySelector("hx-settings-view")).toBe(view);
 
     await TestBed.inject(Router).navigateByUrl("/settings/appearance");
     await settle();
     expect(crumb()).toBe("Appearance & Behavior › Appearance");
-    expect(el.querySelectorAll("hx-settings-view")).toHaveLength(1);
+    expect(el.querySelector("hx-settings-view")).toBe(view);
   });
 
   it("switches the color mode at once and keeps it", async () => {
