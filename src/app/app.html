@@ -4,7 +4,8 @@
 <hx-app-shell
   #shell
   [(activeId)]="activeId"
-  [(collapsed)]="collapsed"
+  [collapsed]="sidebarHidden()"
+  (collapsedChange)="collapsed.set($event)"
   [(sidebarWidth)]="sidebarWidth"
 >
   <hx-app-toolbar slot="toolbar">
@@ -31,7 +32,7 @@
     label="Sections"
     [items]="sections"
     [activeId]="shell.activeId()"
-    [expanded]="!shell.collapsed()"
+    [expanded]="!shell.collapsed() || !activeSection().sidebar"
     (selected)="select(shell, $event)"
   />
   <nav slot="sidebar" class="sidebar" [attr.aria-label]="activeSection().label">

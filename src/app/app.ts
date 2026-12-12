@@ -34,8 +34,10 @@ export interface ShellSection extends HxActivityBarItem {
   readonly position: "top" | "bottom";
   /** The views the sidebar lists while the entry is selected. */
   readonly items: readonly NavItem[];
-  /** An entry of one view (Glossary) opens its route when it is selected. */
+  /** An entry of one view (Glossary, Settings) opens its route when it is selected. */
   readonly direct: boolean;
+  /** `false` for an entry whose view fills the window without a list beside it (Settings). */
+  readonly sidebar: boolean;
 }
 
 const ICONS: Record<NavSection, string> = {
@@ -43,9 +45,9 @@ const ICONS: Record<NavSection, string> = {
   Optimize: "pi pi-sliders-h",
   Analyze: "pi pi-chart-bar",
 };
-const VIEW_ICONS: Record<string, string> = { glossary: "pi pi-book" };
+const VIEW_ICONS: Record<string, string> = { glossary: "pi pi-book", settings: "pi pi-cog" };
 
-/** One entry per section at the top, then every view without a section (Glossary) at the bottom. */
+/** One entry per section at the top, then every view without a section (Glossary, Settings) at the bottom. */
 export const SHELL_SECTIONS: readonly ShellSection[] = [
   ...NAV_SECTIONS.map((section) => ({
     id: section.toLowerCase(),
@@ -54,6 +56,7 @@ export const SHELL_SECTIONS: readonly ShellSection[] = [
     position: "top" as const,
     items: NAV.filter((item) => item.group === section),
     direct: false,
+    sidebar: true,
   })),
   ...NAV.filter((item) => !item.group).map((item) => ({
     id: item.path,
@@ -62,12 +65,19 @@ export const SHELL_SECTIONS: readonly ShellSection[] = [
     position: "bottom" as const,
     items: [item],
     direct: true,
+    sidebar: item.path !== "settings",
   })),
 ];
 
+/** The view a path belongs to: its first segment (`settings/appearance` is `settings`). */
+function viewOf(path: string): string {
+  return path.split("/")[0];
+}
+
 /** The entry of the activity bar that holds the view at `path`. */
 export function sectionOf(path: string): ShellSection | undefined {
-  return SHELL_SECTIONS.find((section) => section.items.some((item) => item.path === path));
+  const view = viewOf(path);
+  return SHELL_SECTIONS.find((section) => section.items.some((item) => item.path === view));
 }
 
 @Component({
@@ -186,6 +196,10 @@ export class App {
   protected readonly activeSection = computed(
     () => SHELL_SECTIONS.find((section) => section.id === this.activeId()) ?? SHELL_SECTIONS[0],
   );
+  /** The sidebar is closed by the user, or the selected entry has none. */
+  protected readonly sidebarHidden = computed(
+    () => this.collapsed() || !this.activeSection().sidebar,
+  );
 
   protected readonly note = this.sampleMode ? "Nothing here is read from your machine." : undefined;
   /** Read once: `provideTauriAppInfo()` fills it before the first render; empty outside Tauri. */
@@ -194,12 +208,16 @@ export class App {
   /** A section toggles the sidebar like any activity bar view; an entry of one view also opens it. */
   protected select(shell: HxAppShell, id: string): void {
     const section = SHELL_SECTIONS.find((entry) => entry.id === id);
-    if (section?.direct) {
-      shell.showView(id);
-      void this.router.navigateByUrl(`/${section.items[0].path}`);
-    } else {
+    if (!section?.direct) {
       shell.selectView(id);
+      return;
     }
+    // Without a sidebar there is nothing to show or to toggle, only the entry to select.
+    if (section.sidebar) shell.showView(id);
+    else this.activeId.set(id);
+    const view = section.items[0].path;
+    // A choice of the open entry keeps the page inside it (`settings/<page>`).
+    if (viewOf(this.path()) !== view) void this.router.navigateByUrl(`/${view}`);
   }
 
   /** Returns nothing: Angular prevents the default of an event whose listener returns `false`. */

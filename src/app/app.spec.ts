@@ -32,6 +32,7 @@ afterEach(() => {
 const viewRoutes: Routes = [
   { path: "", pathMatch: "full", redirectTo: "overview" },
   ...NAV.map((item) => ({ path: item.path, children: [] })),
+  { path: "settings/:page", children: [] },
 ];
 
 function render(
@@ -119,15 +120,15 @@ describe("app", () => {
     }
   });
 
-  it("has one activity bar entry per section at the top and Glossary at the bottom", () => {
+  it("has one activity bar entry per section at the top, Glossary and Settings at the bottom", () => {
     const { el } = render();
     expect(entries(el, "top")).toEqual(["Data", "Optimize", "Analyze"]);
-    expect(entries(el, "bottom")).toEqual(["Glossary"]);
+    expect(entries(el, "bottom")).toEqual(["Glossary", "Settings"]);
     const members = (g: string) => NAV.filter((n) => n.group === g).map((n) => n.label);
     expect(members("Data")).toEqual(["Sources", "Timeline", "Flow"]);
     expect(members("Optimize")).toEqual(["Skills", "Unused", "Context", "Advice"]);
     expect(members("Analyze")).toEqual(["Cost", "Efficiency", "Compare"]);
-    expect(NAV.filter((n) => !n.group).map((n) => n.label)).toEqual(["Glossary"]);
+    expect(NAV.filter((n) => !n.group).map((n) => n.label)).toEqual(["Glossary", "Settings"]);
   });
 
   it("lists the views of the selected section in the sidebar without leaving the open view", async () => {
@@ -172,6 +173,39 @@ describe("app", () => {
     expect(current(el)).toEqual(["Glossary"]);
   });
 
+  const sidebarHidden = (el: HTMLElement) =>
+    el.querySelector<HTMLElement>(".hx-app-shell-sidebar")?.hidden;
+
+  it("opens the settings from its entry, without a sidebar list", async () => {
+    const { fixture, el } = await open("/cost");
+    for (let click = 0; click < 2; click++) {
+      entry(el, "Settings").click();
+      await fixture.whenStable();
+      fixture.detectChanges();
+      expect(TestBed.inject(Router).url).toBe("/settings");
+      expect(pressed(el)).toEqual(["Settings"]);
+      expect(sidebarHidden(el)).toBe(true);
+    }
+    // A section brings its list back.
+    entry(el, "Data").click();
+    fixture.detectChanges();
+    expect(sidebarHidden(el)).toBe(false);
+    expect(pressed(el)).toEqual(["Data"]);
+  });
+
+  it("selects Settings for every settings page and shows the sidebar again on leaving", async () => {
+    const { fixture, el } = await open("/settings/appearance");
+    expect(pressed(el)).toEqual(["Settings"]);
+    expect(sidebarHidden(el)).toBe(true);
+    entry(el, "Settings").click();
+    await fixture.whenStable();
+    expect(TestBed.inject(Router).url).toBe("/settings/appearance");
+    await TestBed.inject(Router).navigateByUrl("/compare");
+    fixture.detectChanges();
+    expect(pressed(el)).toEqual(["Analyze"]);
+    expect(sidebarHidden(el)).toBe(false);
+  });
+
   it("collapses the sidebar when the selected section is chosen again", async () => {
     const { fixture, el } = await open("/overview");
     entry(el, "Data").click();
@@ -199,9 +233,12 @@ describe("app", () => {
   });
 
   it("reaches every route of the app from the navigation, at the same paths", () => {
-    const children = (routes[0].children ?? [])
-      .map((route) => route.path)
-      .filter((path) => path && path !== "**");
+    const views = routes.find((route) => route.path === "")?.children ?? [];
+    const own = routes.flatMap((route) => (route.path?.split("/")[0] ? [route.path] : []));
+    const children = [
+      ...views.map((route) => route.path),
+      ...own.map((p) => p.split("/")[0]),
+    ].filter((path) => path && path !== "**");
     expect(new Set(children)).toEqual(new Set(NAV.map((n) => n.path)));
     const reachable = SHELL_SECTIONS.flatMap((section) => section.items.map((item) => item.path));
     expect(reachable.sort()).toEqual(NAV.map((n) => n.path).sort());
