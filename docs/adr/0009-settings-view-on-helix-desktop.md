@@ -20,3 +20,4 @@ Objective GravionLabs/helix#1274 asks that the settings of every GravionLabs des
 - No other helix-desktop part (shell, activity bar, Tauri entry `./tauri`) is covered: using one needs a new decision.
 - Setting the theme through `HxTheme.mode` replaces `HelixDark`, which today follows the system and a `data-theme` attribute, once the setting exists. Since 22.12.0 `HxTheme` follows the system by default too, so the two agree until then.
 - This change only adds the dependency; no symbol of it is used yet, so the bundle is unaffected.
+- 2026-12-12 (#650): the settings view now comes from `@gravionlabs/helix-app` (helix 23 replaced helix-desktop, [migration note](https://github.com/GravionLabs/helix/blob/v23.1.2/docs/MIGRATION-helix-app.md)); the decision itself is unchanged.

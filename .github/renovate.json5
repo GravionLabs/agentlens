@@ -33,10 +33,17 @@
   osvVulnerabilityAlerts: true,
   packageRules: [
     {
-      // helix-ui and helix-shell are released together and pinned to an exact version (docs/adr/0007-helix-ui.md).
+      // The helix packages are released together and pinned to an exact version (docs/adr/0007-helix-ui.md).
       matchManagers: ["npm"],
-      matchPackageNames: ["@gravionlabs/helix-shell", "@gravionlabs/helix-ui"],
+      matchPackageNames: ["@gravionlabs/helix-*"],
       rangeStrategy: "pin",
+    },
+    {
+      // A helix major raises them all in one pull request. Majors only: non-major updates stay in the preset's group.
+      matchManagers: ["npm"],
+      matchPackageNames: ["@gravionlabs/helix-*"],
+      matchUpdateTypes: ["major"],
+      groupName: "helix",
     },
     {
       // Majors get their own pull requests, labelled, and a person decides.
