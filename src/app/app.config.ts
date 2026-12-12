@@ -10,7 +10,8 @@ export const appConfig: ApplicationConfig = {
   providers: [
     provideBrowserGlobalErrorListeners(),
     provideRouter(routes, withHashLocation(), withComponentInputBinding()),
-    provideHxTheme(),
+    // HxTheme owns `app-dark`: it follows the system until a mode is set, then remembers it.
+    provideHxTheme({ mode: "system", storageKey: "agentlens.theme" }),
     { provide: Ipc, useFactory: IPC_FACTORY },
     // HxUpdateService checks and installs through tauri-plugin-helix; outside Tauri it never finds an update.
     // Nothing calls HxUpdateService.start(): the only network call happens when the user asks for it.

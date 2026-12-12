@@ -26,7 +26,6 @@ import { Ipc, SAMPLE_MODE } from "./core/ipc";
 import { LoadingService } from "./core/loading.service";
 import { ZoomService } from "./core/zoom.service";
 import { FilterBar } from "./ui/filter-bar";
-import { HelixDark } from "./ui/helix-dark";
 import { StatusBar } from "./ui/status-bar";
 
 /** An entry of the activity bar: a section with its views in the sidebar, or one view of its own. */
@@ -88,7 +87,6 @@ export function sectionOf(path: string): ShellSection | undefined {
     FilterBar,
     StatusBar,
   ],
-  hostDirectives: [HelixDark],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { "(document:keydown)": "onKeydown($event)" },
   templateUrl: "./app.html",
