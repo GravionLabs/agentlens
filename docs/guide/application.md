@@ -4,7 +4,7 @@ The application shows the same analyses as the CLI with shared filters, and the 
 
 ## Views
 
-The sidebar lists the views in three groups, Data, Optimize and Analyze, followed by the Glossary:
+The sidebar lists the views in three groups, Data, Optimize and Analyze, followed by the Glossary and the [settings](#settings):
 
 | View       | Shows                                                                         |
 | ---------- | ----------------------------------------------------------------------------- |
@@ -27,6 +27,10 @@ The [analyses](analyses.md) page explains what each one means.
 The Advice view opens with **Top tips**: one card per change that would save at least 0.5 % of the period's cost, in rank order. A card shows the headline, the saving (`~$` with its share of the cost, or the tokens when no prices are known), the confidence (measured, estimated or inferred, with a link to the glossary), the action and the targets with "+N more" when the list is cut. Where the client documents the syntax, a target lists ready steps (client, file and change) with a **Copy** button that puts the file and the change on the clipboard and shows "Copied" for two seconds; if the clipboard is refused, the text is shown selected instead. The application never writes the file itself. **See the finding** scrolls to the finding below. Findings under the threshold are counted in one line and stay listed below; without any tip the view says so.
 
 The Sources view shows the top tip in a card above the source cards (headline, saving and a link to the Advice view). It shows nothing when there is no tip, and stays silent when the tips fail; the error appears on the Advice view.
+
+## Settings
+
+**Settings** at the bottom of the activity bar opens the settings. The **Appearance** page chooses the color mode (Light, Dark or System), the density and the font of the interface; a change applies at once and is remembered on this machine.
 
 ## Filters and refresh
 

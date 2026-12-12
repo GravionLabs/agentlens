@@ -24,6 +24,7 @@ export const NAV: NavItem[] = [
   { path: "efficiency", label: "Efficiency", group: "Analyze" },
   { path: "compare", label: "Compare", group: "Analyze" },
   { path: "glossary", label: "Glossary" },
+  { path: "settings", label: "Settings" },
 ];
 
 const views: Routes = [
@@ -75,5 +76,14 @@ const views: Routes = [
   { path: "**", redirectTo: "overview" },
 ];
 
-/** Every view sits in the frame with the filter toolbar; the shell (page header with the filters, nav, status bar) is in `App`. */
-export const routes: Routes = [{ path: "", component: ViewFrame, children: views }];
+const settings = () => import("./features/settings/settings").then((m) => m.Settings);
+
+/**
+ * Every view sits in the frame with the filter toolbar; the shell (page header with the filters, nav, status bar) is in `App`.
+ * The settings are not a view of the frame: they fill the content slot of the shell and scroll inside themselves.
+ */
+export const routes: Routes = [
+  { path: "settings", loadComponent: settings },
+  { path: "settings/:page", loadComponent: settings },
+  { path: "", component: ViewFrame, children: views },
+];
