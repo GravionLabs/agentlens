@@ -5,6 +5,11 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [Unreleased]
+
+### Features
+- **cli**: Opt-in `--envelope` flag: `--format json` prints `{ "schema_version": …, "data": … }`; the default output is unchanged (#599)
+
 ## [0.14.0] — 2026-10-31
 
 ### Bug Fixes

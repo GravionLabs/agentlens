@@ -104,7 +104,7 @@ pub fn run(
     let r = &run.report;
 
     match display.format {
-        Format::Json => println!("{}", serde_json::to_string_pretty(&json!(r))?),
+        Format::Json => display.print_json(&json!(r))?,
         Format::Csv => match section {
             EfficiencySection::Roles => print!("{}", export::csv::roles(&r.roles)?),
             _ => print!("{}", export::csv::cache(&r.cache)?),

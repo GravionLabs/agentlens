@@ -111,7 +111,7 @@ pub fn run(
         .map_err(|e| anyhow!(e))?;
     let answer = api::trend(ctx, filters, against).map_err(|e| anyhow!(e))?;
     match display.format {
-        Format::Json => println!("{}", serde_json::to_string_pretty(&answer.data)?),
+        Format::Json => display.print_json(&answer.data)?,
         Format::Csv => print!("{}", export::csv::trend(&answer.data)?),
         Format::Table => print_table(&answer.data),
     }

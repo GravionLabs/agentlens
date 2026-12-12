@@ -71,6 +71,91 @@ fn help_lists_both_commands_and_the_global_flags() {
     );
 }
 
+/// Runs `args` with `--format json`, bare and with `--envelope`, and checks that the envelope holds
+/// the schema version and, byte for byte, the bare output.
+fn assert_enveloped(home: &TempDir, args: &[&str]) {
+    let run = |extra: &[&str]| {
+        let out = agentlens(home)
+            .args(args)
+            .args(["--format", "json"])
+            .args(extra)
+            .assert()
+            .success()
+            .get_output()
+            .stdout
+            .clone();
+        String::from_utf8(out).unwrap()
+    };
+    let bare = run(&[]);
+    let wrapped = run(&["--envelope"]);
+    let version = agentlens_core::report::SCHEMA_VERSION;
+    assert_eq!(
+        wrapped,
+        format!(
+            "{{\n  \"schema_version\": {version},\n  \"data\": {}\n}}\n",
+            bare.trim_end()
+        ),
+        "{args:?}"
+    );
+    let v: Value = serde_json::from_str(&wrapped).expect("valid JSON on stdout");
+    assert_eq!(v["schema_version"], version);
+    assert_eq!(
+        v["data"],
+        serde_json::from_str::<Value>(&bare).unwrap(),
+        "{args:?}"
+    );
+}
+
+#[test]
+fn envelope_wraps_the_json_of_every_command_that_prints_json() {
+    let home = home();
+    let export = otel_fixture();
+    let export = export.to_str().unwrap();
+    for args in [
+        &["scan"][..],
+        &["skills"],
+        &["unused"],
+        // A period that holds the fixtures whatever the day of the run is.
+        &["cost", "--since", "2000-01-01"],
+        &["advise"],
+        &["compare"],
+        &["context"],
+        &["efficiency"],
+        &["flow"],
+        &["flow", "--section", "calls"],
+        &["flow", "--section", "calls", "--session", "basic"],
+        &["tips"],
+        &["tips", "--changed-at", "2026-10-01"],
+        &["trend", "--since", "2026-10-01", "--until", "2026-11-01"],
+        &["import-otel", export],
+    ] {
+        assert_enveloped(&home, args);
+    }
+}
+
+#[test]
+fn envelope_without_json_is_an_error_and_prints_nothing() {
+    let home = home();
+    for format in [&[][..], &["--format", "table"], &["--format", "csv"]] {
+        agentlens(&home)
+            .args(["cost", "--envelope"])
+            .args(format)
+            .assert()
+            .failure()
+            .stdout(predicate::str::is_empty())
+            .stderr(predicate::str::contains("--format json"));
+    }
+}
+
+#[test]
+fn help_describes_the_envelope_flag() {
+    let home = home();
+    agentlens(&home).arg("--help").assert().success().stdout(
+        predicate::str::contains("--envelope")
+            .and(predicate::str::contains("\"schema_version\": N")),
+    );
+}
+
 #[test]
 fn scan_reports_the_found_source_in_a_table() {
     let home = home();
