@@ -56,7 +56,7 @@ pub fn run(
         Format::Json => {
             let mut report = run.report.clone();
             report.rows.retain(|r| in_view(r.kind, view));
-            println!("{}", serde_json::to_string_pretty(&report)?);
+            display.print_json(&report)?;
         }
         Format::Csv => print!("{}", export::csv::context(&rows)?),
         Format::Table => {
