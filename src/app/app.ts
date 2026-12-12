@@ -17,13 +17,13 @@ import {
   HxStatusItem,
   HxStatusVersion,
 } from "@gravionlabs/helix-app/frame";
+import { HX_APP_INFO } from "@gravionlabs/helix-app";
 import { HxButton, HxList, HxListRow } from "@gravionlabs/helix-ui";
 import { filter, map } from "rxjs";
 import { NAV, NAV_SECTIONS, type NavItem, type NavSection } from "./app.routes";
 import { FiltersService } from "./core/filters.service";
 import { Ipc, SAMPLE_MODE } from "./core/ipc";
 import { LoadingService } from "./core/loading.service";
-import { UpdateService } from "./core/update.service";
 import { ZoomService } from "./core/zoom.service";
 import { FilterBar } from "./ui/filter-bar";
 import { HelixDark } from "./ui/helix-dark";
@@ -159,7 +159,7 @@ export class App {
   protected readonly zoom = inject(ZoomService);
   private readonly ipc = inject(Ipc);
   private readonly filters = inject(FiltersService);
-  private readonly updates = inject(UpdateService);
+  private readonly appInfo = inject(HX_APP_INFO);
   private readonly sampleMode = inject(SAMPLE_MODE);
   private readonly router = inject(Router);
 
@@ -190,11 +190,8 @@ export class App {
   );
 
   protected readonly note = this.sampleMode ? "Nothing here is read from your machine." : undefined;
-  protected readonly version = computed(() => (this.sampleMode ? null : this.updates.version()));
-
-  constructor() {
-    void this.updates.loadVersion();
-  }
+  /** Read once: `provideTauriAppInfo()` fills it before the first render; empty outside Tauri. */
+  protected readonly version = this.sampleMode ? null : this.appInfo.version || null;
 
   /** A section toggles the sidebar like any activity bar view; an entry of one view also opens it. */
   protected select(shell: HxAppShell, id: string): void {

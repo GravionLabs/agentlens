@@ -742,13 +742,6 @@ export interface CallGraph {
 }
 
 /** A newer release than the running application. */
-export interface UpdateInfo {
-  version: string;
-  currentVersion: string;
-  notes: string | null;
-  date: string | null;
-}
-
 export type CliToolMethod = "symlink" | "copy" | "user_path" | "unsupported";
 export type CliToolState = "missing" | "installed" | "stale" | "foreign";
 export type CliToolAction =

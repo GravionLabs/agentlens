@@ -8,6 +8,7 @@ minimumReleaseAge: 10080
 minimumReleaseAgeExclude:
   - "@gravionlabs/helix-app@23.1.2"
   - "@gravionlabs/helix-shell@23.1.2"
+  - "@gravionlabs/helix-tauri@23.1.2"
   - "@gravionlabs/helix-ui@23.1.2"
   - "@gravionlabs/helix-lint@23.1.2"
 # vitepress 1.6.4 (latest stable) requires vite ^5, which has no fix for the vite and esbuild advisories (#613).

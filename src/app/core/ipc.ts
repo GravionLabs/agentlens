@@ -14,10 +14,7 @@ export class TauriIpc extends Ipc {
 }
 
 const SAMPLES: Record<string, () => Promise<{ default: unknown }>> = {
-  app_version: () => Promise.resolve({ default: "sample" }),
   export_name: () => Promise.resolve({ default: "agentlens-export.json" }),
-  update_check: () => Promise.resolve({ default: null }),
-  update_install: () => Promise.resolve({ default: null }),
   cli_tools_status: () => import("./samples/cli_tools.json"),
   cli_tools_install: () => import("./samples/cli_tools.json"),
   cli_tools_remove: () => import("./samples/cli_tools.json"),

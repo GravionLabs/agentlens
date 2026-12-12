@@ -51,7 +51,7 @@
   <router-outlet />
   <hx-status-bar slot="status">
     <hx-status-item slot="start" class="brand">AgentLens</hx-status-item>
-    @if (version(); as v) {
+    @if (version; as v) {
       <hx-status-version slot="start" [version]="v" />
     }
     @if (note) {

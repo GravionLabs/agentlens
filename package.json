@@ -31,6 +31,7 @@
     "@angular/router": "^22.3.0",
     "@gravionlabs/helix-app": "23.1.2",
     "@gravionlabs/helix-shell": "23.1.2",
+    "@gravionlabs/helix-tauri": "23.1.2",
     "@gravionlabs/helix-ui": "23.1.2",
     "@ngrx/signals": "^22.0.1",
     "@tauri-apps/api": "^2.12.5",

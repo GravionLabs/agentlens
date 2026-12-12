@@ -2,13 +2,11 @@
 
 pub mod api;
 
-use std::fmt::Display;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use api::{Answer, Context, Filters};
 use serde::Serialize;
-use tauri::{AppHandle, State};
-use tauri_plugin_updater::{Update, UpdaterExt};
+use tauri::State;
 
 type Shared<'a> = State<'a, Arc<Context>>;
 
@@ -171,105 +169,6 @@ fn export_name(view: String, format: String) -> String {
     api::export_file_name(&view, &format)
 }
 
-/// The version of the running application (injected into `tauri.conf.json` by the release build).
-#[tauri::command]
-fn app_version(app: AppHandle) -> String {
-    app.package_info().version.to_string()
-}
-
-/// The update found by the last check, waiting to be installed. Generic because a test cannot
-/// build the updater's `Update`.
-struct Pending<T>(Mutex<Option<T>>);
-
-type PendingUpdate = Pending<Update>;
-
-impl<T> Default for Pending<T> {
-    fn default() -> Self {
-        Pending(Mutex::new(None))
-    }
-}
-
-impl<T> Pending<T> {
-    /// Replaces what the last check found; `None` when it found nothing.
-    fn set(&self, update: Option<T>) {
-        *self.0.lock().unwrap_or_else(|e| e.into_inner()) = update;
-    }
-
-    /// The update to install. It is handed out once; installing again needs a new check.
-    fn take(&self) -> Result<T, String> {
-        self.0
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .take()
-            .ok_or_else(|| "There is no update to install; check for updates first".into())
-    }
-}
-
-/// A newer release than the running application.
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct UpdateInfo {
-    version: String,
-    current_version: String,
-    notes: Option<String>,
-    date: Option<String>,
-}
-
-impl UpdateInfo {
-    fn new(
-        version: &str,
-        current_version: &str,
-        notes: Option<&str>,
-        date: Option<impl Display>,
-    ) -> Self {
-        UpdateInfo {
-            version: version.to_owned(),
-            current_version: current_version.to_owned(),
-            notes: notes.map(str::to_owned),
-            date: date.map(|d| d.to_string()),
-        }
-    }
-}
-
-fn check_failed(error: impl Display) -> String {
-    format!("Could not check for updates: {error}")
-}
-
-fn install_failed(error: impl Display) -> String {
-    format!("Could not install the update: {error}")
-}
-
-/// Asks the release page whether a newer version exists. This is the only network
-/// call of the application and it only happens when the user asks for it.
-#[tauri::command]
-async fn update_check(
-    app: AppHandle,
-    pending: State<'_, PendingUpdate>,
-) -> Result<Option<UpdateInfo>, String> {
-    let update = app
-        .updater()
-        .map_err(|e| e.to_string())?
-        .check()
-        .await
-        .map_err(check_failed)?;
-    let info = update
-        .as_ref()
-        .map(|u| UpdateInfo::new(&u.version, &u.current_version, u.body.as_deref(), u.date));
-    pending.set(update);
-    Ok(info)
-}
-
-/// Downloads and installs the update found by the last check, then restarts.
-#[tauri::command]
-async fn update_install(app: AppHandle, pending: State<'_, PendingUpdate>) -> Result<(), String> {
-    pending
-        .take()?
-        .download_and_install(|_, _| {}, || {})
-        .await
-        .map_err(install_failed)?;
-    app.restart()
-}
-
 /// The directory that holds the running application's binaries (the CLI and the MCP server sit next to it).
 fn bin_dir() -> Result<std::path::PathBuf, String> {
     let exe = std::env::current_exe().map_err(|e| format!("cannot find the application: {e}"))?;
@@ -304,12 +203,12 @@ async fn cli_tools_remove(ctx: Shared<'_>) -> Result<Answer<api::CliTools>, Stri
 pub fn run() {
     let shared = Context::system().expect("cannot determine the home directory");
     tauri::Builder::default()
-        .plugin(tauri_plugin_updater::Builder::new().build())
+        // Checks for and installs updates when the user asks (the only network call of the application).
+        // It sets tauri-plugin-updater up itself; registering that one here too is an error.
+        .plugin(tauri_plugin_helix::init())
         .plugin(tauri_plugin_dialog::init())
         .manage(Arc::new(shared))
-        .manage(PendingUpdate::default())
         .invoke_handler(tauri::generate_handler![
-            app_version,
             export_view,
             export_name,
             refresh,
@@ -326,71 +225,10 @@ pub fn run() {
             compare,
             sessions,
             timeline,
-            update_check,
-            update_install,
             cli_tools_status,
             cli_tools_install,
             cli_tools_remove
         ])
         .run(tauri::generate_context!())
         .expect("error while running AgentLens");
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn installing_without_a_pending_update_fails() {
-        let pending = Pending::<&str>::default();
-        assert_eq!(
-            pending.take().unwrap_err(),
-            "There is no update to install; check for updates first"
-        );
-    }
-
-    #[test]
-    fn a_pending_update_is_taken_only_once() {
-        let pending = Pending::default();
-        pending.set(Some("1.2.0"));
-        assert_eq!(pending.take(), Ok("1.2.0"));
-        assert!(pending.take().is_err());
-    }
-
-    #[test]
-    fn a_check_that_finds_nothing_forgets_the_earlier_update() {
-        let pending = Pending::default();
-        pending.set(Some("1.2.0"));
-        pending.set(None);
-        assert!(pending.take().is_err());
-    }
-
-    #[test]
-    fn the_answer_of_a_check_has_the_keys_the_frontend_reads() {
-        let info = UpdateInfo::new("1.2.0", "1.1.0", Some("notes"), Some("2026-01-02"));
-        assert_eq!(
-            serde_json::to_value(info).unwrap(),
-            serde_json::json!({
-                "version": "1.2.0",
-                "currentVersion": "1.1.0",
-                "notes": "notes",
-                "date": "2026-01-02",
-            })
-        );
-        let bare = UpdateInfo::new("1.2.0", "1.1.0", None, None::<&str>);
-        let bare = serde_json::to_value(bare).unwrap();
-        assert!(bare["notes"].is_null() && bare["date"].is_null());
-    }
-
-    #[test]
-    fn failures_say_which_step_failed() {
-        assert_eq!(
-            check_failed("offline"),
-            "Could not check for updates: offline"
-        );
-        assert_eq!(
-            install_failed("bad signature"),
-            "Could not install the update: bad signature"
-        );
-    }
 }
