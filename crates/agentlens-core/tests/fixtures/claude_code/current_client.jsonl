@@ -1,0 +1,15 @@
+{"type":"session-owner","sessionId":"current","accountUuid":"00000000-0000-0000-0000-000000000000","organizationUuid":"00000000-0000-0000-0000-000000000000"}
+{"type":"mode","mode":"normal","sessionId":"current"}
+{"type":"atis-latch","atis":false,"sessionId":"current"}
+{"type":"queue-operation","operation":"enqueue","timestamp":"2026-12-01T10:00:00Z","sessionId":"current","content":"synthetic"}
+{"type":"user","isSidechain":false,"timestamp":"2026-12-01T10:00:00Z","cwd":"/work/demo","gitBranch":"feat/demo","version":"2.1.346","origin":{"kind":"human"},"turnOrigin":"human","message":{"role":"user","content":"synthetic prompt"}}
+{"type":"attachment","isSidechain":false,"timestamp":"2026-12-01T10:00:00Z","attachment":{"type":"deferred_tools_record","entries":[]}}
+{"type":"attachment","isSidechain":false,"timestamp":"2026-12-01T10:00:00Z","attachment":{"type":"prompt_snapshot","systemPrompt":["synthetic"],"tools":[]}}
+{"type":"attachment","isSidechain":false,"timestamp":"2026-12-01T10:00:00Z","attachment":{"type":"environment","snapshot":{}}}
+{"type":"api-request","sessionId":"current","id":"r1","timestamp":"2026-12-01T10:00:01Z","version":"2.1.346","params":{}}
+{"type":"assistant","isSidechain":false,"timestamp":"2026-12-01T10:00:02Z","requestId":"req_1","attributionSkill":"demo-skill","attributionAgent":"general-purpose","message":{"id":"msg_1","role":"assistant","model":"claude-test-1","content":[{"type":"text","text":"synthetic"}],"usage":{"input_tokens":10,"output_tokens":20,"cache_read_input_tokens":300,"cache_creation_input_tokens":40,"cache_creation":{"ephemeral_1h_input_tokens":0,"ephemeral_5m_input_tokens":40},"output_tokens_details":{"thinking_tokens":5},"server_tool_use":{"web_search_requests":0,"web_fetch_requests":0},"service_tier":"standard","speed":"standard","iterations":[{"type":"message","input_tokens":10,"output_tokens":20}]}}}
+{"type":"data-flow-records","v":1,"sessionId":"current","records":[]}
+{"type":"pr-link","sessionId":"current","prNumber":1,"prUrl":"https://example.test/pr/1","prRepository":"example/demo","timestamp":"2026-12-01T10:00:03Z"}
+{"type":"cost-state","sessionId":"current","totalCostUSD":0.5,"modelUsage":{}}
+{"type":"ai-title","aiTitle":"synthetic","sessionId":"current"}
+{"type":"system","subtype":"turn_duration","isSidechain":false,"timestamp":"2026-12-01T10:00:04Z","durationMs":4000,"messageCount":2}

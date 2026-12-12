@@ -1192,3 +1192,41 @@ fn a_skill_load_in_a_subagent_transcript_names_its_run() {
         "{loads:?}"
     );
 }
+
+#[test]
+fn records_and_fields_of_a_current_client_give_no_warning() {
+    let home = TempHome::new();
+    home.copy_fixture(
+        "claude_code/current_client.jsonl",
+        &format!("{SLUG}/current.jsonl"),
+    );
+    home.copy_fixture(
+        "claude_code/subagent.jsonl",
+        &format!("{SLUG}/current/subagents/agent-a1.jsonl"),
+    );
+    home.copy_fixture(
+        "claude_code/agent_current.meta.json",
+        &format!("{SLUG}/current/subagents/agent-a1.meta.json"),
+    );
+    let se = read_all(&home).remove(0);
+    assert_eq!(se.warnings, []);
+    let main: Vec<_> = usages(&se).into_iter().filter(|u| !u.subagent).collect();
+    assert_eq!(main.len(), 1);
+    assert_eq!(
+        (main[0].input, main[0].output, main[0].cache_read),
+        (10, 20, 300)
+    );
+    assert_eq!((main[0].cache_write, main[0].reasoning), (40, 5));
+    // The attribution fields of a transcript are not read.
+    assert_eq!(main[0].skill, None);
+    // Nor are the newer attachments static context.
+    assert!(
+        !se.events
+            .iter()
+            .any(|e| matches!(e.kind, EventKind::ContextItem(_)))
+    );
+    let r = runs(&se);
+    assert_eq!(r.len(), 1);
+    assert_eq!(r[0].depth, Some(1));
+    assert_eq!(r[0].tool_use.as_deref(), Some("toolu_01"));
+}
