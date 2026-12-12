@@ -1,0 +1,96 @@
+import {
+  DestroyRef,
+  EnvironmentProviders,
+  inject,
+  makeEnvironmentProviders,
+  provideEnvironmentInitializer,
+} from "@angular/core";
+import { HxSettingsRegistry, HxSettingsSection, provideHxSettings } from "@gravionlabs/helix-app";
+import { TokenFormatService } from "./token-format.service";
+import { ZOOM_MAX, ZOOM_MIN, ZOOM_STEP, ZoomService } from "./zoom.service";
+
+const GROUP = "agentlens";
+
+const percent = (factor: number): number => Math.round(factor * 100);
+
+/** "Interface size" on the Appearance page: the zoom of the status bar and of Ctrl +/-. */
+function sizeSection(zoom: ZoomService): HxSettingsSection {
+  return {
+    id: "interface-size",
+    title: "Interface size",
+    items: [
+      {
+        id: "size",
+        kind: "number",
+        label: "Size",
+        description: "Scales the whole interface, in percent. Ctrl +, Ctrl - and Ctrl 0 work too.",
+        keywords: ["zoom", "scale"],
+        min: percent(ZOOM_MIN),
+        max: percent(ZOOM_MAX),
+        step: percent(ZOOM_STEP),
+        get: () => percent(zoom.factor()),
+        set: (value) => zoom.setFactor(value / 100),
+      },
+      {
+        id: "size-reset",
+        kind: "action",
+        label: "Reset size",
+        keywords: ["zoom"],
+        buttonLabel: "Reset to 100%",
+        disabled: () => zoom.factor() === 1,
+        run: () => zoom.reset(),
+      },
+    ],
+  };
+}
+
+function numbersSection(format: TokenFormatService): HxSettingsSection {
+  return {
+    id: "numbers",
+    title: "Numbers",
+    items: [
+      {
+        id: "token-counts",
+        kind: "segmented",
+        label: "Token counts",
+        description:
+          "Show token counts in full (2,114,305) or rounded (2.11 M). Exports keep exact numbers.",
+        options: [
+          { value: "full", label: "Full (2,114,305)" },
+          { value: "rounded", label: "Rounded (2.11 M)" },
+        ],
+        get: () => format.mode(),
+        set: (value) => format.set(value === "rounded" ? "rounded" : "full"),
+      },
+    ],
+  };
+}
+
+/**
+ * The settings of the app: the shared helix pages with the interface size on Appearance, and the
+ * group "AgentLens" with the page "Display". Every value saves on change, through the service that
+ * the status bar uses too.
+ */
+export function provideAppSettings(): EnvironmentProviders {
+  // helix reads the extra sections outside an injection context, when the page is shown or searched.
+  let zoom: ZoomService;
+  return makeEnvironmentProviders([
+    provideHxSettings({ appearance: { extraSections: () => [sizeSection(zoom)] } }),
+    provideEnvironmentInitializer(() => {
+      zoom = inject(ZoomService);
+      const format = inject(TokenFormatService);
+      const registry = inject(HxSettingsRegistry);
+      const removeGroup = registry.registerGroup({ id: GROUP, title: "AgentLens", order: 100 });
+      const removePage = registry.registerPage({
+        id: "display",
+        group: GROUP,
+        title: "Display",
+        sections: () => [numbersSection(format)],
+      });
+      inject(DestroyRef).onDestroy(() => {
+        removePage();
+        removeGroup();
+      });
+    }),
+  ]);
+}

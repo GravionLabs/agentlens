@@ -30,7 +30,7 @@ The Sources view shows the top tip in a card above the source cards (headline, s
 
 ## Settings
 
-**Settings** at the bottom of the activity bar opens the settings. The **Appearance** page chooses the color mode (Light, Dark or System), the density and the font of the interface; a change applies at once and is remembered on this machine.
+**Settings** at the bottom of the activity bar opens the settings. The **Appearance** page chooses the color mode (Light, Dark or System), the density, the font and the size of the interface; a change applies at once and is remembered on this machine. **AgentLens › Display** chooses the token format. The size and the token format are the same settings as in [the status bar](#the-status-bar): a change in one place shows in the other.
 
 ## Filters and refresh
 
@@ -82,6 +82,7 @@ The bar at the bottom shows the running version, the token format, the size of t
 - **Size:** the magnifier buttons (minus and plus; or `Ctrl` `−` and `Ctrl` `+`, `Ctrl` `0` to reset) scale the whole interface from 70% to 160%. The size is remembered.
 - **Token format:** the button next to the size controls switches the token counts in tables, cards and sentences between full (`2,114,305`, the default) and rounded (`2.11 M`); while rounded, a table cell shows the exact count as a tooltip. Charts keep their own compact labels (`2.1M`) in both modes. It is a toggle (`aria-pressed`) and the choice is remembered on this machine. Exports (JSON, CSV, copied values) always keep the exact numbers.
 - **Command line tools:** on macOS and in an AppImage the action links `agentlens` and `agentlens-mcp` into `~/.local/bin`, and **Remove command line tools** undoes it. See [Download](download.md#install-command-line-tools-macos-and-appimage).
+- **Settings:** the size and the token format are also on the [Settings](#settings) page, under **Appearance › Interface size** and **AgentLens › Display**.
 - **Updates:** the check makes a network request only when you click it; if a newer release exists the bar offers **Install and restart**. See [Updating the application](../updater.md).
 
 ## From source
