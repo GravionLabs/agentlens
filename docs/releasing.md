@@ -1,5 +1,7 @@
 # Releasing: code signing
 
+The manual checks of a release are in the [release checklist](release-checklist.md).
+
 ## macOS: signing and notarization
 
 The macOS installer (`.dmg`, and the `.app` inside it and in the update package, Apple silicon only) is signed with the
