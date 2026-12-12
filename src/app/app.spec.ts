@@ -2,6 +2,7 @@
 import { BrowserTestingModule, platformBrowserTesting } from "@angular/platform-browser/testing";
 import { TestBed } from "@angular/core/testing";
 import { provideRouter, Router, type Routes } from "@angular/router";
+import { HX_APP_INFO, provideHxAppInfo } from "@gravionlabs/helix-app";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { App, SHELL_SECTIONS, sectionOf } from "./app";
 import { NAV, routes } from "./app.routes";
@@ -35,8 +36,8 @@ const viewRoutes: Routes = [
 
 function render(
   invoke = vi.fn(async (command: string) =>
-    // The role filter asks for the efficiency roles of the period; the rest answers the version.
-    command === "efficiency" ? { data: { roles: [] } } : "0.1.0",
+    // The role filter asks for the efficiency roles of the period.
+    command === "efficiency" ? { data: { roles: [] } } : null,
   ),
   testRoutes: Routes = viewRoutes,
   sampleMode = false,
@@ -46,6 +47,8 @@ function render(
       provideRouter(testRoutes),
       { provide: Ipc, useValue: { invoke } },
       { provide: SAMPLE_MODE, useValue: sampleMode },
+      // What provideTauriAppInfo() reads inside Tauri.
+      provideHxAppInfo({ version: "0.1.0" }),
     ],
   });
   const fixture = TestBed.createComponent(App);
@@ -275,6 +278,14 @@ describe("app", () => {
     expect(bar.querySelector("hx-status-version")).toBeNull();
     expect(bar.querySelector("app-cli-tools")).toBeNull();
     expect(bar.querySelector("app-update-status")).toBeNull();
+  });
+
+  it("shows no version when the app info has none (outside Tauri)", async () => {
+    TestBed.overrideProvider(HX_APP_INFO, { useValue: { version: "", channel: "stable" } });
+    const { fixture, el } = render();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(el.querySelector("hx-status-bar hx-status-version")).toBeNull();
   });
 
   it("renders the filter bar and Refresh once, in the toolbar", () => {

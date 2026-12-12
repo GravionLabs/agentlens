@@ -19,7 +19,7 @@ dependencies = [
  "tauri",
  "tauri-build",
  "tauri-plugin-dialog",
- "tauri-plugin-updater",
+ "tauri-plugin-helix",
  "tempfile",
 ]
 
@@ -4180,6 +4180,18 @@ dependencies = [
  "thiserror 2.0.21",
  "toml",
  "url",
+]
+
+[[package]]
+name = "tauri-plugin-helix"
+version = "23.1.2"
+source = "git+https://github.com/GravionLabs/helix?tag=v23.1.2#e4889493f3302f2710881de7c28615143c3c7d7b"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-plugin",
+ "tauri-plugin-updater",
 ]
 
 [[package]]

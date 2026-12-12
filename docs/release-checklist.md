@@ -2,7 +2,7 @@
 
 The paths no automated test covers. Run them by hand for a release and note the outcome under
 [Recorded runs](#recorded-runs). The logic behind them that needs no window is tested by `cargo test` (the export write,
-the pending update and the answer of an update check, `mcp-setup` on temporary homes, the command line tools); what is
+`mcp-setup` on temporary homes, the command line tools) and the states of the update item by `pnpm test`; what is
 left is the real window, real client installations, a real installed application and the published site.
 
 A failed item becomes a bug issue before the release, or the release notes name it.
@@ -87,7 +87,7 @@ Steps:
 
 Expected:
 
-- without a network: **Update check failed** with `Could not check for updates: …`;
+- without a network: **Update check failed** with the error text;
 - with a network: `Version <latest> is available`, the release notes as a tooltip, and **Install and restart**;
   nothing was checked before the click;
 - the update downloads, installs and the application restarts by itself; the status bar shows the new version;
