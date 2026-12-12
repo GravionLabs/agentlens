@@ -1037,3 +1037,20 @@ fn the_fixture_session_names_no_run_on_its_events() {
     let se = session(&home(false), "cp-1");
     assert!(se.events.iter().all(|e| e.agent_id.is_none()));
 }
+
+#[test]
+fn fields_of_a_current_client_give_no_warning() {
+    let home = TempHome::new();
+    home.copy_fixture(
+        "copilot_cli/current_client.jsonl",
+        &format!("{STATE}/cp-current/events.jsonl"),
+    );
+    let se = read_all(&home).remove(0);
+    assert_eq!(se.warnings, []);
+    let tool = se
+        .events
+        .iter()
+        .find(|e| matches!(&e.kind, EventKind::ToolCall(c) if c.name == "view"))
+        .expect("tool call");
+    assert_eq!(tool.agent_id.as_deref(), Some("call-run"));
+}
