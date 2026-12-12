@@ -28,9 +28,9 @@ The data rule is in [AGENTS.md](../AGENTS.md#rules) (*Measured vs. estimated*); 
 
 ## Filter bar and page header
 
-- The filters that apply to every view (period, sources, project, roles, comparison) are in the filter bar only, which is a `topbarActions` entry of the shell (the page header). A setting of one view stays in that view.
-- The filter bar is one row: it shrinks and scrolls, it never wraps or changes the height of the header. Its errors show below the header.
-- The nav rail only navigates.
+- The filters that apply to every view (period, sources, project, roles, comparison) are in the filter bar only, which sits in the toolbar of the shell (`hx-app-toolbar`) next to Refresh. A setting of one view stays in that view.
+- The filter bar is one row: it shrinks and scrolls, it never wraps or changes the height of the toolbar. Its errors show below the toolbar.
+- The activity bar selects a section and the sidebar lists its views; both only navigate ([ADR 0011](adr/0011-window-frame-on-helix-app.md)).
 - An analysis view starts with `app-page-header`: title, one-sentence summary, the explanation behind *Explain*, and the export menu when the view can be exported.
 
 ## View toggles and filters
@@ -54,6 +54,6 @@ The data rule is in [AGENTS.md](../AGENTS.md#rules) (*Measured vs. estimated*); 
 | color.md, Status: app CSS shows a status with a Helix component | Text and timeline markers of the app read the `--h-tag-*-color` tokens | An estimate or a trend is a value in a table or card, not a tag; it keeps its tilde or sign next to the color |
 | color.md, Primary: `--h-primary-color` colors the text of a link only | It also colors the load progress bar, the timeline series, the model switch marker and the highlighted borders (page header details, glossary entry, help link) | They carried the former accent; the app has no other highlight color |
 | STYLEGUIDE.md, Components: use the Helix component before you build one (`hx-chart`) | The stacked bars and the timeline are hand-written SVG; the other hand-written parts are listed in the ADR | Owner decision in [ADR 0007](adr/0007-helix-ui.md) |
-| STYLEGUIDE.md, Components: a form control sits in an `hx-field` with a `label` | The filter bar has `<label for>` elements that are hidden visually; the comparison switch has a visible label | The page header has no room to show the labels |
-| STYLEGUIDE.md, Tokens: change a look by a token, never the CSS of a Helix component | `src/styles.css` has rules for the shell's top bar and status bar | The filter bar needs the free width, and the command line tools panel would be clipped |
+| STYLEGUIDE.md, Components: a form control sits in an `hx-field` with a `label` | The filter bar has `<label for>` elements that are hidden visually; the comparison switch has a visible label | The toolbar has no room to show the labels |
+| STYLEGUIDE.md, Tokens: change a look by a token, never the CSS of a Helix component | `src/styles.css` sets the height and the slot widths of the shell's toolbar | The toolbar of helix-app is one line of text high; the filter bar's controls need more, and it takes the free width |
 | STYLEGUIDE.md, Tokens: light and dark are set through `provideHxTheme` and `HxTheme` | `data-theme` and `prefers-color-scheme` drive the mode; `HelixDark` (`src/app/ui/helix-dark.ts`) passes it to Helix | The application follows the system and has no theme setting ([ADR 0007](adr/0007-helix-ui.md)) |

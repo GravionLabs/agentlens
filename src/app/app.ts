@@ -3,19 +3,23 @@ import {
   Component,
   computed,
   inject,
-  type TemplateRef,
+  linkedSignal,
+  signal,
 } from "@angular/core";
 import { toSignal } from "@angular/core/rxjs-interop";
-import { NavigationEnd, Router } from "@angular/router";
+import { NavigationEnd, Router, RouterLink, RouterOutlet } from "@angular/router";
 import {
-  HelixAppLayout,
-  type HelixNavGroup,
-  type HelixStatusBarVersion,
-  type HelixTopbarActionConfig,
-} from "@gravionlabs/helix-shell";
-import { HxButton } from "@gravionlabs/helix-ui";
+  HxActivityBar,
+  type HxActivityBarItem,
+  HxAppShell,
+  HxAppToolbar,
+  HxStatusBar,
+  HxStatusItem,
+  HxStatusVersion,
+} from "@gravionlabs/helix-app/frame";
+import { HxButton, HxList, HxListRow } from "@gravionlabs/helix-ui";
 import { filter, map } from "rxjs";
-import { NAV, NAV_SECTIONS, type NavItem } from "./app.routes";
+import { NAV, NAV_SECTIONS, type NavItem, type NavSection } from "./app.routes";
 import { FiltersService } from "./core/filters.service";
 import { Ipc, SAMPLE_MODE } from "./core/ipc";
 import { LoadingService } from "./core/loading.service";
@@ -25,19 +29,96 @@ import { FilterBar } from "./ui/filter-bar";
 import { HelixDark } from "./ui/helix-dark";
 import { StatusBar } from "./ui/status-bar";
 
-const toNavItem = (item: NavItem) => ({ label: item.label, routerLink: `/${item.path}` });
+/** An entry of the activity bar: a section with its views in the sidebar, or one view of its own. */
+export interface ShellSection extends HxActivityBarItem {
+  readonly icon: string;
+  readonly position: "top" | "bottom";
+  /** The views the sidebar lists while the entry is selected. */
+  readonly items: readonly NavItem[];
+  /** An entry of one view (Glossary) opens its route when it is selected. */
+  readonly direct: boolean;
+}
+
+const ICONS: Record<NavSection, string> = {
+  Data: "pi pi-database",
+  Optimize: "pi pi-sliders-h",
+  Analyze: "pi pi-chart-bar",
+};
+const VIEW_ICONS: Record<string, string> = { glossary: "pi pi-book" };
+
+/** One entry per section at the top, then every view without a section (Glossary) at the bottom. */
+export const SHELL_SECTIONS: readonly ShellSection[] = [
+  ...NAV_SECTIONS.map((section) => ({
+    id: section.toLowerCase(),
+    label: section,
+    icon: ICONS[section],
+    position: "top" as const,
+    items: NAV.filter((item) => item.group === section),
+    direct: false,
+  })),
+  ...NAV.filter((item) => !item.group).map((item) => ({
+    id: item.path,
+    label: item.label,
+    icon: VIEW_ICONS[item.path] ?? "pi pi-circle",
+    position: "bottom" as const,
+    items: [item],
+    direct: true,
+  })),
+];
+
+/** The entry of the activity bar that holds the view at `path`. */
+export function sectionOf(path: string): ShellSection | undefined {
+  return SHELL_SECTIONS.find((section) => section.items.some((item) => item.path === path));
+}
 
 @Component({
   selector: "app-root",
-  imports: [HelixAppLayout, HxButton, FilterBar, StatusBar],
+  imports: [
+    HxAppShell,
+    HxAppToolbar,
+    HxActivityBar,
+    HxStatusBar,
+    HxStatusItem,
+    HxStatusVersion,
+    HxButton,
+    HxList,
+    HxListRow,
+    RouterLink,
+    RouterOutlet,
+    FilterBar,
+    StatusBar,
+  ],
   hostDirectives: [HelixDark],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { "(document:keydown)": "onKeydown($event)" },
   templateUrl: "./app.html",
   styles: `
+    :host {
+      display: block;
+      height: 100%;
+    }
+    /* The filter bar takes the free width of the toolbar, Refresh stays at the end. */
+    app-filter-bar {
+      flex: 1 1 auto;
+    }
     .refresh {
       flex: 0 0 auto;
       white-space: nowrap;
+    }
+    .sidebar {
+      display: flex;
+      flex-direction: column;
+      gap: var(--h-space-2);
+      padding: var(--h-space-3) var(--h-space-2);
+    }
+    .sidebar-title {
+      margin: 0;
+      padding: 0 var(--h-space-2);
+      font-size: var(--h-font-size-xs);
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--h-text-muted-color);
     }
     .progress {
       position: fixed;
@@ -82,13 +163,8 @@ export class App {
   private readonly sampleMode = inject(SAMPLE_MODE);
   private readonly router = inject(Router);
 
-  protected readonly navGroups: HelixNavGroup[] = [
-    ...NAV_SECTIONS.map((section) => ({
-      section,
-      items: NAV.filter((item) => item.group === section).map(toNavItem),
-    })),
-    { items: NAV.filter((item) => !item.group).map(toNavItem) },
-  ];
+  protected readonly sections = SHELL_SECTIONS;
+
   private readonly url = toSignal(
     this.router.events.pipe(
       filter((event) => event instanceof NavigationEnd),
@@ -96,37 +172,39 @@ export class App {
     ),
     { initialValue: this.router.url },
   );
-  /** The name of the open view in the page header (a route `title` would also rename the document). */
-  protected readonly pageTitle = computed(() => {
-    const path = this.url().split(/[?#]/)[0].slice(1);
-    return NAV.find((item) => item.path === path)?.label;
-  });
+  /** The path of the open view, without the slash, query and fragment. */
+  protected readonly path = computed(() => this.url().split(/[?#]/)[0].slice(1));
+
+  /**
+   * The selected entry of the activity bar. It follows the open view (a deep link, a reload, Back), and
+   * a click on a section shows that section's views without leaving the open one.
+   */
+  protected readonly activeId = linkedSignal<string | null>(
+    () => sectionOf(this.path())?.id ?? SHELL_SECTIONS[0].id,
+  );
+  protected readonly collapsed = signal(false);
+  /** Narrower than the shell's default: the view names are short and the views need the width. */
+  protected readonly sidebarWidth = signal(200);
+  protected readonly activeSection = computed(
+    () => SHELL_SECTIONS.find((section) => section.id === this.activeId()) ?? SHELL_SECTIONS[0],
+  );
 
   protected readonly note = this.sampleMode ? "Nothing here is read from your machine." : undefined;
-  protected readonly versions = computed<HelixStatusBarVersion[]>(() => {
-    const v = this.updates.version();
-    return !this.sampleMode && v ? [{ label: "Version", value: `v${v}` }] : [];
-  });
+  protected readonly version = computed(() => (this.sampleMode ? null : this.updates.version()));
 
   constructor() {
     void this.updates.loadVersion();
   }
 
-  private actionList?: HelixTopbarActionConfig[];
-
-  /**
-   * The global actions in the page header. Both stay in the `end` zone: an action of the `center`
-   * zone moves to another zone below 992px, which would create the filter bar anew and drop what is
-   * typed into it. The list is built once, so a load does not rebuild the actions either.
-   */
-  protected topbarActions(
-    filters: TemplateRef<unknown>,
-    refresh: TemplateRef<unknown>,
-  ): HelixTopbarActionConfig[] {
-    return (this.actionList ??= [
-      { action: { id: "filters", template: filters } },
-      { action: { id: "refresh", template: refresh } },
-    ]);
+  /** A section toggles the sidebar like any activity bar view; an entry of one view also opens it. */
+  protected select(shell: HxAppShell, id: string): void {
+    const section = SHELL_SECTIONS.find((entry) => entry.id === id);
+    if (section?.direct) {
+      shell.showView(id);
+      void this.router.navigateByUrl(`/${section.items[0].path}`);
+    } else {
+      shell.selectView(id);
+    }
   }
 
   /** Returns nothing: Angular prevents the default of an event whose listener returns `false`. */

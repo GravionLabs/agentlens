@@ -1,6 +1,6 @@
 # 0009: Settings view on helix-desktop
 
-- Status: Accepted (owner decision on GravionLabs/helix#1274)
+- Status: Accepted (owner decision on GravionLabs/helix#1274); superseded in part by [ADR 0011](0011-window-frame-on-helix-app.md) (the shell)
 - Context: PBI #580, Feature #578, Objective [GravionLabs/helix#1274](https://github.com/GravionLabs/helix/issues/1274); extends [ADR 0007](0007-helix-ui.md)
 
 ## Context
