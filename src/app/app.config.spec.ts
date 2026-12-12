@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { ApplicationInitStatus } from "@angular/core";
 import { TestBed } from "@angular/core/testing";
 import { BrowserTestingModule, platformBrowserTesting } from "@angular/platform-browser/testing";
+import { HxTheme } from "@gravionlabs/helix-ui";
 import {
   HX_APP_INFO,
   HX_UPDATE_BACKEND,
@@ -94,6 +95,78 @@ describe("the providers of the app", () => {
     expect(checks(invoke)).toBe(0);
     expect(TestBed.inject(HxUpdateService).state()).toEqual({ status: "idle" });
     fixture.destroy();
+  });
+});
+
+describe("color mode of the app", () => {
+  let systemDark: boolean;
+  let listeners: Set<(event: { matches: boolean }) => void>;
+  const root = document.documentElement;
+  const KEY = "agentlens.theme";
+
+  beforeEach(() => {
+    systemDark = false;
+    listeners = new Set();
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      get matches() {
+        return systemDark;
+      },
+      media: query,
+      addEventListener: (_: string, l: (event: { matches: boolean }) => void) => listeners.add(l),
+      removeEventListener: (_: string, l: (event: { matches: boolean }) => void) =>
+        listeners.delete(l),
+    }));
+    localStorage.clear();
+    root.classList.remove("app-dark");
+  });
+
+  afterEach(() => {
+    TestBed.resetTestingModule();
+    vi.unstubAllGlobals();
+    localStorage.clear();
+    root.classList.remove("app-dark");
+  });
+
+  /** A fresh injector with the app's providers, as at the start of the app. */
+  async function start(): Promise<HxTheme> {
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({ providers: appConfig.providers });
+    await TestBed.inject(ApplicationInitStatus).donePromise;
+    TestBed.tick();
+    return TestBed.inject(HxTheme);
+  }
+
+  function switchSystem(dark: boolean): void {
+    systemDark = dark;
+    listeners.forEach((l) => l({ matches: dark }));
+    TestBed.tick();
+  }
+
+  const isDark = () => root.classList.contains("app-dark");
+
+  it("follows the system without a stored value, also when it changes later", async () => {
+    systemDark = true;
+    const theme = await start();
+    expect(theme.mode()).toBe("system");
+    expect(isDark()).toBe(true);
+    switchSystem(false);
+    expect(isDark()).toBe(false);
+    switchSystem(true);
+    expect(isDark()).toBe(true);
+  });
+
+  it("keeps a chosen mode when the system changes, and remembers it", async () => {
+    const theme = await start();
+    theme.setMode("light");
+    TestBed.tick();
+    switchSystem(true);
+    expect(isDark()).toBe(false);
+    expect(JSON.parse(localStorage.getItem(KEY) ?? "null")).toMatchObject({ mode: "light" });
+
+    root.classList.add("app-dark");
+    const again = await start();
+    expect(again.mode()).toBe("light");
+    expect(isDark()).toBe(false);
   });
 });
 
