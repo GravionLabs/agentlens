@@ -1,0 +1,24 @@
+---
+// Override of SocialIcons: Starlight has no top navigation, so the nav links of the VitePress config
+// are put before the social icons (the header on desktop, the mobile menu footer on narrow screens).
+import Default from "@astrojs/starlight/components/SocialIcons.astro";
+const base = import.meta.env.BASE_URL.replace(/\/$/, "");
+const nav = [
+  { text: "Guide", link: `${base}/guide/` },
+  { text: "Download", link: `${base}/guide/download/` },
+  { text: "Try the app", link: `${base}/app/` },
+  { text: "GitHub", link: "https://github.com/GravionLabs/agentlens" },
+];
+const path = Astro.url.pathname;
+---
+<nav class="VPNavBarMenu" aria-label="Main">
+  {nav.map((n) => (
+    <a class="VPNavBarMenuLink" href={n.link}>{n.text}</a>
+  ))}
+</nav>
+<Default />
+<style>
+  .VPNavBarMenu { display: flex; gap: 0; }
+  .VPNavBarMenuLink { padding: 0 12px; line-height: var(--sl-nav-height); font-size: 14px; font-weight: 500; color: var(--vp-c-text-1); text-decoration: none; transition: color .25s; }
+  .VPNavBarMenuLink:hover, .VPNavBarMenuLink.active { color: var(--vp-c-brand-1); }
+</style>
