@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { BrowserTestingModule, platformBrowserTesting } from "@angular/platform-browser/testing";
 import { TestBed } from "@angular/core/testing";
-import { provideRouter, Router, type Routes } from "@angular/router";
+import { provideRouter, Router, type Routes, UrlSegment, UrlSegmentGroup } from "@angular/router";
 import { HX_APP_INFO, provideHxAppInfo } from "@gravionlabs/helix-app";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { App, SHELL_SECTIONS, sectionOf } from "./app";
@@ -234,11 +234,15 @@ describe("app", () => {
 
   it("reaches every route of the app from the navigation, at the same paths", () => {
     const views = routes.find((route) => route.path === "")?.children ?? [];
-    const own = routes.flatMap((route) => (route.path?.split("/")[0] ? [route.path] : []));
-    const children = [
-      ...views.map((route) => route.path),
-      ...own.map((p) => p.split("/")[0]),
-    ].filter((path) => path && path !== "**");
+    // The settings have a route of their own, with a matcher instead of a path.
+    const own = NAV.map((n) => n.path).filter((path) =>
+      routes.some((route) =>
+        route.matcher?.([new UrlSegment(path, {})], new UrlSegmentGroup([], {}), route),
+      ),
+    );
+    const children = [...views.map((route) => route.path), ...own].filter(
+      (path) => path && path !== "**",
+    );
     expect(new Set(children)).toEqual(new Set(NAV.map((n) => n.path)));
     const reachable = SHELL_SECTIONS.flatMap((section) => section.items.map((item) => item.path));
     expect(reachable.sort()).toEqual(NAV.map((n) => n.path).sort());

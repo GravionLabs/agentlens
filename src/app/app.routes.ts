@@ -1,4 +1,4 @@
-import { Routes } from "@angular/router";
+import { Routes, UrlMatcher, UrlSegment } from "@angular/router";
 import { ViewFrame } from "./ui/view-frame";
 
 export type NavSection = "Data" | "Optimize" | "Analyze";
@@ -76,14 +76,22 @@ const views: Routes = [
   { path: "**", redirectTo: "overview" },
 ];
 
-const settings = () => import("./features/settings/settings").then((m) => m.Settings);
+/** `settings` and `settings/:page` as one route, so selecting a page keeps the view and its search. */
+const settingsUrl: UrlMatcher = (segments) => {
+  if (segments[0]?.path !== "settings" || segments.length > 2) return null;
+  const posParams: Record<string, UrlSegment> = {};
+  if (segments[1]) posParams["page"] = segments[1];
+  return { consumed: segments, posParams };
+};
 
 /**
  * Every view sits in the frame with the filter toolbar; the shell (page header with the filters, nav, status bar) is in `App`.
  * The settings are not a view of the frame: they fill the content slot of the shell and scroll inside themselves.
  */
 export const routes: Routes = [
-  { path: "settings", loadComponent: settings },
-  { path: "settings/:page", loadComponent: settings },
+  {
+    matcher: settingsUrl,
+    loadComponent: () => import("./features/settings/settings").then((m) => m.Settings),
+  },
   { path: "", component: ViewFrame, children: views },
 ];

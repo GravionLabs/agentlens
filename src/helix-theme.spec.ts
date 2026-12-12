@@ -62,7 +62,8 @@ describe("helix theme", () => {
   });
 
   it("reads only tokens that helix or the chart series define", () => {
-    const known = new Set([...declared(library), ...declared(chart)]);
+    // helix-app writes `--hx-font-family` on <html> at runtime, when a UI font is chosen.
+    const known = new Set([...declared(library), ...declared(chart), "--hx-font-family"]);
     const unknown = sources.flatMap((file) =>
       used(read(file))
         .filter((name) => !known.has(name))
