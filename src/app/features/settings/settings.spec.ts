@@ -68,9 +68,10 @@ describe("settings", () => {
     const ids = TestBed.inject(HxSettingsRegistry)
       .groups()
       .map((group) => group.id);
-    expect(ids).toEqual([HX_SETTINGS_GROUP_APPEARANCE, HX_SETTINGS_GROUP_GENERAL]);
+    expect(ids).toEqual([HX_SETTINGS_GROUP_APPEARANCE, "agentlens", HX_SETTINGS_GROUP_GENERAL]);
     const tree = el.querySelector("hx-tree")!;
     expect(tree.textContent).toContain("Appearance & Behavior");
+    expect(tree.textContent).toContain("AgentLens");
     expect(tree.textContent).not.toContain("General");
   });
 
