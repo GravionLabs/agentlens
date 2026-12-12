@@ -2,6 +2,7 @@
 
 pub mod api;
 
+use std::fmt::Display;
 use std::sync::{Arc, Mutex};
 
 use api::{Answer, Context, Filters};
@@ -144,16 +145,6 @@ async fn timeline(
     blocking(&ctx, move |c| api::timeline(c, &filters, &source, &id)).await
 }
 
-/// What was written by an export.
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct Exported {
-    path: String,
-    bytes: usize,
-    warnings: u64,
-    errors: Vec<String>,
-}
-
 /// Exports a view to the file the user chose in the save dialog. Nothing is written without a path,
 /// and only that one file.
 #[tauri::command]
@@ -164,21 +155,11 @@ async fn export_view(
     filters: Filters,
     options: Option<api::ExportOptions>,
     path: String,
-) -> Result<Exported, String> {
-    if path.trim().is_empty() {
-        return Err("no file was chosen".into());
-    }
+) -> Result<api::Exported, String> {
     let options = options.unwrap_or_default();
     let ctx = Arc::clone(&ctx);
     tauri::async_runtime::spawn_blocking(move || {
-        let file = api::export(&ctx, &view, &format, &filters, &options)?;
-        std::fs::write(&path, &file.content).map_err(|e| format!("cannot write {path}: {e}"))?;
-        Ok(Exported {
-            path,
-            bytes: file.content.len(),
-            warnings: file.warnings,
-            errors: file.errors,
-        })
+        api::export_to(&ctx, &view, &format, &filters, &options, path)
     })
     .await
     .map_err(|e| format!("the export stopped unexpectedly: {e}"))?
@@ -196,9 +177,33 @@ fn app_version(app: AppHandle) -> String {
     app.package_info().version.to_string()
 }
 
-/// The update found by the last check, waiting to be installed.
-#[derive(Default)]
-struct PendingUpdate(Mutex<Option<Update>>);
+/// The update found by the last check, waiting to be installed. Generic because a test cannot
+/// build the updater's `Update`.
+struct Pending<T>(Mutex<Option<T>>);
+
+type PendingUpdate = Pending<Update>;
+
+impl<T> Default for Pending<T> {
+    fn default() -> Self {
+        Pending(Mutex::new(None))
+    }
+}
+
+impl<T> Pending<T> {
+    /// Replaces what the last check found; `None` when it found nothing.
+    fn set(&self, update: Option<T>) {
+        *self.0.lock().unwrap_or_else(|e| e.into_inner()) = update;
+    }
+
+    /// The update to install. It is handed out once; installing again needs a new check.
+    fn take(&self) -> Result<T, String> {
+        self.0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take()
+            .ok_or_else(|| "There is no update to install; check for updates first".into())
+    }
+}
 
 /// A newer release than the running application.
 #[derive(Debug, Serialize)]
@@ -208,6 +213,30 @@ struct UpdateInfo {
     current_version: String,
     notes: Option<String>,
     date: Option<String>,
+}
+
+impl UpdateInfo {
+    fn new(
+        version: &str,
+        current_version: &str,
+        notes: Option<&str>,
+        date: Option<impl Display>,
+    ) -> Self {
+        UpdateInfo {
+            version: version.to_owned(),
+            current_version: current_version.to_owned(),
+            notes: notes.map(str::to_owned),
+            date: date.map(|d| d.to_string()),
+        }
+    }
+}
+
+fn check_failed(error: impl Display) -> String {
+    format!("Could not check for updates: {error}")
+}
+
+fn install_failed(error: impl Display) -> String {
+    format!("Could not install the update: {error}")
 }
 
 /// Asks the release page whether a newer version exists. This is the only network
@@ -222,28 +251,22 @@ async fn update_check(
         .map_err(|e| e.to_string())?
         .check()
         .await
-        .map_err(|e| format!("Could not check for updates: {e}"))?;
-    let info = update.as_ref().map(|u| UpdateInfo {
-        version: u.version.clone(),
-        current_version: u.current_version.clone(),
-        notes: u.body.clone(),
-        date: u.date.map(|d| d.to_string()),
-    });
-    *pending.0.lock().unwrap_or_else(|e| e.into_inner()) = update;
+        .map_err(check_failed)?;
+    let info = update
+        .as_ref()
+        .map(|u| UpdateInfo::new(&u.version, &u.current_version, u.body.as_deref(), u.date));
+    pending.set(update);
     Ok(info)
 }
 
 /// Downloads and installs the update found by the last check, then restarts.
 #[tauri::command]
 async fn update_install(app: AppHandle, pending: State<'_, PendingUpdate>) -> Result<(), String> {
-    let update = pending.0.lock().unwrap_or_else(|e| e.into_inner()).take();
-    let Some(update) = update else {
-        return Err("There is no update to install; check for updates first".into());
-    };
-    update
+    pending
+        .take()?
         .download_and_install(|_, _| {}, || {})
         .await
-        .map_err(|e| format!("Could not install the update: {e}"))?;
+        .map_err(install_failed)?;
     app.restart()
 }
 
@@ -311,4 +334,63 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running AgentLens");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn installing_without_a_pending_update_fails() {
+        let pending = Pending::<&str>::default();
+        assert_eq!(
+            pending.take().unwrap_err(),
+            "There is no update to install; check for updates first"
+        );
+    }
+
+    #[test]
+    fn a_pending_update_is_taken_only_once() {
+        let pending = Pending::default();
+        pending.set(Some("1.2.0"));
+        assert_eq!(pending.take(), Ok("1.2.0"));
+        assert!(pending.take().is_err());
+    }
+
+    #[test]
+    fn a_check_that_finds_nothing_forgets_the_earlier_update() {
+        let pending = Pending::default();
+        pending.set(Some("1.2.0"));
+        pending.set(None);
+        assert!(pending.take().is_err());
+    }
+
+    #[test]
+    fn the_answer_of_a_check_has_the_keys_the_frontend_reads() {
+        let info = UpdateInfo::new("1.2.0", "1.1.0", Some("notes"), Some("2026-01-02"));
+        assert_eq!(
+            serde_json::to_value(info).unwrap(),
+            serde_json::json!({
+                "version": "1.2.0",
+                "currentVersion": "1.1.0",
+                "notes": "notes",
+                "date": "2026-01-02",
+            })
+        );
+        let bare = UpdateInfo::new("1.2.0", "1.1.0", None, None::<&str>);
+        let bare = serde_json::to_value(bare).unwrap();
+        assert!(bare["notes"].is_null() && bare["date"].is_null());
+    }
+
+    #[test]
+    fn failures_say_which_step_failed() {
+        assert_eq!(
+            check_failed("offline"),
+            "Could not check for updates: offline"
+        );
+        assert_eq!(
+            install_failed("bad signature"),
+            "Could not install the update: bad signature"
+        );
+    }
 }

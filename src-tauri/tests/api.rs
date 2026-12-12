@@ -620,3 +620,39 @@ fn cli_tools_answers_have_the_shape_of_the_typescript_types() {
     // Nothing is written by the status.
     assert!(!dir.path().join(".local/bin").exists());
 }
+
+#[test]
+fn an_export_without_a_path_writes_nothing() {
+    let (_dir, ctx) = setup();
+    let none = ExportOptions::default();
+    for path in ["", "  \t"] {
+        let err =
+            api::export_to(&ctx, "context", "csv", &claude(), &none, path.into()).unwrap_err();
+        assert_eq!(err, "no file was chosen");
+        assert!(!Path::new(path).exists());
+    }
+}
+
+#[test]
+fn an_export_that_cannot_be_written_names_the_path() {
+    let (dir, ctx) = setup();
+    let none = ExportOptions::default();
+    let path = dir.path().join("missing/out.csv").display().to_string();
+    let err = api::export_to(&ctx, "context", "csv", &claude(), &none, path.clone()).unwrap_err();
+    assert!(err.starts_with(&format!("cannot write {path}: ")), "{err}");
+    assert!(!Path::new(&path).exists());
+}
+
+#[test]
+fn a_written_export_holds_exactly_the_bytes_of_the_export() {
+    let (dir, ctx) = setup();
+    let none = ExportOptions::default();
+    let path = dir.path().join("out.csv").display().to_string();
+    let file = api::export(&ctx, "context", "csv", &claude(), &none).unwrap();
+    let done = api::export_to(&ctx, "context", "csv", &claude(), &none, path.clone()).unwrap();
+    assert_eq!(fs::read(&path).unwrap(), file.content.as_bytes());
+    assert_eq!(done.bytes, file.content.len());
+    assert_eq!(done.path, path);
+    assert_eq!(done.warnings, file.warnings);
+    assert_eq!(done.errors, file.errors);
+}
