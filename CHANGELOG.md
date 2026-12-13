@@ -5,10 +5,29 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
-## [Unreleased]
+## [0.18.0] — 2026-12-13
+
+### Documentation
+- ADR for the Raycast extension: place, data access, tooling next to Angular (#405) (#653)
+- Client formats checked against real data, with a last-checked note per source (#418) (#657)
+- **agents**: Name the helix version rule and the settings registry (#667)
+
 
 ### Features
-- **cli**: Opt-in `--envelope` flag: `--format json` prints `{ "schema_version": …, "data": … }`; the default output is unchanged (#599)
+- **cli**: Opt-in JSON envelope with schema_version (#599) (#655)
+- **theme**: Light/Dark/System through HxTheme.mode instead of HelixDark (#581) (#661)
+- **settings**: Settings route with hx-settings-view and the shared helix groups (#582) (#662)
+- **settings**: Settings route with hx-settings-view and the shared helix groups (#582) (#665)
+- **settings**: Interface size and token format as settings items (#583) (#666)
+
+
+### Refactoring
+- **app**: The window frame is HxAppShell instead of helix-shell (#651) (#659)
+- **updater**: Updates through helix-tauri and tauri-plugin-helix (#652) (#660)
+
+
+### Reverts
+- **theme**: Light/Dark/System through HxTheme.mode instead of HelixDark (#581) (#661)
 
 
 ## [0.17.0] — 2026-12-05
@@ -35,8 +54,8 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ## [0.16.1] — 2026-12-05
 
 ### Bug Fixes
-- **deps**: Match the npm Tauri packages to the locked crates (#635)
 - **ci**: Issues runs on pull_request instead of pull_request_target (#638) (#639)
+- **deps**: Match the npm Tauri packages to the locked crates (#635)
 
 
 ## [0.16.0] — 2026-12-04
