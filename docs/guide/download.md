@@ -35,10 +35,10 @@ The `--ignore-missing` option makes the Linux and macOS commands check only the 
 To check the attestation of any file, with the [GitHub CLI](https://cli.github.com/) (`gh`) installed and signed in:
 
 ```sh
-gh attestation verify <file> --repo GravionLabs/agentlens
+gh attestation verify <file> --owner GravionLabs
 ```
 
-The command prints `Verification succeeded` when the file was built by this repository's release workflow. Run it on an installer or an archive; it needs no `SHA256SUMS`.
+The command exits with status 0 when the file was built by a release workflow of the GravionLabs organization, and fails with an error otherwise. Its scope is the owner and not the single repository: the release is built by a reusable workflow of `GravionLabs/ci`, and `--repo GravionLabs/agentlens` rejects that build. Run it on an installer or an archive; it needs no `SHA256SUMS`.
 
 ## The desktop application
 
