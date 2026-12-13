@@ -20,7 +20,8 @@ tauri-build = { version = "2", features = [] }
 agentlens-core.workspace = true
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
-tauri-plugin-updater = "2"
+# The tag is the version of the @gravionlabs/helix-* packages in package.json: raise them together.
+tauri-plugin-helix = { git = "https://github.com/GravionLabs/helix", tag = "v23.1.2" }
 serde.workspace = true
 serde_json.workspace = true
 jiff.workspace = true

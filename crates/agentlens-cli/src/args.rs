@@ -54,6 +54,10 @@ pub struct Cli {
     #[arg(long, global = true)]
     pub rounded: bool,
 
+    /// With --format json, wrap the report as {"schema_version": N, "data": ...}
+    #[arg(long, global = true)]
+    pub envelope: bool,
+
     #[command(subcommand)]
     pub command: Command,
 }

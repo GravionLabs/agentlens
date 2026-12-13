@@ -4,7 +4,7 @@ The application shows the same analyses as the CLI with shared filters, and the 
 
 ## Views
 
-The sidebar lists the views in three groups, Data, Optimize and Analyze, followed by the Glossary:
+The sidebar lists the views in three groups, Data, Optimize and Analyze, followed by the Glossary and the [settings](#settings):
 
 | View       | Shows                                                                         |
 | ---------- | ----------------------------------------------------------------------------- |
@@ -27,6 +27,10 @@ The [analyses](analyses.md) page explains what each one means.
 The Advice view opens with **Top tips**: one card per change that would save at least 0.5 % of the period's cost, in rank order. A card shows the headline, the saving (`~$` with its share of the cost, or the tokens when no prices are known), the confidence (measured, estimated or inferred, with a link to the glossary), the action and the targets with "+N more" when the list is cut. Where the client documents the syntax, a target lists ready steps (client, file and change) with a **Copy** button that puts the file and the change on the clipboard and shows "Copied" for two seconds; if the clipboard is refused, the text is shown selected instead. The application never writes the file itself. **See the finding** scrolls to the finding below. Findings under the threshold are counted in one line and stay listed below; without any tip the view says so.
 
 The Sources view shows the top tip in a card above the source cards (headline, saving and a link to the Advice view). It shows nothing when there is no tip, and stays silent when the tips fail; the error appears on the Advice view.
+
+## Settings
+
+**Settings** at the bottom of the activity bar opens the settings. The **Appearance** page chooses the color mode (Light, Dark or System), the density, the font and the size of the interface; a change applies at once and is remembered on this machine. **AgentLens › Display** chooses the token format. The size and the token format are the same settings as in [the status bar](#the-status-bar): a change in one place shows in the other.
 
 ## Filters and refresh
 
@@ -78,6 +82,7 @@ The bar at the bottom shows the running version, the token format, the size of t
 - **Size:** the magnifier buttons (minus and plus; or `Ctrl` `−` and `Ctrl` `+`, `Ctrl` `0` to reset) scale the whole interface from 70% to 160%. The size is remembered.
 - **Token format:** the button next to the size controls switches the token counts in tables, cards and sentences between full (`2,114,305`, the default) and rounded (`2.11 M`); while rounded, a table cell shows the exact count as a tooltip. Charts keep their own compact labels (`2.1M`) in both modes. It is a toggle (`aria-pressed`) and the choice is remembered on this machine. Exports (JSON, CSV, copied values) always keep the exact numbers.
 - **Command line tools:** on macOS and in an AppImage the action links `agentlens` and `agentlens-mcp` into `~/.local/bin`, and **Remove command line tools** undoes it. See [Download](download.md#install-command-line-tools-macos-and-appimage).
+- **Settings:** the size and the token format are also on the [Settings](#settings) page, under **Appearance › Interface size** and **AgentLens › Display**.
 - **Updates:** the check makes a network request only when you click it; if a newer release exists the bar offers **Install and restart**. See [Updating the application](../updater.md).
 
 ## From source

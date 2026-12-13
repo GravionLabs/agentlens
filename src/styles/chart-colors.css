@@ -1,6 +1,6 @@
 /*
  * The chart series of AgentLens. The only literal colors of the app: Helix has no chart tokens
- * (#557, deviation in docs/STYLEGUIDE.md). `app-dark` is set on <html> by HelixDark.
+ * (#557, deviation in docs/STYLEGUIDE.md). `app-dark` is set on <html> by HxTheme.
  */
 :root {
   --c-baseline: #d97706;

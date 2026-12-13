@@ -32,7 +32,7 @@ pub fn run(
     });
 
     match display.format {
-        Format::Json => println!("{}", serde_json::to_string_pretty(&run.report)?),
+        Format::Json => display.print_json(&run.report)?,
         Format::Csv => print!("{}", export::csv::skills(&skills)?),
         Format::Table => {
             // The measured column only appears where a client attributes usage to skills.

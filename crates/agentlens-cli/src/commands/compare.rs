@@ -66,7 +66,7 @@ pub fn run(
     let sources = &run.report.sources;
 
     match display.format {
-        Format::Json => println!("{}", serde_json::to_string_pretty(&run.report)?),
+        Format::Json => display.print_json(&run.report)?,
         Format::Csv => print!("{}", export::csv::compare(sources)?),
         Format::Table => {
             let per_source: Vec<Vec<(&str, String)>> =

@@ -38,4 +38,19 @@ The layout is guarded by snapshots of the JSON of every analysis (`crates/agentl
 | 1              | up to 0.7           | The first layout.                                                                                                                                                             |
 | 2              | 0.8 and later       | The tokens of context rows, the idle cost of unused items, the carry of a skill and the skill overhead of `compare` became `{ count, measured }` instead of a bare number. |
 
-The version is in the envelope `schema_version` of the MCP results and of the application's commands, and in the `meta` of the HTML report. The JSON of the command line is the report itself, without an envelope: it has the schema version of the release that printed it, which this table gives.
+The version is in the envelope `schema_version` of the MCP results and of the application's commands, and in the `meta` of the HTML report. The JSON of the command line is the report itself, without an envelope, unless `--envelope` is given: it then has the schema version of the release that printed it, which this table gives.
+
+With `--envelope`, every command that prints JSON wraps the report, so a program that reads it can tell which layout it got:
+
+```sh
+agentlens cost --format json --envelope
+```
+
+```text
+{
+  "schema_version": 2,
+  "data": …the report, as printed without the flag…
+}
+```
+
+`data` is the same text as the output without the flag. Warnings stay on stderr; the envelope has no `warnings` and `errors` of the MCP results. The flag needs `--format json`. A release without it rejects `--envelope` as an unknown argument: update AgentLens.

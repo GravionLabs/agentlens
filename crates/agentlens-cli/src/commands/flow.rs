@@ -405,10 +405,7 @@ fn calls(
     let [id] = filter.session.as_slice() else {
         let run = flow_run(registry, env, filter, only, roles, &prices);
         match display.format {
-            Format::Json => println!(
-                "{}",
-                serde_json::to_string_pretty(&json!({ "calls": run.calls }))?
-            ),
+            Format::Json => display.print_json(&json!({ "calls": run.calls }))?,
             Format::Csv => print!("{}", export::csv::calls(&run.calls.edges)?),
             Format::Table => edges_table(&run.calls.edges, top, display),
         }
@@ -429,10 +426,7 @@ fn calls(
     let tree =
         session_call_tree(registry, env, filter, only, id, &prices).map_err(anyhow::Error::msg)?;
     if display.format == Format::Json {
-        println!(
-            "{}",
-            serde_json::to_string_pretty(&json!({ "call_tree": tree }))?
-        );
+        display.print_json(&json!({ "call_tree": tree }))?;
         return Ok(());
     }
     println!(
@@ -487,7 +481,7 @@ pub fn run(
             if section == FlowSection::All {
                 v.insert("calls".into(), json!(run.calls));
             }
-            println!("{}", serde_json::to_string_pretty(&v)?);
+            display.print_json(&v)?;
         }
         Format::Csv => match section {
             FlowSection::Growth => print!("{}", export::csv::growth(&run.growth.sessions)?),

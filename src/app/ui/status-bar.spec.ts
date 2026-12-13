@@ -146,6 +146,19 @@ describe("StatusBar zoom controls", () => {
   });
 });
 
+describe("StatusBar and the settings services", () => {
+  it("follows a size and a token format set elsewhere", async () => {
+    localStorage.clear();
+    const { el } = await renderBar(false, "0.7.1");
+    TestBed.inject(ZoomService).setFactor(1.3);
+    TestBed.inject(TokenFormatService).set("rounded");
+    TestBed.tick();
+    const button = (label: string) => el.querySelector(`button[aria-label="${label}"]`)!;
+    expect(button("Reset size").textContent?.trim()).toBe("130%");
+    expect(button("Round token counts").getAttribute("aria-pressed")).toBe("true");
+  });
+});
+
 describe("StatusBar button height", () => {
   it("sets the small button padding token on the host instead of styling native buttons", () => {
     TestBed.configureTestingModule({

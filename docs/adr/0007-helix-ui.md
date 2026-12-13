@@ -41,7 +41,6 @@ Charts:
   - `legend.ts` and `term.ts`: checked in #351, they hold no logic beyond a template and a one-line glossary lookup, so they have no spec of their own.
   - `view-frame.ts`: route component holding the main area (the filter bar sits in the topbar slot since #383); `filter-bar.ts`, `status-bar.ts` (content of the shell's status bar), `cli-tools.ts` and `update-status.ts`: application features.
   - `status.ts`: loading, failure and warning messages of one analysis, built from `hx-message` and `hx-progress-spinner`.
-  - `helix-dark.ts`: host directive on the root component that maps the AgentLens dark mode (`data-theme`, `prefers-color-scheme`) to helix.
   - The SVG charts: `stacked-bars.ts` (with the estimate hatching in its pattern definitions) and the timeline chart (`features/timeline/chart.ts`), kept by ruling (see above), and `legend.ts`, the swatch legend they share.
   - The estimate marking and the number formatting with the tilde (`src/app/core/format.ts`), which helix does not know and which the measured/estimated rule requires.
   - The overview and glossary pages: domain content built on the page header and plain markup.
@@ -51,6 +50,10 @@ Charts:
 ## Amendment: Helix default palette (#557)
 
 Owner decision of 2026-11-27: the application adopts the Helix default palette. The AgentLens tokens (`--bg`, `--panel`, `--accent`, …) and the theme derived from them, named above and under *Dark mode*, are removed: components read Helix tokens, `src/helix-theme.css` overrides shape and type only, and the only literal colors are the chart series in `src/styles/chart-colors.css`. Dark mode follows the `app-dark` class that `helix-dark.ts` sets.
+
+## Amendment: color mode in `HxTheme` (#581)
+
+`helix-dark.ts` and the `data-theme` override are removed, as [ADR 0009](0009-settings-view-on-helix-desktop.md) announces. `HxTheme` alone sets `app-dark`, from its mode `light | dark | system`: `system` (the default) follows `prefers-color-scheme`, and a chosen mode is remembered under `agentlens.theme`. This replaces what *Dark mode* and the sentence above say about `data-theme` and `helix-dark.ts`.
 
 ## Bundle size
 

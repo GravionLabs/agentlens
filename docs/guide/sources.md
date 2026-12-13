@@ -37,7 +37,7 @@ The clients differ in what they record, and AgentLens shows the difference inste
 
   Which events name their run: `execute_tool` and `chat` spans name the run of the nearest `invoke_agent` span above them (the tool span that starts a run belongs to its caller). The Claude Code export has no agent spans, so its events name no run.
 
-- **VS Code Copilot** reports prompt and completion tokens per request without a cache split, plus the share of system instructions and tool definitions in the prompt, which `agentlens context` uses as reported token counts. It records no subagent runs, so no event names one.
+- **VS Code Copilot** reports prompt and completion tokens per request without a cache split, plus the share of system instructions and tool definitions in the prompt, which `agentlens context` uses as reported token counts. AgentLens reads no subagent runs from it, so no event names one.
 
 A value a client does not record is `n/a`, never 0.
 
@@ -63,6 +63,32 @@ A session carries how many distinct files it wrote and read (`flow --section gro
 | VS Code Copilot, OpenTelemetry | **Not supported**: `n/a`, never 0. | **Not supported**: `n/a`. |
 
 A count from tool calls is a lower bound: a file changed by a shell command (`sed`, `git apply`, a formatter) is not seen.
+
+## Last checked against real data
+
+The client formats are partly undocumented and change with the clients. This table says which client version each adapter was last compared with on real files (key names, record types and versions only), when, and where the two differ. "Read" means read by AgentLens.
+
+| Source | Client version checked | Date | Known differences |
+| ------ | ---------------------- | ---- | ----------------- |
+| `claude-code` | 2.1.346 installed; transcripts of 2.1.318 to 2.1.346 | 2026-12-12 | Only `assistant`, `user`, `attachment` and the `compact_boundary` system records are read. Not read: the request records (`api-request*`), `data-flow-records`, `cost-state` (the client's own cost), `pr-link` (pull requests are counted from tool calls), `queue-operation` and other state records; the attribution fields (`attributionSkill`, `attributionAgent`, `attributionMcpServer`); `usage.server_tool_use`, `speed` and `service_tier`; the attachments `deferred_tools_record`, `prompt_snapshot`, `environment`, `session_context` and the reminders. Not read from the subagent meta file: `requestShape`, `requestNonInteractive`, `isBuiltIn`, `pickedEffortModel`, `effort`, `finished`, `isFork`, `inWorkflowRun`, `spawnMode`, `revivedAt`, `stoppedByUser`, the model-choice keys and the worktree keys. Not read from the session folder: `agent-<id>.forked-skill*.json`, `workflows/<run>.json`, `subagents/model-calls/`. **Gaps:** task notifications, the input and output of `!` shell commands and interruption notes count as user turns; the `journal.jsonl` of a workflow run is read as a subagent transcript (see the warnings below). |
+| `opencode`, database (1.2.0 and later) | 1.18.3 installed; sessions of 1.16.2 to 1.18.3 | 2026-12-12 | Not read: the newer `session` columns (`agent`, `cost`, `tokens_*`, `version`), the tables `session_message` (agent and model switches), `event` and `session_input`, the parts other than `tool`, `step-finish` and `compaction`, and message errors. **Gap:** the user messages OpenCode writes itself (for a compaction, or with synthetic text only) count as user turns. |
+| `opencode`, `storage/` files (before 1.2.0) | not checked | 2026-12-12 | Not checked: no data of such a version at hand. |
+| `copilot-cli` | 1.0.124 installed; sessions of 0.0.420 to 1.0.121 | 2026-12-12 | Not read: the `agentId` of the event envelope (runs are tied by `parentToolCallId`), the model, token and duration totals of `subagent.completed`, the token counts of compactions and the per-session `session.db`. **Gaps:** `user.message` events with a `source` (skill, autopilot, system, instruction) count as user turns; `skill.invoked` without a `trigger` (seen up to 1.0.40) counts as typed by the user, also when a `skill` tool call loaded it. |
+| `vscode-copilot` | VS Code 1.149.1 with Copilot Chat 0.77.0 installed; sessions of Copilot Chat 0.31.3 to 0.64.1 | 2026-12-12 | Only the tool invocations of a response and the usage of a result are read. **Gaps:** subagent runs (`runSubagent`, `subAgentInvocationId`) are not read, and their tool calls count as the main agent's; a request with token counts only in `result.metadata` (no `result.usage`) has no usage. |
+| OpenTelemetry export of Claude Code | not checked | 2026-12-12 | Not checked: no export at hand. |
+| OpenTelemetry export of Copilot CLI | not checked | 2026-12-12 | Not checked: no export at hand, in particular none with a subagent run, so the nesting of `invoke_agent` spans is still [inferred](../telemetry.md). |
+| OpenTelemetry export of VS Code Copilot | not checked | 2026-12-12 | Not checked: no export at hand. |
+
+### Warnings a current scan still gives
+
+`agentlens scan` of the checked data warns only for `claude-code`:
+
+| Warning | Reason |
+| ------- | ------ |
+| `invalid JSON` at a line of a transcript | The line consists of NUL bytes: a write that was cut off. The line is skipped. |
+| `invalid agent meta` and `subagent transcript without timestamps; run skipped` for the same `agent-<id>` | The meta file consists of NUL bytes and the transcript is empty, also a cut-off write. |
+| `subagent transcript without timestamps; run skipped` for `journal.jsonl` | The journal of a workflow run is not a transcript; AgentLens reads it as one (gap above). Nothing is lost: the agents of the run have their own transcripts. |
+| `subagent transcripts have no meta file (older Claude Code)` | Here the count is those same `journal.jsonl` files, not an older Claude Code. |
 
 ## Adding an OpenTelemetry export
 

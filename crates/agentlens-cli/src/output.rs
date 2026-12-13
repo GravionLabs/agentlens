@@ -1,6 +1,8 @@
+use agentlens_core::report::SCHEMA_VERSION;
 use agentlens_core::tokens::Tokens;
 use anyhow::Result;
 use comfy_table::{Cell, CellAlignment, Table, presets::UTF8_FULL_CONDENSED};
+use serde::Serialize;
 
 use crate::args::Format;
 
@@ -10,9 +12,17 @@ use crate::args::Format;
 pub struct Display {
     pub format: Format,
     pub rounded: bool,
+    /// Wrap JSON in the schema version envelope (`--envelope`).
+    pub envelope: bool,
 }
 
 impl Display {
+    /// Prints a report as JSON, bare or in the envelope. Every command prints its JSON here.
+    pub fn print_json<T: Serialize>(self, value: &T) -> Result<()> {
+        println!("{}", json_text(value, self.envelope)?);
+        Ok(())
+    }
+
     /// A token figure: `1,234` or `1.23 k` when rounded; `~` marks an estimate.
     pub fn tokens(self, t: Tokens) -> String {
         tokens(t, self.rounded)
@@ -22,6 +32,17 @@ impl Display {
     pub fn count(self, n: u64) -> String {
         token_count(n, self.rounded)
     }
+}
+
+/// The pretty JSON of `value`. The envelope puts that text unchanged behind `data`, so it is byte
+/// for byte what the command prints without it (not indented one level deeper).
+fn json_text<T: Serialize>(value: &T, envelope: bool) -> Result<String> {
+    let data = serde_json::to_string_pretty(value)?;
+    Ok(if envelope {
+        format!("{{\n  \"schema_version\": {SCHEMA_VERSION},\n  \"data\": {data}\n}}")
+    } else {
+        data
+    })
 }
 
 /// `1,234` for measured values, `~1,234` for estimated ones; rounded as `1.23 k` on request.

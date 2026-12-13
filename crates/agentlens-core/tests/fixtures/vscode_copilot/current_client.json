@@ -1,0 +1,76 @@
+{
+ "version": 3,
+ "sessionId": "vs-current",
+ "creationDate": 1780000000000,
+ "initialLocation": "panel",
+ "hasPendingEdits": false,
+ "pendingRequests": [],
+ "inputState": {},
+ "requests": [
+  {
+   "requestId": "r1",
+   "timestamp": 1780000000000,
+   "modelId": "copilot/model-a",
+   "agent": {
+    "extensionVersion": "0.64.1"
+   },
+   "modelState": {
+    "value": 1
+   },
+   "timeSpentWaiting": 0,
+   "message": {
+    "text": "synthetic prompt"
+   },
+   "response": [
+    {
+     "kind": "mcpServersStarting",
+     "didStartServerIds": []
+    },
+    {
+     "kind": "thinking",
+     "value": "synthetic"
+    },
+    {
+     "value": "synthetic markdown"
+    },
+    {
+     "kind": "toolInvocationSerialized",
+     "toolId": "run_in_terminal",
+     "toolCallId": "c1",
+     "isComplete": true,
+     "source": {
+      "type": "internal"
+     },
+     "invocationMessage": {
+      "value": "synthetic"
+     },
+     "generatedTitle": "synthetic",
+     "presentation": "hidden",
+     "toolSpecificData": {
+      "kind": "terminal"
+     }
+    },
+    {
+     "kind": "textEditGroup",
+     "edits": []
+    },
+    {
+     "kind": "autoModeResolution"
+    }
+   ],
+   "result": {
+    "usage": {
+     "promptTokens": 1000,
+     "completionTokens": 50
+    },
+    "metadata": {
+     "promptTokens": 1000,
+     "outputTokens": 50
+    },
+    "timings": {
+     "totalElapsed": 1000
+    }
+   }
+  }
+ ]
+}

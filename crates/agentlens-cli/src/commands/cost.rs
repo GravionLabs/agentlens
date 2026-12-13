@@ -336,7 +336,7 @@ pub fn run(
             if let (Some(w), Some(obj)) = (&run.without, v.as_object_mut()) {
                 obj.insert("without".into(), serde_json::to_value(w)?);
             }
-            println!("{}", serde_json::to_string_pretty(&v)?);
+            display.print_json(&v)?;
         }
         Format::Csv if run.without.is_some() => {
             let w = run.without.as_ref().expect("checked");

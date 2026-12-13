@@ -142,7 +142,7 @@ pub fn run(
             let answer =
                 api::tips_check(ctx, filters, changed_at, limit).map_err(|e| anyhow!(e))?;
             match display.format {
-                Format::Json => println!("{}", serde_json::to_string_pretty(&answer.data)?),
+                Format::Json => display.print_json(&answer.data)?,
                 Format::Csv => print!("{}", export::csv::tips_check(&answer.data)?),
                 Format::Table => print_check_table(&answer.data),
             }
@@ -151,7 +151,7 @@ pub fn run(
         None => {
             let answer = api::tips(ctx, filters, limit).map_err(|e| anyhow!(e))?;
             match display.format {
-                Format::Json => println!("{}", serde_json::to_string_pretty(&answer.data)?),
+                Format::Json => display.print_json(&answer.data)?,
                 Format::Csv => print!("{}", export::csv::tips(&answer.data)?),
                 Format::Table => print_table(&answer.data),
             }

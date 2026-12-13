@@ -1,6 +1,7 @@
 /*
  * The AgentLens adjustments of the helix tokens: shape and type only. Colors are the Helix default
- * palette (decided in #557), light and dark by the `app-dark` class that HelixDark sets.
+ * palette (decided in #557), light and dark by the `app-dark` class that HxTheme sets
+ * from its mode (`light | dark | system`, app.config.ts).
  *
  * Loaded after tokens.css and the helix style sheets (angular.json). `:root:root` has the specificity
  * of helix's `:root.app-dark` / `:root[class*="app-dark"]` rules and wins by coming later.

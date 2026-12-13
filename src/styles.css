@@ -48,27 +48,36 @@ main > router-outlet ~ * {
   }
 }
 
+/* The shell fills the window; only its panels scroll. */
+html,
+body {
+  height: 100%;
+  overflow: hidden;
+}
+
 /*
- * The page header of the shell holds the filter bar as an action of its end zone: the title takes
- * what it needs and the end zone the rest (the shell splits the free width between the two).
+ * The toolbar of the shell is 26px high, one line of text. It holds the filter bar, whose fields are
+ * small form controls: the bar grows to their height instead of clipping them.
  */
-.layout-wrapper .layout-panel helix-topbar .layout-topbar {
-  grid-template-columns: auto minmax(0, 1fr);
+hx-app-shell .hx-app-toolbar {
+  height: auto;
+  min-height: 26px;
+  padding-block: var(--h-space-1);
+  gap: var(--h-space-2);
 }
 
-.layout-wrapper .layout-topbar .layout-topbar-end {
-  grid-column: 2;
+hx-app-shell .hx-app-toolbar-start {
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
-/* The command line tools open a panel above the status bar; the shell's bar would clip it. */
-.layout-wrapper helix-status-bar .helix-status-bar {
-  overflow: visible;
+hx-app-shell .hx-app-toolbar-centre {
+  flex: 0 0 var(--h-space-4);
 }
 
-/* A phone-sized window: the status bar keeps its controls and drops the texts. */
+/* A phone-sized window (the browser demo): the status bar keeps its controls and drops the texts. */
 @media (max-width: 479px) {
-  .layout-wrapper helix-status-bar :is(.helix-status-bar-brand, .helix-status-bar-note),
-  .layout-wrapper helix-status-bar :is(.helix-status-bar-versions, app-status-bar .demo-link) {
+  hx-status-bar :is(.brand, .note, hx-status-version, app-status-bar .demo-link) {
     display: none;
   }
 }

@@ -144,7 +144,7 @@ pub fn run(
     }
     let run = advice_run(registry, env, filter, only, estimator, &prices);
     match display.format {
-        Format::Json => println!("{}", serde_json::to_string_pretty(&run.report)?),
+        Format::Json => display.print_json(&run.report)?,
         Format::Csv => print!("{}", export::csv::advice(&run.report)?),
         Format::Table => print(&run.report, display),
     }

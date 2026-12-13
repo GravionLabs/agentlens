@@ -88,7 +88,7 @@ Each line is a `span` or a `metric`. AgentLens reads the spans:
 |---|---|
 | `chat <model>` | A request with measured tokens. `gen_ai.usage.input_tokens` includes the cache read and write tokens, so the uncached input is the difference. `github.copilot.cost` is the number of premium requests. |
 | `execute_tool <name>` | A tool call. A span status of 0 means unset, so the call is `unknown`, never a success; status 2 is an error. |
-| `invoke_agent` | The `github.copilot.user.message` events become user turns. An `invoke_agent` nested inside another one marks its requests as subagent requests (inferred from the nesting; not yet seen in a real export). |
+| `invoke_agent` | The `github.copilot.user.message` events become user turns. An `invoke_agent` nested inside another one marks its requests as subagent requests (inferred from the nesting; not yet seen in a real export, as of the check of 2026-12-12, see [Sources](guide/sources.md#last-checked-against-real-data)). |
 
 Recent Copilot CLI versions also keep these numbers in their local `session-store.db`, and AgentLens reads them from there. The export then changes nothing: the request of the export replaces the local one of the same moment (the two differ by a few milliseconds, so the match allows 250 ms). It adds requests for sessions the store holds no rows for, and sessions that are only in the export.
 

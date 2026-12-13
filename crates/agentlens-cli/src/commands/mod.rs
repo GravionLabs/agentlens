@@ -16,11 +16,14 @@ mod unused;
 
 use agentlens_core::adapters::registry_with_otel;
 use agentlens_core::env::Env;
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 
-use crate::args::{Cli, Command};
+use crate::args::{Cli, Command, Format};
 
 pub fn run(cli: Cli) -> Result<()> {
+    if cli.envelope && cli.format != Format::Json {
+        bail!("--envelope needs --format json");
+    }
     let env =
         Env::from_system().context("cannot determine the home directory (HOME or USERPROFILE)")?;
     let registry = registry_with_otel(cli.otel.clone());
@@ -29,6 +32,7 @@ pub fn run(cli: Cli) -> Result<()> {
     let display = crate::output::Display {
         format: cli.format,
         rounded: cli.rounded,
+        envelope: cli.envelope,
     };
     let counter = counter::Counter::new(&env, cli.exact, cli.exact_model.as_deref())?;
     let est = counter.estimator();

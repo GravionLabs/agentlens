@@ -842,6 +842,39 @@ pub fn export(
     }
 }
 
+/// What [`export_to`] wrote.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Exported {
+    pub path: String,
+    pub bytes: usize,
+    pub warnings: u64,
+    pub errors: Vec<String>,
+}
+
+/// [`export`], written to `path`: the file the user chose in the save dialog. Nothing is written
+/// without a path, and only that one file.
+pub fn export_to(
+    ctx: &Context,
+    view: &str,
+    format: &str,
+    f: &Filters,
+    options: &ExportOptions,
+    path: String,
+) -> Result<Exported, String> {
+    if path.trim().is_empty() {
+        return Err("no file was chosen".into());
+    }
+    let file = export(ctx, view, format, f, options)?;
+    std::fs::write(&path, &file.content).map_err(|e| format!("cannot write {path}: {e}"))?;
+    Ok(Exported {
+        path,
+        bytes: file.content.len(),
+        warnings: file.warnings,
+        errors: file.errors,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

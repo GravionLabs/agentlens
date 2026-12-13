@@ -733,3 +733,15 @@ fn a_skill_load_in_a_legacy_child_session_carries_its_run() {
         "{loads:?}"
     );
 }
+
+#[test]
+fn tables_columns_and_parts_of_a_current_client_change_nothing() {
+    let (home, _conn) = home_with_db(&fixture("current_client.sql"));
+    let current = read(&home, &SessionFilter::default())
+        .into_iter()
+        .find(|s| s.session.id == "ses_root")
+        .unwrap();
+    let before = root();
+    assert_eq!(current.warnings, before.warnings);
+    assert_eq!(current.events, before.events);
+}

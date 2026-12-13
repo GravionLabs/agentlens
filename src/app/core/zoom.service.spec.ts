@@ -40,6 +40,19 @@ describe("ZoomService", () => {
     expect(zoom.factor()).toBe(0.7);
   });
 
+  it("sets a factor, clamped and remembered", () => {
+    const zoom = new ZoomService();
+    zoom.setFactor(1.3);
+    expect(zoom.factor()).toBe(1.3);
+    expect(new ZoomService().factor()).toBe(1.3);
+    zoom.setFactor(1.34);
+    expect(zoom.factor()).toBe(1.3);
+    zoom.setFactor(3);
+    expect(zoom.factor()).toBe(1.6);
+    zoom.setFactor(0);
+    expect(zoom.factor()).toBe(0.7);
+  });
+
   it("handles Ctrl plus, minus and zero", () => {
     const zoom = new ZoomService();
     const key = (k: string, ctrl = true) =>

@@ -230,3 +230,18 @@ fn a_broken_log_is_a_warning_for_that_file_only() {
             .any(|s| s.session.id == "vs-1" && s.warnings.is_empty())
     );
 }
+
+#[test]
+fn response_parts_of_a_current_client_give_no_warning() {
+    let se = first("current_client.json");
+    assert_eq!(se.warnings, []);
+    let tools = se
+        .events
+        .iter()
+        .filter(|e| matches!(e.kind, EventKind::ToolCall(_)))
+        .count();
+    assert_eq!(tools, 1);
+    let u = usages(&se);
+    assert_eq!(u.len(), 1);
+    assert_eq!((u[0].input, u[0].output), (1000, 50));
+}

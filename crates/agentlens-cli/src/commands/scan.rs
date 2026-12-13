@@ -69,7 +69,7 @@ pub fn run(
                     })
                 })
                 .collect();
-            println!("{}", serde_json::to_string_pretty(&items)?);
+            display.print_json(&items)?;
         }
     }
     Ok(())

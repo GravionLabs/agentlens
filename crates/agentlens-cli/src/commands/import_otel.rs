@@ -52,19 +52,16 @@ pub fn run(env: &Env, file: &Path, display: output::Display) -> Result<()> {
         .count();
 
     match display.format {
-        Format::Json => println!(
-            "{}",
-            serde_json::to_string_pretty(&json!({
-                "file": file,
-                "sessions": sessions,
-                "events": events,
-                "requests": requests,
-                "skill_invocations": skills,
-                "tool_calls": tools,
-                "also_in_local_data": also_local,
-                "warnings": warnings,
-            }))?
-        ),
+        Format::Json => display.print_json(&json!({
+            "file": file,
+            "sessions": sessions,
+            "events": events,
+            "requests": requests,
+            "skill_invocations": skills,
+            "tool_calls": tools,
+            "also_in_local_data": also_local,
+            "warnings": warnings,
+        }))?,
         Format::Csv => {
             let header = [
                 "file",

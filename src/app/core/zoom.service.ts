@@ -25,15 +25,15 @@ export class ZoomService {
   }
 
   zoomIn(): void {
-    this.set(this.factor() + ZOOM_STEP);
+    this.setFactor(this.factor() + ZOOM_STEP);
   }
 
   zoomOut(): void {
-    this.set(this.factor() - ZOOM_STEP);
+    this.setFactor(this.factor() - ZOOM_STEP);
   }
 
   reset(): void {
-    this.set(1);
+    this.setFactor(1);
   }
 
   /** Ctrl + / Ctrl - / Ctrl 0 (and the numpad variants). Returns whether the key was used. */
@@ -47,7 +47,8 @@ export class ZoomService {
     return true;
   }
 
-  private set(value: number): void {
+  /** Sets the size, clamped to the allowed range and remembered. */
+  setFactor(value: number): void {
     this.factor.set(clampZoom(value));
     try {
       localStorage.setItem(KEY, String(this.factor()));

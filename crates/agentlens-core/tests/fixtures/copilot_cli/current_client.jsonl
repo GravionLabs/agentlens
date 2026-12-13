@@ -1,0 +1,6 @@
+{"type":"session.start","timestamp":"2026-12-01T10:00:00Z","data":{"copilotVersion":"1.0.121","context":{"cwd":"/work/demo","branch":"feat/demo","headCommit":"0000000","hostType":"github"},"managedModelControls":{}}}
+{"type":"user.message","timestamp":"2026-12-01T10:00:01Z","data":{"content":"synthetic prompt","agentMode":"autopilot","parentAgentTaskId":"task-1"}}
+{"type":"subagent.started","timestamp":"2026-12-01T10:00:02Z","agentId":"call-run","data":{"toolCallId":"call-run","agentName":"explore","agentDisplayName":"Explore","agentDescription":"synthetic","model":"model-b"}}
+{"type":"tool.execution_start","timestamp":"2026-12-01T10:00:03Z","agentId":"call-run","data":{"toolCallId":"call-view","toolName":"view","arguments":{"path":"/work/demo/a.txt"},"parentToolCallId":"call-run","mcpServerName":"demo"}}
+{"type":"tool.execution_complete","timestamp":"2026-12-01T10:00:04Z","agentId":"call-run","data":{"toolCallId":"call-view","success":true,"parentToolCallId":"call-run","toolTelemetry":{}}}
+{"type":"subagent.completed","timestamp":"2026-12-01T10:00:05Z","agentId":"call-run","data":{"toolCallId":"call-run","agentName":"explore","agentDisplayName":"Explore","model":"model-b","totalToolCalls":1,"totalTokens":100,"durationMs":3000}}
