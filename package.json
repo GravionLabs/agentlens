@@ -34,8 +34,8 @@
     "@gravionlabs/helix-tauri": "23.1.2",
     "@gravionlabs/helix-ui": "23.1.2",
     "@ngrx/signals": "^22.0.1",
-    "@tauri-apps/api": "^2.12.5",
-    "@tauri-apps/plugin-dialog": "^2.8.4",
+    "@tauri-apps/api": "^2.13.0",
+    "@tauri-apps/plugin-dialog": "^2.9.0",
     "primeicons": "^8.0.2",
     "rxjs": "~7.8.2",
     "tslib": "^2.9.1"

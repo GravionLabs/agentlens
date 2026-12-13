@@ -10,6 +10,165 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ### Features
 - **cli**: Opt-in `--envelope` flag: `--format json` prints `{ "schema_version": …, "data": … }`; the default output is unchanged (#599)
 
+
+## [0.17.0] — 2026-12-05
+
+### Bug Fixes
+- **analyzers**: Detail nodes in the call tree: skill loads, compactions, tool-call groups (#603) (#647)
+
+
+### Features
+- **analyzers**: An AgentCall marker on the timeline (#389) (#642)
+- **analyzers**: Flow --section calls --session: call tree of agent runs and forked skills (#388) (#643)
+- **core**: Events name the agent run they belong to (#602) (#645)
+- **analyzers**: Flow --section calls: aggregated call graph over a period (#601) (#646)
+- **analyzers**: Detail nodes in the call tree: skill loads, compactions, tool-call groups (#603) (#647)
+
+
+### Security
+- Renovate opens one grouped pull request on release/next (#640)
+- Renovate opens one grouped pull request on release/next (#640)
+- Renovate opens one grouped pull request on release/next (#640)
+- Renovate opens one grouped pull request on release/next (#640)
+
+
+## [0.16.1] — 2026-12-05
+
+### Bug Fixes
+- **deps**: Match the npm Tauri packages to the locked crates (#635)
+- **ci**: Issues runs on pull_request instead of pull_request_target (#638) (#639)
+
+
+## [0.16.0] — 2026-12-04
+
+### Bug Fixes
+- **deps**: Fix the Dependabot alerts and update Rust to 1.100 (#613) (#614)
+- **test**: Compare the tips skill file by path components (#577) (#615)
+- **adapters**: Copilot CLI sessions show no cost although the session store records AI credits (#499) (#618)
+- **app**: The filter bar in the topbar looks cramped and clipped (#617) (#625)
+
+
+### Documentation
+- **analyzers**: A NoOutcome finding (#607) (#624)
+- **app**: An application icon that stays legible at small sizes (#629) (#630)
+
+
+### Features
+- Sessions carry their commits and pull requests (#501) (#619)
+- The files touched per session as a scope signal (#503) (#620)
+- ContextHygiene also lists strong context growth without a compaction (#504) (#622)
+- A StuckSession finding (#502) (#621)
+- **analyzers**: Cost per commit and per pull request in cost (#606) (#623)
+- **analyzers**: A NoOutcome finding (#607) (#624)
+- **analyzers**: ModelMix for models without a list price from measured AI credits (#605) (#626)
+- **app**: An application icon that stays legible at small sizes (#629) (#630)
+
+
+### Reverts
+- **deps**: Fix the Dependabot alerts and update Rust to 1.100 (#613) (#614)
+- A StuckSession finding (#502) (#621)
+
+
+## [0.15.1] — 2026-12-03
+
+### Bug Fixes
+- **deps**: 7-day minimum release age (#532)
+- **deps**: Renovate opens its pull requests against the default branch (#532)
+- **site**: Remove the temp directories of the assemble test (#591)
+- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
+- **ci**: Pass the CI app secrets to the release branch workflow (#532) (#594)
+
+
+### Documentation
+- Renovate targets the default branch (#532)
+
+
+### Security
+- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
+- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
+- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
+- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
+- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
+- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
+- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
+- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
+- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
+- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
+- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
+- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
+- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
+- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
+- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
+- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
+- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
+- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
+- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
+- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
+- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
+- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
+- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
+- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
+- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
+- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
+- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
+- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
+- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
+- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
+- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
+- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
+- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
+- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
+- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
+- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
+- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
+- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
+- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
+- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
+- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
+- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
+- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
+- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
+- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
+
+
+## [0.15.0] — 2026-11-27
+
+### Bug Fixes
+- A CacheExpiry advice finding (#448) (#509)
+- Keep eslint off the vendored skills (#513)
+- **test**: Give the unused call of a skill-files test a fixed time window (#529) (#530)
+- **release**: Grant id-token and attestations permissions to tauri-app.yml (#527) (#528)
+- The frontend sample test fails once the fixtures age out of the unused window (#540) (#541)
+- **ui**: Rubric audit of the cost What if form (#556) (#572)
+- **ui**: Retry button in the error state of the analysis views (#571) (#574)
+- **ci**: Follow the major tag @v1 instead of @main (#534)
+
+
+### Documentation
+- Project style guide on the Helix base guide, linked from AGENTS.md (#555) (#569)
+
+
+### Features
+- Quality signals per skill in the skill report (#446) (#508)
+- A CacheExpiry advice finding (#448) (#509)
+- Agentlens tips in the CLI and the MCP server (#449) (#510)
+- Did a tip pay off — a finding before and after a date (#451) (#512)
+- Tips in the application (#450) (#514)
+- A SkillQuality advice finding (#447) (#515)
+
+
+### Refactoring
+- **styles**: Move the stylesheets from SCSS to CSS (#535) (#536)
+- **ui**: Selects and filter checkboxes on hx-select and hx-switch in an hx-field (#552) (#566)
+- **ui**: Toggles, tabs and row actions on hx-select-button, Helix tabs and hx-button (#553) (#567)
+- **cost**: The What if form as the Helix reference form (#554) (#568)
+- **styles**: No control look in styles.scss, font sizes on the type scale, no literal colors (#557) (#570)
+
+
+### Reverts
+- Project style guide on the Helix base guide, linked from AGENTS.md (#555) (#569)
+
+
 ## [0.14.0] — 2026-10-31
 
 ### Bug Fixes
