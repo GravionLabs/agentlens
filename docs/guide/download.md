@@ -4,7 +4,41 @@ Every push to `main` publishes a release, so the newest one is always at <https:
 
 - **The desktop application:** an installer per platform.
 - **The command line and the MCP server:** one archive per platform that holds both `agentlens` and `agentlens-mcp`.
-- **`SHA256SUMS`:** the checksums of the archives.
+- **`SHA256SUMS`:** the checksums of the installers and the archives.
+
+## Verify the download
+
+Every file of a release has a line in `SHA256SUMS`, and every installer and archive has a build provenance attestation. Check a file against both: the checksum shows that the file is the one the release lists, and the attestation shows that GitHub built it in the release workflow of this repository. `SHA256SUMS` does not list the `.sig` files, `latest.json` or `sbom.spdx.json`.
+
+Download `SHA256SUMS` from the same release as the file, then run the command for your system in the folder that holds both files.
+
+**Linux:**
+
+```sh
+sha256sum -c --ignore-missing SHA256SUMS
+```
+
+**macOS:**
+
+```sh
+shasum -a 256 -c --ignore-missing SHA256SUMS
+```
+
+**Windows (PowerShell):** compare the hash of the file with its line in `SHA256SUMS`:
+
+```powershell
+Get-FileHash <file> -Algorithm SHA256
+```
+
+The `--ignore-missing` option makes the Linux and macOS commands check only the files you downloaded; each one prints `OK` for a match and `FAILED` for a mismatch.
+
+To check the attestation of any file, with the [GitHub CLI](https://cli.github.com/) (`gh`) installed and signed in:
+
+```sh
+gh attestation verify <file> --repo GravionLabs/agentlens
+```
+
+The command prints `Verification succeeded` when the file was built by this repository's release workflow. Run it on an installer or an archive; it needs no `SHA256SUMS`.
 
 ## The desktop application
 
@@ -29,11 +63,7 @@ The archives have a name without a version, so these links always lead to the ne
 | macOS Apple silicon    | [`agentlens-aarch64-apple-darwin.tar.gz`](https://github.com/GravionLabs/agentlens/releases/latest/download/agentlens-aarch64-apple-darwin.tar.gz)         |
 | Windows x86_64         | [`agentlens-x86_64-pc-windows-msvc.zip`](https://github.com/GravionLabs/agentlens/releases/latest/download/agentlens-x86_64-pc-windows-msvc.zip)           |
 
-Check the download against [`SHA256SUMS`](https://github.com/GravionLabs/agentlens/releases/latest/download/SHA256SUMS) from the same release:
-
-```sh
-sha256sum -c --ignore-missing SHA256SUMS
-```
+Check the download as described in [Verify the download](#verify-the-download), which covers Linux, macOS and Windows and the [`SHA256SUMS`](https://github.com/GravionLabs/agentlens/releases/latest/download/SHA256SUMS) of the release.
 
 Unpack the archive and put `agentlens` and `agentlens-mcp` (the [MCP server](mcp-server.md)) on your `PATH`. The desktop installers contain both programs as well, so with an installer you do not need the archive:
 
