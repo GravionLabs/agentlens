@@ -106,13 +106,6 @@
       "source": "GravionLabs/skills",
       "sourceType": "github"
     },
-    "ng-ag-grid": {
-      "commit": "b85be05ea4b4fead0fd35e76029ce4eb7a995c60",
-      "computedHash": "9978dd87a115eea12e2d1fbb19fc42b0f7b9e79042fd233f65f889396a6c9bad",
-      "skillPath": "skills/ng/ng-ag-grid/SKILL.md",
-      "source": "GravionLabs/skills",
-      "sourceType": "github"
-    },
     "ng-create-project": {
       "commit": "b85be05ea4b4fead0fd35e76029ce4eb7a995c60",
       "computedHash": "bfce9efe56ffe35ab8222a4fb9a27ed09aa9dc5dd0225f1e0fe1ea8381ead4d6",
