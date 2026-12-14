@@ -1,0 +1,10 @@
+/* Fixes for the shared theme (`@gravionlabs/helix-starlight`); remove each with the version that has it. */
+
+/* The theme's `.header .right-group { display: flex }` also wins below Starlight's `md` breakpoint,
+   where the group is meant to be hidden (the links are in the mobile menu there): on a phone it
+   covers the title and the search button. */
+@media (width < 50rem) {
+  .header .right-group {
+    display: none;
+  }
+}

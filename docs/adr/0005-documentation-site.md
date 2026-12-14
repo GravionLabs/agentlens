@@ -31,3 +31,14 @@ The documentation lives in `README.md` and `docs/` (telemetry, updater, ADRs). P
 - `README.md` becomes shorter and points to the site; `docs/telemetry.md` and `docs/updater.md` are refined as part of PBI #216.
 - A new dependency family (VitePress) lives in `site/` only; Renovate can group its updates if they become noisy.
 - The application is built twice (installers and demo); the demo build is a normal Angular build and needs no Tauri libraries.
+
+## Amended (2026-12-14): Astro Starlight instead of VitePress (#670)
+
+The GravionLabs sites move to Astro Starlight with a shared theme that keeps their look (Objective [GravionLabs/skills#1694](https://github.com/GravionLabs/skills/issues/1694), [spike report](https://github.com/GravionLabs/skills/blob/main/docs/spikes/starlight-vitepress-theme.md)). This replaces "VitePress" in option 2 and in the decision; the rest of the decision stands.
+
+- `site/` is an **Astro Starlight** site with the plugin **`@gravionlabs/helix-starlight`**. It reads `docs/` in place through a content collection; a page's title is its first `# ` heading.
+- The published pages and their paths are those of the VitePress site, without a trailing slash (`/guide/download`; `/guide/` for the home of the guide). A test holds the list.
+- The links to repository files are rewritten by a remark plugin, which also turns links between pages into their addresses. `starlight-links-validator` fails the build on a dead link or anchor. Search is Pagefind.
+- Accepted differences (Feature #668): Starlight's mobile bar and search dialog, and full page loads between pages. Heading anchors are GitHub's, which differ from VitePress's for headings that start with a digit or hold `--`; search results link to the `.html` address of a page.
+- The dependencies stay in the root `package.json`.
+

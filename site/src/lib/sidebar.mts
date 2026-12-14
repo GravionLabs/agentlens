@@ -19,12 +19,8 @@ export function guidePages(readme: string): SidebarItem[] {
   return items;
 }
 
-/** The sidebar of the site: the numbered pages of the guide, behind an overview. */
+/** The sidebar of the site (Starlight items): the numbered pages of the guide, behind an overview. */
 export function sidebarOf(readme: string) {
-  return [
-    {
-      text: "Guide",
-      items: [{ text: "Overview", link: "/guide/" }, ...guidePages(readme)],
-    },
-  ];
+  const pages = guidePages(readme).map(({ text, link }) => ({ label: text, link }));
+  return [{ label: "Guide", items: [{ label: "Overview", link: "/guide/" }, ...pages] }];
 }

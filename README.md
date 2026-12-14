@@ -55,7 +55,7 @@ Every command takes `--since`, `--until` (closes the period, for example `--sinc
 | `crates/agentlens-mcp`  | the `agentlens-mcp` binary, the analyses as MCP tools          |
 | `src-tauri`             | the desktop application (Tauri 2), a thin shell over the core  |
 | `src`                   | the application frontend (Angular 22)                          |
-| `site`, `docs`          | the documentation site (VitePress) and its Markdown            |
+| `site`, `docs`          | the documentation site (Starlight) and its Markdown            |
 
 ## Development
 

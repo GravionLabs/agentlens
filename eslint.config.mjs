@@ -25,8 +25,8 @@ export default tseslint.config(
       "src-tauri/**",
       "crates/**",
       "target/**",
-      "site/.vitepress/dist/**",
-      "site/.vitepress/cache/**",
+      "site/dist/**",
+      "site/.astro/**",
       // The lint probe holds deliberate violations; src/testing/lint-probe.spec.ts lints it.
       "src/testing/lint-probe/**",
     ],
