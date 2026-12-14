@@ -1,6 +1,6 @@
 // Puts the pieces of the public site into one folder, the artifact that GitHub Pages serves:
 //
-//   /       the documentation site (VitePress, `site/`)
+//   /       the documentation site (Astro Starlight, `site/`)
 //   /app/   the application with its sample data, as a live demo (`pnpm build:demo`)
 //
 // Usage: node site/scripts/assemble.mts <out>   (from the repository root, after both builds; see pages.yml)
@@ -10,7 +10,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 /** Where each piece is built, relative to the top folder of the repository. */
 export const PIECES = {
-  site: "site/.vitepress/dist",
+  site: "site/dist",
   app: "dist/agentlens/browser",
 } as const;
 
