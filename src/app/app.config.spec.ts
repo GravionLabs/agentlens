@@ -176,8 +176,10 @@ describe("the Tauri side of the updater", () => {
   it("has one version for the helix packages and the crate", () => {
     const manifest = JSON.parse(read("package.json")) as Record<string, Record<string, string>>;
     const packages = Object.keys({ ...manifest["dependencies"], ...manifest["devDependencies"] });
+    // helix-starlight is the theme of the documentation site, not a part of the application.
     const versions = packages
       .filter((name) => name.startsWith("@gravionlabs/helix-"))
+      .filter((name) => name !== "@gravionlabs/helix-starlight")
       .map(
         (name) =>
           (JSON.parse(read(`node_modules/${name}/package.json`)) as { version: string }).version,

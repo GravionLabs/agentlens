@@ -11,9 +11,9 @@
 /src-tauri/gen
 /src-tauri/binaries
 
-# VitePress
-site/.vitepress/dist
-site/.vitepress/cache
+# Astro (documentation site)
+site/dist
+site/.astro
 
 # git worktrees of the deliver workflow
 /.worktrees/
