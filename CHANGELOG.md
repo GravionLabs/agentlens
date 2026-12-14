@@ -5,6 +5,16 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [0.19.0] — 2026-12-14
+
+### Documentation
+- Assemble`: built, links valid, app under `app/`.
+
+
+### Features
+- **site**: Build the docs site with Astro Starlight and helix-starlight (#670) (#676)
+
+
 ## [0.18.0] — 2026-12-13
 
 ### Documentation
