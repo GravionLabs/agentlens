@@ -75,7 +75,6 @@ export default defineConfig({
       social: [{ icon: "github", label: "GitHub", href: REPO_URL }],
       editLink: { baseUrl: `${REPO_URL}/edit/main/docs/` },
       sidebar: sidebarOf(readme),
-      customCss: ["./src/styles/helix-fixes.css"],
       plugins: [
         helixStarlight({
           logo: "../src/favicon.svg",
