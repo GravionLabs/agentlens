@@ -11,4 +11,4 @@ minimumReleaseAgeExclude:
   - "@gravionlabs/helix-tauri@23.1.2"
   - "@gravionlabs/helix-ui@23.1.2"
   - "@gravionlabs/helix-lint@23.1.2"
-  - "@gravionlabs/helix-starlight@23.4.1"
+  - "@gravionlabs/helix-starlight@23.6.2"
