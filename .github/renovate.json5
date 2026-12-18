@@ -1,12 +1,13 @@
-// Renovate keeps npm packages, Cargo crates (the workspace: crates/ and src-tauri) and GitHub Actions current: one
-// grouped pull request a week for every non-major update (majors on their own) against release/next, gated by CI, merged
-// by a person (no automerge). See AGENTS.md.
+// Renovate keeps npm packages, Cargo crates (the workspace: crates/ and src-tauri) and GitHub Actions current: at most
+// two grouped pull requests against release/next (all non-major, all major), gated by CI, merged by a person (no
+// automerge). See AGENTS.md.
 {
   $schema: "https://docs.renovatebot.com/renovate-schema.json",
   // github>GravionLabs/ci: 7 days minimum release age (security fixes and GravionLabs/ci exempt), actions pinned to
   // commit SHAs. GravionLabs/ci itself is followed at the major tag @v1 in the workflows and not pinned.
   // github>GravionLabs/ci:release-next: pull requests against release/next, every minor, patch, pin and digest update and
-  // every security fix in one group "all non-major dependencies". No groupName here: a later rule would split that group.
+  // every security fix in one group "all non-major dependencies", every major in "all major dependencies". No groupName
+  // here: a later rule would split those groups.
   extends: [
     "config:recommended",
     ":semanticCommits",
@@ -39,14 +40,7 @@
       rangeStrategy: "pin",
     },
     {
-      // A helix major raises them all in one pull request. Majors only: non-major updates stay in the preset's group.
-      matchManagers: ["npm"],
-      matchPackageNames: ["@gravionlabs/helix-*"],
-      matchUpdateTypes: ["major"],
-      groupName: "helix",
-    },
-    {
-      // Majors get their own pull requests, labelled, and a person decides.
+      // Majors are labelled, and a person decides.
       matchUpdateTypes: ["major"],
       addLabels: ["major"],
     },
