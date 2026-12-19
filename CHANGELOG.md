@@ -5,6 +5,12 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [0.19.4] — 2026-12-19
+
+### Bug Fixes
+- License agentlens under MIT OR Apache-2.0 (#691)
+
+
 ## [0.19.0] — 2026-12-14
 
 ### Documentation
