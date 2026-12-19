@@ -10,7 +10,7 @@ rust-version = "1.100"
 authors = ["Jerome Kaufmann"]
 repository = "https://github.com/GravionLabs/agentlens"
 publish = false
-license = "MIT"
+license = "MIT OR Apache-2.0"
 
 [workspace.dependencies]
 agentlens-core = { path = "crates/agentlens-core" }

@@ -85,7 +85,7 @@ export default defineConfig({
             { text: "Try the app", link: "/app/" },
             { text: "GitHub", link: REPO_URL },
           ],
-          footer: "Released under the MIT license.",
+          footer: "Released under the MIT or Apache-2.0 license.",
         }),
         // A link that leads nowhere fails the build. The `localhost` addresses are examples of a
         // local run.
