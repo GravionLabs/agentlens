@@ -24,7 +24,7 @@
     "docs",
     "*.md",
     ".github",
-    "LICENSE",
+    "LICENSE-*",
     "src/app/core/samples",
     "site/dist",
     "site/.astro",
