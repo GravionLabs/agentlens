@@ -3,7 +3,7 @@ import { provideRouter, withComponentInputBinding, withHashLocation } from "@ang
 import { provideTauriAppInfo, provideTauriUpdater } from "@gravionlabs/helix-tauri";
 import { provideHxTheme } from "@gravionlabs/helix-ui";
 import { routes } from "./app.routes";
-import { IPC_FACTORY } from "./core/ipc";
+import { IPC_FACTORY } from "./core/backend";
 import { Ipc } from "./core/ipc";
 import { provideAppSettings } from "./core/settings";
 

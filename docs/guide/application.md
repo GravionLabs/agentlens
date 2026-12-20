@@ -91,6 +91,7 @@ The bar at the bottom shows the running version, the token format, the size of t
 pnpm install
 pnpm tauri dev        # the application with live reload
 pnpm start            # the frontend alone in a browser, on sample data
+pnpm start:demo       # in a browser on the richer demo data (screenshots, live demo)
 ```
 
 In a browser the application shows sample data (marked in the status bar), because reading the client files needs the desktop shell.
