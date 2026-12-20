@@ -83,6 +83,19 @@ export function siteLink(href: string, page: string, files: RepoFiles, base: str
   return `${prefix}${route}${rest.join("")}`;
 }
 
+/**
+ * The address of a picture on the built site: a picture below `site/public` is served from the root
+ * of the site, so its relative path (which GitHub follows) becomes that address below `base`.
+ */
+export function siteImage(src: string, page: string, base: string): string {
+  if (EXTERNAL.test(src)) return src;
+  const [target = "", ...rest] = src.split(/(?=[?#])/);
+  const repoPath = posix.normalize(posix.join("docs", posix.dirname(page), target));
+  if (!repoPath.startsWith("site/public/")) return src;
+  const prefix = base.replace(/\/$/, "");
+  return `${prefix}/${repoPath.slice("site/public/".length)}${rest.join("")}`;
+}
+
 /** The parts of the Markdown tree (mdast) that the plugin reads and changes. */
 export interface MarkdownNode {
   type: string;
@@ -143,6 +156,7 @@ export function remarkRepoLinks({ repoRoot, base, files }: RepoLinksOptions) {
       if ((node.type === "link" || node.type === "definition") && node.url) {
         node.url = siteLink(node.url, page, repo, base);
       }
+      if (node.type === "image" && node.url) node.url = siteImage(node.url, page, base);
     });
   };
 }

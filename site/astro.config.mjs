@@ -72,6 +72,7 @@ export default defineConfig({
       description:
         "See what your coding agents cost in tokens: skills, context, tools and instruction files, measured where the client reports it and estimated where it does not.",
       favicon: "/favicon.svg",
+      customCss: ["./src/styles/screenshots.css"],
       social: [{ icon: "github", label: "GitHub", href: REPO_URL }],
       editLink: { baseUrl: `${REPO_URL}/edit/main/docs/` },
       sidebar: sidebarOf(readme),

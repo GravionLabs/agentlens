@@ -27,3 +27,6 @@ features:
   - title: CLI, application and export
     details: The same analyses in a command line, a desktop application and as JSON, CSV or a self-contained HTML report.
 ---
+
+![The Sources view of the application with the top tip and one card per coding agent, on sample data](../site/public/screenshots/overview-light.png#gh-light-mode-only)
+![The Sources view of the application with the top tip and one card per coding agent, on sample data](../site/public/screenshots/overview-dark.png#gh-dark-mode-only)

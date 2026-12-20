@@ -15,6 +15,9 @@
 site/dist
 site/.astro
 
+# pictures of a failed `pnpm screenshots` run
+/tmp/
+
 # git worktrees of the deliver workflow
 /.worktrees/
 
