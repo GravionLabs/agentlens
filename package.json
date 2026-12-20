@@ -6,6 +6,7 @@
   "scripts": {
     "ng": "ng",
     "start": "ng serve",
+    "start:demo": "ng serve --configuration demo",
     "build": "ng build",
     "watch": "ng build --watch --configuration development",
     "tauri": "tauri",
@@ -18,7 +19,7 @@
     "docs:build": "astro build --root site",
     "docs:preview": "astro preview --root site",
     "docs:glossary": "UPDATE_GLOSSARY=1 vitest run site/tests/glossary.spec.ts",
-    "build:demo": "ng build --base-href \"${DEMO_BASE:-/agentlens/app/}\"",
+    "build:demo": "ng build --configuration production,demo --base-href \"${DEMO_BASE:-/agentlens/app/}\"",
     "docs:assemble": "node site/scripts/assemble.mts"
   },
   "dependencies": {
