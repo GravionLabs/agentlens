@@ -5,6 +5,13 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [0.20.0] — 2026-12-20
+
+### Features
+- **demo**: Demo backend so the app runs in a browser without Tauri (#688) (#694)
+- **site**: Generated screenshots in light and dark (`pnpm screenshots`) (#689) (#696)
+
+
 ## [0.19.4] — 2026-12-19
 
 ### Bug Fixes
