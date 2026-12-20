@@ -5,6 +5,12 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [0.20.1] — 2026-12-20
+
+### Documentation
+- **ci**: App.yml names the rulesets that require the app check
+
+
 ## [0.20.0] — 2026-12-20
 
 ### Features
