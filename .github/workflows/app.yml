@@ -4,6 +4,7 @@ name: App
 # from the diff whether the frontend, the Tauri crate or this workflow changed;
 # the `app` job always runs last and is the single check to require on a branch
 # (it is green when the checks passed or were skipped for lack of app changes).
+# The rulesets `main` and `release` (`release/**`) require it.
 # The CLI workflow (ci.yml) excludes the app crate and needs no system libraries.
 on:
   workflow_dispatch:
