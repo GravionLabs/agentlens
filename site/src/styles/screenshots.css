@@ -1,0 +1,8 @@
+/*
+ * A screenshot is written twice in the Markdown of `docs`, with the fragments GitHub uses to show
+ * the one of its color scheme; the site does the same for its own theme.
+ */
+:root[data-theme="light"] img[src$="#gh-dark-mode-only"],
+:root[data-theme="dark"] img[src$="#gh-light-mode-only"] {
+  display: none;
+}
