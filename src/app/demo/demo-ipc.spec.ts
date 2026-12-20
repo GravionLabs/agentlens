@@ -1,0 +1,145 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it } from "vitest";
+import angular from "../../../angular.json";
+import type {
+  AdviceReport,
+  Answer,
+  CompareReport,
+  ContextReport,
+  CostData,
+  EfficiencyReport,
+  SessionSummary,
+  SkillsData,
+  SourceOverview,
+  Timeline,
+  TipsReport,
+  UnusedReport,
+} from "../core/types";
+import { DemoIpc } from "./demo-ipc";
+
+const ipc = new DemoIpc();
+const data = async <T>(command: string, args?: Record<string, unknown>) =>
+  (await ipc.invoke<Answer<T>>(command, args)).data;
+
+/** What the views call (`analysis()` and `ipc.invoke` outside the export to a file). */
+const VIEW_COMMANDS = [
+  "refresh",
+  "overview",
+  "skills",
+  "advice",
+  "tips",
+  "context",
+  "unused",
+  "flow",
+  "cost",
+  "efficiency",
+  "trend",
+  "compare",
+  "sessions",
+  "cli_tools_status",
+];
+
+afterEach(() => delete window.__demoFailures);
+
+describe("DemoIpc", () => {
+  it("answers every command the views call, the same every time", async () => {
+    for (const command of VIEW_COMMANDS) {
+      const first = await ipc.invoke<Answer<unknown>>(command, { by: "model" });
+      expect(first.errors, command).toEqual([]);
+      expect(await ipc.invoke(command, { by: "model" }), command).toEqual(first);
+    }
+    expect(window.__demoFailures).toBeUndefined();
+  });
+
+  it("records a command without an answer and rejects it", async () => {
+    await expect(ipc.invoke("export_view")).rejects.toThrow("export_view");
+    await expect(ipc.invoke("toString")).rejects.toThrow("toString");
+    expect(window.__demoFailures).toEqual(["export_view", "toString"]);
+  });
+
+  it("has sessions of Claude Code, OpenCode and Copilot CLI", async () => {
+    const found = (await data<SourceOverview[]>("overview")).filter((s) => s.sessions > 0);
+    expect(found.map((s) => s.source)).toEqual(["claude-code", "opencode", "copilot-cli"]);
+  });
+
+  it("has skill usage, context overhead, unused items and advice", async () => {
+    const skills = await data<SkillsData>("skills");
+    expect(skills.report.skills.find((s) => s.name === "tdd")!.invocations).toBeGreaterThan(0);
+    expect((await data<ContextReport>("context")).rows.length).toBeGreaterThan(0);
+    const unused = (await data<UnusedReport>("unused")).items.filter((i) => i.uses === 0);
+    expect(unused.map((i) => i.name)).toEqual(["pdf-export", "legacy-deploy", "playwright"]);
+    expect((await data<AdviceReport>("advice")).findings.length).toBeGreaterThan(0);
+    expect((await data<TipsReport>("tips", { limit: 1 })).tips).toHaveLength(1);
+  });
+
+  it("agrees on the requests in the sessions, the cost and the comparison", async () => {
+    const sum = (values: number[]) => values.reduce((a, b) => a + b, 0);
+    const sessions = await data<SessionSummary[]>("sessions");
+    const efficiency = await data<EfficiencyReport>("efficiency", { by: "source" });
+    // The sessions list the main agent; the runs of subagents come on top.
+    const requests =
+      sum(sessions.map((s) => s.requests)) +
+      sum(efficiency.subagents.map((s) => s.subagent_requests));
+    const cost = await data<CostData>("cost", { by: "project" });
+    expect(cost.report.total.requests).toBe(requests);
+    expect(sum(cost.report.rows.map((r) => r.requests))).toBe(requests);
+    const compare = await data<CompareReport>("compare");
+    expect(sum(compare.sources.map((s) => s.requests!))).toBe(requests);
+    expect(cost.report.total.measured_usd).toBeGreaterThan(0);
+    expect(cost.report.total.estimated_usd).toBeGreaterThan(0);
+  });
+
+  it("opens the timeline of a listed session and rejects an unknown one", async () => {
+    const [newest] = await data<SessionSummary[]>("sessions");
+    const t = await data<Timeline>("timeline", { source: newest.source, id: newest.id });
+    expect(t.points.length).toBeGreaterThan(0);
+    expect(t.markers.map((m) => m.kind.type)).toContain("compaction");
+    await expect(data("timeline", { source: "claude-code", id: "nope" })).rejects.toThrow(
+      "not found",
+    );
+  });
+
+  it("lists sessions in the session grouping and applies what-if and without", async () => {
+    const cost = await data<CostData>("cost", {
+      by: "session",
+      whatIf: "claude-haiku",
+      without: ["mcp-server:playwright", "skill:gone"],
+    });
+    expect(cost.report.sessions).toHaveLength(10);
+    expect(cost.what_if!.target).toBe("claude-haiku-4-5");
+    expect(cost.what_if!.total.what_if_usd).toBeLessThan(cost.what_if!.total.actual_usd);
+    expect(cost.without!.rows.map((r) => r.item)).toEqual(["playwright"]);
+    expect(cost.without!.warnings).toEqual(["`skill:gone` matched nothing installed"]);
+  });
+
+  it("rejects a what-if model it has no price for, with the message the view knows", async () => {
+    await expect(data("cost", { by: "model", whatIf: "nope" })).rejects.toThrow(
+      /^no price for the what-if model/,
+    );
+  });
+});
+
+describe("demo build configuration", () => {
+  const build = angular.projects.agentlens.architect.build;
+
+  it("is the only one that replaces the backend", () => {
+    expect(build.configurations.demo.fileReplacements).toEqual([
+      { replace: "src/app/core/backend.ts", with: "src/app/demo/backend.ts" },
+    ]);
+    expect(build.configurations.production).not.toHaveProperty("fileReplacements");
+    expect(build.defaultConfiguration).toBe("production");
+  });
+
+  it("is the only way into the demo code", () => {
+    const sources = import.meta.glob<string>(["../**/*.ts", "!../demo/**"], {
+      query: "?raw",
+      import: "default",
+      eager: true,
+    });
+    const importers = Object.entries(sources).filter(([, text]) =>
+      /from "[^"]*\/demo\/|import\("[^"]*\/demo\//.test(text),
+    );
+    expect(Object.keys(sources).length).toBeGreaterThan(10);
+    expect(importers.map(([file]) => file)).toEqual([]);
+  });
+});

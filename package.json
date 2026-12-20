@@ -6,6 +6,7 @@
   "scripts": {
     "ng": "ng",
     "start": "ng serve",
+    "start:demo": "ng serve --configuration demo",
     "build": "ng build",
     "watch": "ng build --watch --configuration development",
     "tauri": "tauri",
@@ -18,8 +19,9 @@
     "docs:build": "astro build --root site",
     "docs:preview": "astro preview --root site",
     "docs:glossary": "UPDATE_GLOSSARY=1 vitest run site/tests/glossary.spec.ts",
-    "build:demo": "ng build --base-href \"${DEMO_BASE:-/agentlens/app/}\"",
-    "docs:assemble": "node site/scripts/assemble.mts"
+    "build:demo": "ng build --configuration production,demo --base-href \"${DEMO_BASE:-/agentlens/app/}\"",
+    "docs:assemble": "node site/scripts/assemble.mts",
+    "screenshots": "node scripts/screenshots.mjs"
   },
   "dependencies": {
     "@angular/cdk": "^22.3.0",
@@ -58,6 +60,7 @@
     "oxfmt": "0.78.0",
     "oxlint": "1.93.0",
     "oxlint-tsgolint": "7.0.2007",
+    "playwright": "^1.66.0",
     "postcss-angular": "2.0.0",
     "starlight-links-validator": "^0.27.1",
     "stylelint": "18.1.0",

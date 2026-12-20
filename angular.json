@@ -48,6 +48,11 @@
               "optimization": false,
               "extractLicenses": false,
               "sourceMap": true
+            },
+            "demo": {
+              "fileReplacements": [
+                { "replace": "src/app/core/backend.ts", "with": "src/app/demo/backend.ts" }
+              ]
             }
           },
           "defaultConfiguration": "production"
@@ -59,7 +64,8 @@
           },
           "configurations": {
             "production": { "buildTarget": "agentlens:build:production" },
-            "development": { "buildTarget": "agentlens:build:development" }
+            "development": { "buildTarget": "agentlens:build:development" },
+            "demo": { "buildTarget": "agentlens:build:development,demo" }
           },
           "defaultConfiguration": "development"
         }

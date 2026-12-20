@@ -22,6 +22,18 @@ The sidebar lists the views in three groups, Data, Optimize and Analyze, followe
 
 The [analyses](analyses.md) page explains what each one means.
 
+![Sources: the top tip and one card per coding agent](../../site/public/screenshots/overview-light.png#gh-light-mode-only)
+![Sources: the top tip and one card per coding agent](../../site/public/screenshots/overview-dark.png#gh-dark-mode-only)
+
+![Skills: usage figures, the cost split chart and the skill table](../../site/public/screenshots/skills-light.png#gh-light-mode-only)
+![Skills: usage figures, the cost split chart and the skill table](../../site/public/screenshots/skills-dark.png#gh-dark-mode-only)
+
+![Context: what the clients add to every request, by owner](../../site/public/screenshots/context-light.png#gh-light-mode-only)
+![Context: what the clients add to every request, by owner](../../site/public/screenshots/context-dark.png#gh-dark-mode-only)
+
+![Cost: measured and estimated cost per model](../../site/public/screenshots/cost-light.png#gh-light-mode-only)
+![Cost: measured and estimated cost per model](../../site/public/screenshots/cost-dark.png#gh-dark-mode-only)
+
 ### Top tips
 
 The Advice view opens with **Top tips**: one card per change that would save at least 0.5 % of the period's cost, in rank order. A card shows the headline, the saving (`~$` with its share of the cost, or the tokens when no prices are known), the confidence (measured, estimated or inferred, with a link to the glossary), the action and the targets with "+N more" when the list is cut. Where the client documents the syntax, a target lists ready steps (client, file and change) with a **Copy** button that puts the file and the change on the clipboard and shows "Copied" for two seconds; if the clipboard is refused, the text is shown selected instead. The application never writes the file itself. **See the finding** scrolls to the finding below. Findings under the threshold are counted in one line and stay listed below; without any tip the view says so.
@@ -91,6 +103,10 @@ The bar at the bottom shows the running version, the token format, the size of t
 pnpm install
 pnpm tauri dev        # the application with live reload
 pnpm start            # the frontend alone in a browser, on sample data
+pnpm start:demo       # in a browser on the richer demo data (screenshots, live demo)
+pnpm screenshots      # writes the pictures of this page from the demo data
 ```
+
+`pnpm screenshots [name...] [--out <dir>]` runs the demo in headless Chromium with a fixed clock, time zone, locale and window and writes `<name>-light.png` and `<name>-dark.png` to `site/public/screenshots` (the views are `overview`, `cost`, `skills` and `context`). The first run downloads Chromium. A command the demo has no answer for fails the run with its name, and a failed view leaves a picture in `tmp/shots/`. The pictures are committed: take them again when a view changes.
 
 In a browser the application shows sample data (marked in the status bar), because reading the client files needs the desktop shell.

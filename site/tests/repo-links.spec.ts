@@ -3,6 +3,7 @@ import {
   isSitePage,
   remarkRepoLinks,
   repoLink,
+  siteImage,
   siteLink,
   type MarkdownNode,
   type RepoFiles,
@@ -79,6 +80,28 @@ describe("siteLink", () => {
     expect(link("#top")).toBe("#top");
     expect(link("https://example.com/x.md")).toBe("https://example.com/x.md");
     expect(link("../nope.md")).toBe("../nope.md");
+  });
+});
+
+describe("siteImage", () => {
+  it("serves a picture of site/public from the root of the site, below the base", () => {
+    expect(
+      siteImage(
+        "../../site/public/screenshots/a-dark.png#gh-dark-mode-only",
+        "guide/application.md",
+        "/agentlens/",
+      ),
+    ).toBe("/agentlens/screenshots/a-dark.png#gh-dark-mode-only");
+    expect(siteImage("../site/public/screenshots/a.png", "index.md", "/")).toBe(
+      "/screenshots/a.png",
+    );
+  });
+
+  it("leaves other pictures alone", () => {
+    expect(siteImage("https://example.com/a.png", "index.md", "/")).toBe(
+      "https://example.com/a.png",
+    );
+    expect(siteImage("../src/favicon.svg", "index.md", "/")).toBe("../src/favicon.svg");
   });
 });
 

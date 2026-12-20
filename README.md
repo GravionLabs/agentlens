@@ -8,6 +8,11 @@ Analyze the local session data of coding agents (Claude Code, OpenCode, GitHub C
 
 AgentLens only reads files that the clients already write, and it shows for every number whether the client measured it or AgentLens estimated it (`~`). Nothing is sent anywhere unless you ask for it ([Privacy](docs/guide/privacy.md)). It comes as a command line (`agentlens`), a desktop application and an MCP server (`agentlens-mcp`) that lets an agent ask for the results itself.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="site/public/screenshots/skills-dark.png">
+  <img src="site/public/screenshots/skills-light.png" alt="The Skills view: skills used and installed, their token overhead and a cost split chart, on sample data">
+</picture>
+
 ## Documentation
 
 The guide is a website at <https://gravionlabs.github.io/agentlens/> (with the application as a live demo on sample data) and lives in [`docs/guide`](docs/guide/README.md):
@@ -66,6 +71,7 @@ cargo test --workspace --exclude agentlens-app
 pnpm lint && pnpm format:check && pnpm test && pnpm build   # application and site
 pnpm tauri dev                                              # the application with live reload
 pnpm docs:dev                                               # the documentation site
+pnpm screenshots                                            # the pictures of the README and the site
 ```
 
 See [AGENTS.md](AGENTS.md) for the architecture and the working conventions, and [ROADMAP.md](ROADMAP.md) for the order of work and the releases.

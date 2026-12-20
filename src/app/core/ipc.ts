@@ -80,12 +80,6 @@ export function runsInTauri(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 }
 
-export const IPC_FACTORY = () => {
-  const backend = devBackend();
-  if (backend) return new HttpIpc(backend);
-  return runsInTauri() ? new TauriIpc() : new SampleIpc();
-};
-
 export const SAMPLE_MODE = new InjectionToken<boolean>("sample mode", {
   providedIn: "root",
   factory: () => !runsInTauri() && !devBackend(),
