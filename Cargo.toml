@@ -20,7 +20,7 @@ clap = { version = "4", features = ["derive"] }
 comfy-table = "8"
 csv = "1"
 insta = { version = "1", features = ["json"] }
-jiff = { version = "0.2", features = ["serde"] }
+jiff = { version = "1.1.1", features = ["serde"] }
 predicates = "3"
 rusqlite = { version = "0.37", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
