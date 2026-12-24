@@ -23,7 +23,7 @@ from the release; the signature does not match the public key.
 ## Setup
 
 The in-app side is `HxUpdateService` of `@gravionlabs/helix-app`, connected to Tauri by
-[helix-tauri](https://github.com/GravionLabs/helix/blob/v23.1.2/docs/HELIX-TAURI.md):
+[helix-tauri](https://github.com/GravionLabs/helix/blob/v23.17.0/docs/HELIX-TAURI.md):
 
 | Part                                       | Where                                 | Purpose                                                                       |
 | ------------------------------------------ | ------------------------------------- | ----------------------------------------------------------------------------- |

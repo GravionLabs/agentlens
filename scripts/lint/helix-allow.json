@@ -5,6 +5,16 @@
       "files": ["src/styles/chart-colors.css"],
       "rules": ["color-no-hex"],
       "reason": "The chart series colors (--c-baseline, --c-load, --c-carry, --c-follow) are literals because Helix has no chart tokens (decision of #557)"
+    },
+    {
+      "files": ["src/styles/base.css"],
+      "rules": ["selector-disallowed-list"],
+      "reason": "The element reset the views relied on from the stylesheet of helix-shell (#702); it only lets the controls inherit the font and lies in @layer base, below Helix"
+    },
+    {
+      "files": ["src/styles/base.css"],
+      "rules": ["declaration-property-value-allowed-list"],
+      "reason": "An h3 without a size of its own keeps the 1.75rem it had from the stylesheet of helix-shell (#702), which is between two steps of the type scale"
     }
   ],
   "eslint": []

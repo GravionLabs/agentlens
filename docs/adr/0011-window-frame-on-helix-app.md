@@ -23,3 +23,7 @@ The other GravionLabs desktop apps (nixe, poimen, gantry) frame their windows wi
 - The window minimum of `src-tauri/tauri.conf.json` (900 × 500) stays above `HX_WINDOW_MIN_WIDTH` and `HX_WINDOW_MIN_HEIGHT` of helix-app (720 × 480).
 - `src/styles.css` overrides the height and the slot widths of the toolbar, so the filter bar fits and takes the free width (a deviation in `docs/STYLEGUIDE.md`).
 - The mobile shell (`HxMobileShell`), a remembered sidebar width (`HxLayoutState`) and the `HxStatusUpdate` item (#652) are not part of this decision.
+
+## Note: `helix-shell` is gone (#702)
+
+2026-12-24, following [ADR 0041 of helix](https://github.com/GravionLabs/helix/blob/v23.17.0/docs/adr/0041-helix-app-takes-over-helix-shell.md): the frame comes from `@gravionlabs/helix-app/workbench` (formerly `/frame`; `angular.json` loads `workbench.css`, formerly `frame.css`) and the status bar from `@gravionlabs/helix-app`. `PageHeader` and `StatCards` use `hx-page-header` and `hx-stat-card` of `@gravionlabs/helix-ui`, so `@gravionlabs/helix-shell`, its stylesheet and `@ngrx/signals` are removed; this replaces "Kept from helix-shell" above. `primeicons` stays for the icons the application passes to the frame. The element defaults and the `.card` frame that stylesheet brought are now `src/styles/base.css`. The decision to frame the window with `HxAppShell` is unchanged.

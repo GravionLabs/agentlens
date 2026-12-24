@@ -23,11 +23,11 @@ describe("StatCards", () => {
       { value: "~1.2k", label: "Overhead" },
       { value: "n/a", label: "Cost" },
     ]);
-    const cards = el.querySelectorAll("helix-stat-card");
+    const cards = el.querySelectorAll("hx-stat-card");
     expect(cards.length).toBe(2);
-    expect(cards[0].querySelector(".helix-stat-card__value")?.textContent?.trim()).toBe("~1.2k");
-    expect(cards[0].querySelector(".helix-stat-card__label")?.textContent?.trim()).toBe("Overhead");
-    expect(cards[1].querySelector(".helix-stat-card__value")?.textContent?.trim()).toBe("n/a");
+    expect(cards[0].querySelector(".hx-stat-card-value")?.textContent?.trim()).toBe("~1.2k");
+    expect(cards[0].querySelector(".hx-stat-card-label")?.textContent?.trim()).toBe("Overhead");
+    expect(cards[1].querySelector(".hx-stat-card-value")?.textContent?.trim()).toBe("n/a");
   });
 
   it("sets the tooltip only when given", () => {
@@ -35,7 +35,7 @@ describe("StatCards", () => {
       { value: "1k", label: "A", title: "1,234 tokens" },
       { value: "2", label: "B" },
     ]);
-    const cards = el.querySelectorAll("helix-stat-card");
+    const cards = el.querySelectorAll("hx-stat-card");
     expect(cards[0].getAttribute("title")).toBe("1,234 tokens");
     expect(cards[1].hasAttribute("title")).toBe(false);
   });
@@ -70,6 +70,6 @@ describe("StatCards", () => {
   });
 
   it("renders nothing for an empty list", () => {
-    expect(render([]).querySelectorAll("helix-stat-card").length).toBe(0);
+    expect(render([]).querySelectorAll("hx-stat-card").length).toBe(0);
   });
 });
