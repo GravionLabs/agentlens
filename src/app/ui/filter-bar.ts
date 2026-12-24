@@ -93,7 +93,7 @@ import { SOURCES, type Answer, type EfficiencyReport, type SourceId } from "../c
     /* Below the toolbar, so it never changes the toolbar height. */
     .error {
       position: fixed;
-      top: calc(var(--helix-topbar-height, 3rem) + 2 * var(--helix-panel-gap, 4px) + 4px);
+      top: calc(3rem + 12px);
       right: 1rem;
       z-index: 998;
       margin: 0;

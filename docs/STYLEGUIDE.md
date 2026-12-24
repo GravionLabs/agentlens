@@ -2,7 +2,7 @@ Extends: node_modules/@gravionlabs/helix-ui/styleguide/STYLEGUIDE.md
 
 # UI style guide
 
-Binding for every UI change of the application (`src`). Read the base guide named above first (installed by `pnpm install`; [helix-ui 23.1.2](https://github.com/GravionLabs/helix/blob/v23.1.2/docs/styleguide/STYLEGUIDE.md)), then this file. This file holds only the rules of AgentLens and its deviations; where it says nothing, the base applies. A deviation not listed here needs a reason in the PR. The standalone report (`crates/agentlens-core/assets/report.html`) is not covered.
+Binding for every UI change of the application (`src`). Read the base guide named above first (installed by `pnpm install`; [helix-ui 23.17.0](https://github.com/GravionLabs/helix/blob/v23.17.0/docs/styleguide/STYLEGUIDE.md)), then this file. This file holds only the rules of AgentLens and its deviations; where it says nothing, the base applies. A deviation not listed here needs a reason in the PR. The standalone report (`crates/agentlens-core/assets/report.html`) is not covered.
 
 ## Color
 
@@ -56,3 +56,5 @@ The data rule is in [AGENTS.md](../AGENTS.md#rules) (*Measured vs. estimated*); 
 | STYLEGUIDE.md, Components: use the Helix component before you build one (`hx-chart`) | The stacked bars and the timeline are hand-written SVG; the other hand-written parts are listed in the ADR | Owner decision in [ADR 0007](adr/0007-helix-ui.md) |
 | STYLEGUIDE.md, Components: a form control sits in an `hx-field` with a `label` | The filter bar has `<label for>` elements that are hidden visually; the comparison switch has a visible label | The toolbar has no room to show the labels |
 | STYLEGUIDE.md, Tokens: change a look by a token, never the CSS of a Helix component | `src/styles.css` sets the height and the slot widths of the shell's toolbar | The toolbar of helix-app is one line of text high; the filter bar's controls need more, and it takes the free width |
+| STYLEGUIDE.md, Tokens: change a look by a token, never the CSS of a Helix component | `ui/page-header.ts` sets the size and margin of the title of `hx-page-header` | Helix styles the title in a cascade layer, so the `h2` rule of the app would win over it |
+| STYLEGUIDE.md, Components: the Helix component owns the look of a control; type scale for font sizes | `src/styles/base.css` resets the native controls to the inherited font (`@layer base`), and an `h3` without a size of its own is 1.75rem | The views relied on both from the stylesheet of helix-shell (#702), and they look as before |

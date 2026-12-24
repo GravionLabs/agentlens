@@ -24,8 +24,8 @@ const COLLAPSED_KEY = "agentlens.settings.collapsed";
       /*
        * The shared settings pages look as in helix: its font and line height, not the app-wide
        * ones of styles.css and helix-theme.css, which would make every control and tree row taller.
-       * A UI font chosen on the Appearance page (--hx-font-family) still wins. The headings of
-       * helix-shell take their font from --helix-font-display, not from the host.
+       * A UI font chosen on the Appearance page (--hx-font-family) still wins. The headings
+       * (styles/base.css) take their font from --helix-font-display, not from the host.
        */
       --helix-font-display: var(--hx-font-family, var(--h-font-family-sans));
       font-family: var(--helix-font-display);

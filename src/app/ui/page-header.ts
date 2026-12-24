@@ -1,7 +1,6 @@
 import { ChangeDetectionStrategy, Component, inject, input, signal } from "@angular/core";
 import { RouterLink } from "@angular/router";
-import { HelixPageHeader } from "@gravionlabs/helix-shell";
-import { HxButton } from "@gravionlabs/helix-ui";
+import { HxButton, HxPageHeader } from "@gravionlabs/helix-ui";
 import { FiltersService } from "../core/filters.service";
 import type { ExportFormat } from "../core/export.service";
 import { ExportMenu } from "./export-menu";
@@ -9,12 +8,20 @@ import { ExportMenu } from "./export-menu";
 /** Title and a one-line summary; the longer explanation is folded away behind “Explain”. */
 @Component({
   selector: "app-page-header",
-  imports: [RouterLink, ExportMenu, HelixPageHeader, HxButton],
+  imports: [RouterLink, ExportMenu, HxPageHeader, HxButton],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: "./page-header.html",
   styles: `
-    helix-page-header {
+    hx-page-header {
       margin-bottom: 4px;
+    }
+    /*
+     * Helix styles its title in a cascade layer, so the app's \`h2\` rule (styles.css) would win over
+     * it; the title of a view keeps the size and margin of a page header.
+     */
+    hx-page-header ::ng-deep .hx-page-header-title {
+      margin: 0;
+      font-size: var(--h-font-size-2xl);
     }
     .actions {
       display: flex;

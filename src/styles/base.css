@@ -1,0 +1,155 @@
+/*
+ * The element defaults and the `.card` frame the views are built on. They came with the stylesheet
+ * of helix-shell (a Tailwind preflight, its heading, paragraph and link rules and `.card`), which is
+ * gone (#702). Loaded right after the styles of helix-ui (angular.json), where that sheet was.
+ *
+ * `@layer base` sits below the `components` layer of Helix, so Helix components and every unlayered
+ * rule of the app win over it. The rules outside the layer win over Helix components.
+ */
+@layer theme, base, components, utilities;
+
+@layer base {
+  *,
+  ::before,
+  ::after,
+  ::backdrop,
+  ::file-selector-button {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    border: 0 solid;
+  }
+
+  html {
+    -webkit-text-size-adjust: 100%;
+    tab-size: 4;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6 {
+    margin: 1.5rem 0 1rem;
+    font-family: var(--helix-font-display);
+    font-weight: 700;
+    line-height: 1.3;
+    letter-spacing: -0.02em;
+    color: var(--h-text-color);
+  }
+
+  :is(h1, h2, h3, h4, h5, h6):first-child {
+    margin-top: 0;
+  }
+
+  h3 {
+    font-size: 1.75rem;
+  }
+
+  a {
+    color: inherit;
+    text-decoration: inherit;
+  }
+
+  b,
+  strong {
+    font-weight: bolder;
+  }
+
+  code,
+  kbd,
+  samp,
+  pre {
+    font-family: var(--h-font-family-mono);
+  }
+
+  table {
+    text-indent: 0;
+    border-color: inherit;
+    border-collapse: collapse;
+  }
+
+  summary {
+    display: list-item;
+  }
+
+  ol,
+  ul,
+  menu {
+    list-style: none;
+  }
+
+  img,
+  svg,
+  video,
+  canvas,
+  iframe {
+    display: block;
+    vertical-align: middle;
+  }
+
+  button,
+  input,
+  select,
+  optgroup,
+  textarea,
+  ::file-selector-button {
+    font: inherit;
+    letter-spacing: inherit;
+    color: inherit;
+    border-radius: 0;
+    background-color: transparent;
+    opacity: 1;
+  }
+
+  ::placeholder {
+    opacity: 1;
+    color: color-mix(in oklab, currentcolor 50%, transparent);
+  }
+
+  textarea {
+    resize: vertical;
+  }
+
+  button {
+    appearance: button;
+  }
+
+  [hidden]:where(:not([hidden="until-found"])) {
+    display: none !important;
+  }
+}
+
+:root {
+  /* The font of the app; helix-theme.css overrides it. */
+  --helix-font-sans: var(--h-font-family-sans);
+  /* The font of the headings; the settings view sets its own (features/settings/settings.ts). */
+  --helix-font-display: var(--helix-font-sans);
+}
+
+a {
+  text-decoration: none;
+}
+
+p {
+  margin: 0 0 1rem;
+  line-height: 1.5;
+}
+
+p:last-child {
+  margin-bottom: 0;
+}
+
+.card {
+  margin-bottom: 1.5rem;
+  padding: 1rem;
+  background: var(--h-surface-card);
+  border: 1px solid var(--h-border-panel);
+  border-radius: var(--h-content-border-radius);
+}
+
+.card:last-child {
+  margin-bottom: 0;
+}
