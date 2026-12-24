@@ -180,6 +180,15 @@ fn only<'a>(mut candidates: impl Iterator<Item = &'a Session>) -> Option<&'a Ses
         .then_some(first)
 }
 
+/// CPU time of a load (percent of one core) over one sample interval; derived, so estimated.
+fn cpu_time(cpu_percent: f64) -> CpuTime {
+    CpuTime {
+        // Saturates, so an absurd load cannot wrap.
+        millis: (cpu_percent / 100.0 * INTERVAL_MS).round() as u64,
+        measured: false,
+    }
+}
+
 fn sample(at: Timestamp, line: Line, session: &Session, tie: SampleTie) -> ResourceSample {
     ResourceSample {
         at,
@@ -190,11 +199,7 @@ fn sample(at: Timestamp, line: Line, session: &Session, tie: SampleTie) -> Resou
         memory_kind: line.memory_kind,
         cpu_percent: line.cpu_percent,
         measured: tie == SampleTie::SessionId,
-        cpu_time: CpuTime {
-            // Saturates, so an absurd load cannot wrap.
-            millis: (line.cpu_percent / 100.0 * INTERVAL_MS).round() as u64,
-            measured: false,
-        },
+        cpu_time: cpu_time(line.cpu_percent),
         processes: line
             .processes
             .into_iter()
@@ -204,6 +209,7 @@ fn sample(at: Timestamp, line: Line, session: &Session, tie: SampleTie) -> Resou
                     memory_bytes: p.memory_bytes,
                     memory_kind: p.memory_kind,
                     cpu_percent: p.cpu_percent,
+                    cpu_time: cpu_time(p.cpu_percent),
                 })
             })
             .collect(),

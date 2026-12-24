@@ -1,0 +1,132 @@
+---
+source: crates/agentlens-core/tests/it/output_contract.rs
+description: "A new analysis (compatible). A change here changes every client of it: see the top of tests/it/output_contract.rs."
+---
+{
+  "schema_version": 2,
+  "data": {
+    "rows": [
+      {
+        "key": "typed_skill",
+        "sessions": 1,
+        "sessions_with_data": 1,
+        "peak_memory": {
+          "bytes": 4000,
+          "kind": "mixed",
+          "measured": true
+        },
+        "cpu_time": {
+          "millis": 10000,
+          "measured": false
+        },
+        "samples": {
+          "count": 2,
+          "from": "2026-09-21T14:13:30Z",
+          "to": "2026-09-21T14:13:40Z",
+          "measured": true
+        }
+      },
+      {
+        "key": "cp-1",
+        "sessions": 1,
+        "sessions_with_data": 1,
+        "peak_memory": {
+          "bytes": 2000,
+          "kind": "rss",
+          "measured": true
+        },
+        "cpu_time": {
+          "millis": 5000,
+          "measured": false
+        },
+        "samples": {
+          "count": 1,
+          "from": "2026-09-21T14:13:50Z",
+          "to": "2026-09-21T14:13:50Z",
+          "measured": true
+        }
+      },
+      {
+        "key": "cache_expiry",
+        "sessions": 1,
+        "sessions_with_data": 0,
+        "peak_memory": null,
+        "cpu_time": null,
+        "samples": null
+      },
+      {
+        "key": "clear_at_start",
+        "sessions": 1,
+        "sessions_with_data": 0,
+        "peak_memory": null,
+        "cpu_time": null,
+        "samples": null
+      },
+      {
+        "key": "context",
+        "sessions": 1,
+        "sessions_with_data": 0,
+        "peak_memory": null,
+        "cpu_time": null,
+        "samples": null
+      },
+      {
+        "key": "near_limit",
+        "sessions": 1,
+        "sessions_with_data": 0,
+        "peak_memory": null,
+        "cpu_time": null,
+        "samples": null
+      },
+      {
+        "key": "retry_loop",
+        "sessions": 1,
+        "sessions_with_data": 0,
+        "peak_memory": null,
+        "cpu_time": null,
+        "samples": null
+      },
+      {
+        "key": "skill_files",
+        "sessions": 1,
+        "sessions_with_data": 0,
+        "peak_memory": null,
+        "cpu_time": null,
+        "samples": null
+      },
+      {
+        "key": "two_compactions",
+        "sessions": 1,
+        "sessions_with_data": 0,
+        "peak_memory": null,
+        "cpu_time": null,
+        "samples": null
+      }
+    ],
+    "commands": [
+      {
+        "command": "demo-build",
+        "peak_memory": {
+          "bytes": 4000,
+          "kind": "mixed",
+          "measured": true
+        },
+        "cpu_time": {
+          "millis": 12000,
+          "measured": false
+        },
+        "sessions": 2
+      }
+    ],
+    "sessions": 9,
+    "sessions_with_data": 2,
+    "sessions_without_data": 7,
+    "notes": [
+      "A peak is the largest sampled value; the real peak can lie between two samples.",
+      "CPU time is estimated from the CPU load and the sample interval.",
+      "Commands come from the largest processes of each sample only, so their CPU time and sessions are lower bounds; the peak of a command is that of its largest single process."
+    ]
+  },
+  "warnings": 2,
+  "errors": []
+}

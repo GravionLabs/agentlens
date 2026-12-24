@@ -8,6 +8,7 @@ pub mod cost;
 pub mod cost_without;
 pub mod efficiency;
 pub mod flow;
+pub mod resources;
 pub mod skills;
 pub mod timeline;
 pub mod tips;
