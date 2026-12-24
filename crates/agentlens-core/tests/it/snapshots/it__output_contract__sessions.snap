@@ -1,0 +1,128 @@
+---
+source: crates/agentlens-core/tests/it/output_contract.rs
+description: "A change here changes the CLI JSON, the MCP results and the application: review it as a decision about compatibility (see the top of tests/it/output_contract.rs)."
+---
+{
+  "schema_version": 2,
+  "data": [
+    {
+      "source": "claude-code",
+      "id": "cache_expiry",
+      "project": "/work/demo",
+      "model": "claude-opus-4-8",
+      "started_at": "2026-10-04T09:00:00Z",
+      "ended_at": "2026-10-04T09:32:00Z",
+      "requests": 3,
+      "peak_tokens": 20600,
+      "files_written": 0,
+      "files_read": 0,
+      "files_measured": false
+    },
+    {
+      "source": "claude-code",
+      "id": "near_limit",
+      "project": "/work/demo",
+      "model": "claude-test-1",
+      "started_at": "2026-10-03T12:00:00Z",
+      "ended_at": "2026-10-03T12:00:03Z",
+      "requests": 3,
+      "peak_tokens": 190000,
+      "files_written": 0,
+      "files_read": 0,
+      "files_measured": false
+    },
+    {
+      "source": "claude-code",
+      "id": "two_compactions",
+      "project": "/work/demo",
+      "model": "claude-test-1",
+      "started_at": "2026-10-03T11:00:10Z",
+      "ended_at": "2026-10-03T11:00:21Z",
+      "requests": 6,
+      "peak_tokens": 6000,
+      "files_written": 0,
+      "files_read": 0,
+      "files_measured": false
+    },
+    {
+      "source": "claude-code",
+      "id": "clear_at_start",
+      "project": "/work/demo",
+      "model": "claude-test-1",
+      "started_at": "2026-10-03T10:00:00Z",
+      "ended_at": "2026-10-03T10:00:21Z",
+      "requests": 6,
+      "peak_tokens": 6000,
+      "files_written": 0,
+      "files_read": 0,
+      "files_measured": false
+    },
+    {
+      "source": "claude-code",
+      "id": "typed_skill",
+      "project": "/work/demo",
+      "model": "claude-test-1",
+      "started_at": "2026-10-02T11:00:00Z",
+      "ended_at": "2026-10-02T11:03:00Z",
+      "requests": 1,
+      "peak_tokens": 110,
+      "files_written": 0,
+      "files_read": 0,
+      "files_measured": false
+    },
+    {
+      "source": "claude-code",
+      "id": "skill_files",
+      "project": "/work/demo",
+      "model": "claude-test-1",
+      "started_at": "2026-10-02T10:00:00Z",
+      "ended_at": "2026-10-02T10:00:06Z",
+      "requests": 6,
+      "peak_tokens": 110,
+      "files_written": 1,
+      "files_read": 1,
+      "files_measured": false
+    },
+    {
+      "source": "claude-code",
+      "id": "context",
+      "project": "/work/demo",
+      "model": "claude-test-1",
+      "started_at": "2026-10-02T09:00:00Z",
+      "ended_at": "2026-10-02T09:00:30Z",
+      "requests": 3,
+      "peak_tokens": 1060,
+      "files_written": 0,
+      "files_read": 0,
+      "files_measured": false
+    },
+    {
+      "source": "claude-code",
+      "id": "retry_loop",
+      "project": "/work/demo",
+      "model": "claude-test-1",
+      "started_at": "2026-10-02T09:00:00Z",
+      "ended_at": "2026-10-02T09:00:07Z",
+      "requests": 4,
+      "peak_tokens": 3110,
+      "files_written": 0,
+      "files_read": 0,
+      "files_measured": false
+    },
+    {
+      "source": "copilot-cli",
+      "id": "cp-1",
+      "project": "/work/demo",
+      "model": "model-a",
+      "started_at": "2026-07-15T04:00:00Z",
+      "ended_at": "2026-07-15T04:00:10Z",
+      "requests": 1,
+      "peak_tokens": 99999,
+      "files_written": 0,
+      "files_read": 1,
+      "files_measured": false
+    }
+  ],
+  "warnings": 0,
+  "errors": []
+}

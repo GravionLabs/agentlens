@@ -1,0 +1,24 @@
+---
+source: crates/agentlens-core/tests/it/output_contract.rs
+description: "The agent field of a workflow subagent's usage events and the run the event names (compatible: fields were added)."
+---
+[
+  {
+    "subagent": false,
+    "agent": null
+  },
+  {
+    "subagent": true,
+    "agent": {
+      "agent_id": "w1",
+      "agent_type": "workflow-subagent",
+      "description": "implement #12",
+      "workflow_phase": "Implement"
+    },
+    "agent_id": "w1"
+  },
+  {
+    "subagent": false,
+    "agent": null
+  }
+]

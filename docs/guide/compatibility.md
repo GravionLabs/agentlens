@@ -15,7 +15,7 @@ AgentLens is **before 1.0**: the rules below hold, but a breaking change is allo
 | **MCP**                            | The names and parameters of the tools, the names and arguments of the prompts `optimize-skills` and `tips` and the address `agentlens://glossary` of the resource.                                                |
 | **Measured or estimated**          | A count that can be an estimate carries a `measured` flag, or sits in a field that is measured by definition (the usage a client reports). The [rule](measured-and-estimated.md) does not change.     |
 
-The layout is guarded by snapshots of the JSON of every analysis (`crates/agentlens-core/tests/output_contract.rs`): a change of shape fails the tests until someone decides what kind of change it is.
+The layout is guarded by snapshots of the JSON of every analysis (`crates/agentlens-core/tests/it/output_contract.rs`): a change of shape fails the tests until someone decides what kind of change it is.
 
 ## What a consumer has to expect
 
