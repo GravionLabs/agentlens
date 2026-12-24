@@ -1,0 +1,63 @@
+---
+source: crates/agentlens-core/tests/it/output_contract.rs
+description: "A change here changes the CLI JSON, the MCP results and the application: review it as a decision about compatibility (see the top of tests/it/output_contract.rs)."
+---
+{
+  "schema_version": 2,
+  "data": {
+    "session": {
+      "source": "claude-code",
+      "id": "context",
+      "project": "/work/demo",
+      "model": "claude-test-1",
+      "started_at": "2026-10-02T09:00:00Z",
+      "ended_at": "2026-10-02T09:00:30Z",
+      "requests": 3,
+      "peak_tokens": 1060,
+      "files_written": 0,
+      "files_read": 0,
+      "files_measured": false
+    },
+    "points": [
+      {
+        "request": 0,
+        "at": "2026-10-02T09:00:05Z",
+        "context_tokens": 1010,
+        "output_tokens": 5,
+        "cost_usd": null,
+        "cost_estimated": false,
+        "model": "claude-test-1"
+      },
+      {
+        "request": 1,
+        "at": "2026-10-02T09:00:10Z",
+        "context_tokens": 1060,
+        "output_tokens": 5,
+        "cost_usd": null,
+        "cost_estimated": false,
+        "model": "claude-test-1"
+      },
+      {
+        "request": 2,
+        "at": "2026-10-02T09:00:30Z",
+        "context_tokens": 820,
+        "output_tokens": 5,
+        "cost_usd": null,
+        "cost_estimated": false,
+        "model": "claude-test-1"
+      }
+    ],
+    "markers": [
+      {
+        "request": 2,
+        "at": "2026-10-02T09:00:20Z",
+        "kind": {
+          "type": "compaction"
+        }
+      }
+    ],
+    "thinned_from": null
+  },
+  "warnings": 0,
+  "errors": []
+}

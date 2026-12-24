@@ -15,7 +15,7 @@ AgentLens is a command line tool, an MCP server and a desktop application. A Ray
 Facts the decisions rest on:
 
 - The JSON of the command line carries no schema version. `agentlens <command> --format json` prints the report itself, without an envelope (`docs/guide/compatibility.md`, "The schema version"). Only the MCP results and the application's commands wrap the report as `{ schema_version, data, warnings, errors }` (`agentlens_core::api::Answer`; `report::SCHEMA_VERSION` is 2). Pull request #599 adds an opt-in envelope to the CLI (`--envelope`), so the extension can read the version without a second interface.
-- The output of every analysis is a contract: `crates/agentlens-core/tests/output_contract.rs` snapshots it, and a breaking change raises `report::SCHEMA_VERSION` (`AGENTS.md`, "Stable output").
+- The output of every analysis is a contract: `crates/agentlens-core/tests/it/output_contract.rs` snapshots it, and a breaking change raises `report::SCHEMA_VERSION` (`AGENTS.md`, "Stable output").
 - `ray build` and `ray lint` are plain Node programs and run on Linux, so a CI job on `ubuntu-24.04` is possible. `ray lint` also checks the manifest `author` against the Raycast accounts online.
 - The root tooling is oxlint (`.oxlintrc.json`), oxfmt (`.oxfmtrc.json`) and ESLint for the Angular templates only (`eslint.config.mjs`). There is no Prettier in the repository.
 

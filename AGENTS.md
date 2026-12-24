@@ -17,7 +17,7 @@ client files ─► Adapter ─► normalized events ─► Analyzer ─► repo
 ### Rules
 
 - **Measured vs. estimated:** every token or cost value carries a `measured` flag. Values read from client data are measured; anything computed from file sizes or heuristics is estimated and must be shown as such.
-- **Stable output:** what the analyses print (the JSON of the CLI, the results of the MCP tools, the commands of the application) is a contract. `crates/agentlens-core/tests/output_contract.rs` has a snapshot of every analysis. A change of one is a decision: review the diff, say in the pull request whether it is compatible (a field was added) or breaking (renamed, removed, retyped), and for a breaking change raise `report::SCHEMA_VERSION`, name it in the changelog and update `src/app/core/types.ts` and the samples (`UPDATE_SAMPLES=1 cargo test -p agentlens-app`).
+- **Stable output:** what the analyses print (the JSON of the CLI, the results of the MCP tools, the commands of the application) is a contract. `crates/agentlens-core/tests/it/output_contract.rs` has a snapshot of every analysis. A change of one is a decision: review the diff, say in the pull request whether it is compatible (a field was added) or breaking (renamed, removed, retyped), and for a breaking change raise `report::SCHEMA_VERSION`, name it in the changelog and update `src/app/core/types.ts` and the samples (`UPDATE_SAMPLES=1 cargo test -p agentlens-app`).
 - **Fail soft:** the client formats are partly undocumented. A malformed or unknown record produces a warning and is skipped; it never aborts a scan or panics.
 - **Read-only:** adapters never write to client data. SQLite files are opened read-only. There are two exceptions, both opt-in and undoable: `agentlens mcp-setup --write` (ADR 0004) registers the MCP server in a client's configuration and makes a backup; the application's *Install command line tools* action (ADR 0006) writes only `~/.local/bin/agentlens` and `~/.local/bin/agentlens-mcp`, never overwrites a file it did not create, and *Remove command line tools* undoes it. On Windows the same action edits only the `bin_dir` entry of the user `PATH` (`HKCU\Environment\Path`), after a backup, and the installer removes it on uninstall (ADR 0008).
 - **Timestamps** are `jiff::Timestamp` (UTC instants) everywhere in the model.
@@ -54,6 +54,8 @@ cargo fmt --all --check
 cargo clippy --workspace --exclude agentlens-app --all-targets -- -D warnings
 cargo test --workspace --exclude agentlens-app
 ```
+
+Integration tests are one binary per crate: `tests/it/main.rs` declares one `mod` per topic, so a new test is a module there, not a new file directly under `tests/`; run one topic with `cargo test --test it <module>::`. A test starts a binary through the crate's `tests/it/process.rs`.
 
 For the application: `pnpm lint && pnpm format:check && pnpm test && pnpm build` and `cargo test -p agentlens-app`. Run `scripts/stage-sidecars.sh` (`.ps1` on Windows) once before `cargo test -p agentlens-app` or `pnpm tauri build`: tauri-build needs the staged `externalBin` files in `src-tauri/binaries`.
 

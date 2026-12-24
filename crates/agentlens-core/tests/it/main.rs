@@ -1,0 +1,15 @@
+//! The integration tests of `agentlens-core`, in one binary (every file directly under `tests/`
+//! would be a binary of its own that links the whole crate).
+
+mod agent_runs;
+mod claude_code;
+mod copilot_cli;
+mod inventory;
+mod opencode;
+mod otel;
+mod output_contract;
+mod role_filter;
+mod skills_report;
+mod support;
+mod support_smoke;
+mod vscode_copilot;
