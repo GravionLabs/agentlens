@@ -8,6 +8,7 @@ mod inventory;
 mod opencode;
 mod otel;
 mod output_contract;
+mod poimen;
 mod role_filter;
 mod skills_report;
 mod support;

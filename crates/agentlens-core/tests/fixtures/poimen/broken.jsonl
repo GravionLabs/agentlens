@@ -1,0 +1,5 @@
+{"v":1,"at_ms":1796119210000,"terminal_id":"t1","space_id":"s1","cwd":"/work/demo","agent":"claude","session_id":"sess-a","memory_bytes":1000,"memory_kind":"pss","cpu_percent":0,"processes":[]}
+{not json
+{"v": 2, "at_ms": 1796119220000, "shape": "new"}
+{"v":1,"at_ms":1796119230000,"terminal_id":"t1","space_id":"s1","cwd":"/work/demo","agent":"claude","session_id":"sess-a","memory_bytes":1000,"memory_kind":"pss","cpu_percent":0,"processes":[]}
+{"v":1,"at_ms":
