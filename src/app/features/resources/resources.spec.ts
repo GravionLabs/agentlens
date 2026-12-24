@@ -108,6 +108,22 @@ describe("Resources", () => {
     expect(cells(el, 1)[0][2]).toBe("300.0 MiB");
   });
 
+  it("filters the commands by the command column", async () => {
+    const { fixture, el } = await render();
+    const input = el.querySelectorAll("hx-data-table")[1].querySelector<HTMLInputElement>("input")!;
+    const wanted = sample.data.commands[0].command;
+    input.value = wanted;
+    input.dispatchEvent(new Event("input"));
+    await settle(fixture);
+    expect(cells(el, 1).map((c) => c[0])).toEqual(
+      sample.data.commands.map((c) => c.command).filter((c) => c.includes(wanted)),
+    );
+    input.value = "no such command";
+    input.dispatchEvent(new Event("input"));
+    await settle(fixture);
+    expect(cells(el, 1)).toEqual([["No commands were sampled."]]);
+  });
+
   it("loads the report of the chosen grouping", async () => {
     reports["issue"] = {
       ...sample.data,
