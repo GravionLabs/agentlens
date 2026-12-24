@@ -143,8 +143,11 @@ struct Command<'a> {
     sessions: HashSet<(Source, &'a str)>,
 }
 
-/// Groups the samples of `sessions` by `group` and lists the `top` commands. Samples of other
-/// sessions are left out. A grouping by model has no meaning here and yields no rows.
+/// How many commands the command line and the MCP server list when not told otherwise.
+pub const DEFAULT_TOP: usize = 25;
+
+/// Groups the samples of `sessions` by `group` and lists the `top` commands (0 lists all). Samples
+/// of other sessions are left out. A grouping by model has no meaning here and yields no rows.
 pub fn analyze(
     sessions: &[SessionEvents],
     samples: &[ResourceSample],
@@ -229,7 +232,9 @@ pub fn analyze(
     report
         .commands
         .sort_by_key(|c| std::cmp::Reverse(c.peak_memory.bytes));
-    report.commands.truncate(top);
+    if top > 0 {
+        report.commands.truncate(top);
+    }
     report
 }
 
@@ -385,6 +390,18 @@ mod tests {
         );
         assert_eq!((zeta.cpu_time, zeta.sessions), (cpu(60), 2));
         assert_eq!(report.commands[0].peak_memory.kind, PeakKind::Pss);
+    }
+
+    #[test]
+    fn a_top_of_zero_lists_every_command() {
+        let sessions = [session("a", "/work/demo")];
+        let mut s = sample("a", 1, 100, MemoryKind::Pss);
+        s.processes = vec![
+            process("one", 2, MemoryKind::Pss, 1),
+            process("two", 1, MemoryKind::Pss, 1),
+        ];
+        let report = analyze(&sessions, &[s], Grouping::Project, 0);
+        assert_eq!(report.commands.len(), 2);
     }
 
     #[test]
