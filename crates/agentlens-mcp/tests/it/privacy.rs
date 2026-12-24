@@ -75,7 +75,17 @@ fn no_tool_returns_what_was_written_in_a_session() {
     )
     .unwrap();
 
+    // Resource samples of the session, with marker texts where only a program name may show.
+    let state = dir.path().join("state");
+    fs::create_dir_all(&state).unwrap();
+    let sample = json!({"v":1,"at_ms":1_790_000_000_000_u64,"terminal_id":"t","session_id":"canary",
+        "cwd":format!("/work/{}", MARKERS[0]),"memory_bytes":4096,"memory_kind":"pss","cpu_percent":50,
+        "processes":[{"command":format!("demo-build {}", MARKERS[2]),"memory_bytes":4096,
+            "memory_kind":"pss","cpu_percent":40}]});
+    fs::write(state.join("resources.jsonl"), format!("{sample}\n")).unwrap();
+
     let mut child = agentlens_mcp(dir.path())
+        .env("POIMEN_STATE_DIR", &state)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()
@@ -95,6 +105,7 @@ fn no_tool_returns_what_was_written_in_a_session() {
         "cost",
         "efficiency",
         "compare",
+        "resources",
         "sessions",
     ];
     for (i, tool) in tools.iter().enumerate() {
@@ -131,6 +142,10 @@ fn no_tool_returns_what_was_written_in_a_session() {
     let _ = child.kill();
     let _ = child.wait();
 
+    assert!(
+        everything.contains("demo-build"),
+        "the samples were read: the program name is shown"
+    );
     assert!(
         everything.contains("canary-skill"),
         "the skill name is a name, not content"

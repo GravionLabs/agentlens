@@ -111,6 +111,7 @@ fn envelope_wraps_the_json_of_every_command_that_prints_json() {
         &["flow"],
         &["flow", "--section", "calls"],
         &["flow", "--section", "calls", "--session", "basic"],
+        &["resources"],
         &["tips"],
         &["tips", "--changed-at", "2026-10-01"],
         &["trend", "--since", "2026-10-01", "--until", "2026-11-01"],
@@ -2549,4 +2550,144 @@ fn flow_calls_with_a_session_needs_a_known_one() {
         .assert()
         .failure()
         .stderr(predicate::str::contains("--format json"));
+}
+
+/// Writes resource samples into `home` and returns the state directory of poimen: two of the
+/// session `skills` (one of them with a command line that has arguments) and one that fits no
+/// session.
+fn poimen(home: &TempDir) -> std::path::PathBuf {
+    let dir = home.path().join("state");
+    fs::create_dir_all(&dir).unwrap();
+    let line = |second: u64, session: &str, bytes: u64| {
+        format!(
+            "{{\"v\":1,\"at_ms\":{},\"terminal_id\":\"t\",\"session_id\":\"{session}\",\
+             \"memory_bytes\":{bytes},\"memory_kind\":\"pss\",\"cpu_percent\":50,\"processes\":[\
+             {{\"command\":\"demo-build --demo-flag\",\"memory_bytes\":{bytes},\
+             \"memory_kind\":\"pss\",\"cpu_percent\":40}}]}}\n",
+            1_790_000_000_000 + second * 1000,
+        )
+    };
+    fs::write(
+        dir.join("resources.jsonl"),
+        [
+            line(10, "skills", 524_288_000),
+            line(20, "skills", 1024),
+            line(30, "no-such-session", 1),
+        ]
+        .concat(),
+    )
+    .unwrap();
+    dir
+}
+
+#[test]
+fn resources_reports_the_use_by_project() {
+    let home = home();
+    let state = poimen(&home);
+    let run = |format: &str| {
+        let out = agentlens(&home)
+            .env("POIMEN_STATE_DIR", &state)
+            .args(["resources", "--by", "project", "--format", format])
+            .assert()
+            .success()
+            .get_output()
+            .stdout
+            .clone();
+        String::from_utf8(out).unwrap()
+    };
+
+    let report: Value = serde_json::from_str(&run("json")).unwrap();
+    let ctx = agentlens_core::api::Context {
+        env: agentlens_core::env::Env::for_home(home.path())
+            .with_var("POIMEN_STATE_DIR", state.to_string_lossy()),
+        registry: agentlens_core::adapters::default_registry(),
+    };
+    let expected = agentlens_core::api::resources(&ctx, &Default::default(), "project", 25)
+        .unwrap()
+        .data;
+    assert_eq!(report, serde_json::to_value(&expected).unwrap());
+    assert_eq!(report["sessions_with_data"], 1);
+    assert_eq!(report["commands"][0]["command"], "demo-build");
+
+    let csv = run("csv");
+    let mut lines = csv.lines();
+    let header = lines.next().unwrap();
+    assert!(header.starts_with("key,sessions,sessions_with_data,peak_memory_bytes"));
+    // One table: every line has the columns of the header, and there is a line per group.
+    let rows: Vec<&str> = lines.collect();
+    assert_eq!(rows.len(), expected.rows.len(), "{csv}");
+    let columns = header.split(',').count();
+    assert!(
+        rows.iter().all(|r| r.split(',').count() == columns),
+        "{csv}"
+    );
+
+    let table = run("table");
+    for text in [
+        "500.0 MiB (pss)",
+        "~10.0s",
+        "Commands with the highest peak memory",
+        "demo-build",
+    ] {
+        assert!(table.contains(text), "{text}: {table}");
+    }
+    assert!(!table.contains("--demo-flag"), "{table}");
+}
+
+#[test]
+fn resources_takes_the_filters_and_shows_missing_data_as_n_a() {
+    let home = home();
+    let state = poimen(&home);
+    let run = |args: &[&str]| {
+        let mut cmd = agentlens(&home);
+        cmd.env("POIMEN_STATE_DIR", &state)
+            .arg("resources")
+            .args(args);
+        cmd
+    };
+    let all = json(&mut run(&["--format", "json"]));
+    assert_eq!(all["sessions"], 2);
+    assert_eq!(all["rows"][1]["key"], "basic");
+    run(&[])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("n/a"))
+        .stderr(predicate::str::contains("warnings while reading"));
+    run(&["--top", "1"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("1 more rows"));
+    let one = json(&mut run(&["--session", "basic", "--format", "json"]));
+    assert_eq!(
+        (&one["sessions"], &one["sessions_with_data"]),
+        (&1.into(), &0.into())
+    );
+    for none in [
+        ["--since", "2100-01-01"],
+        ["--source", "opencode"],
+        ["--project", "/no/such"],
+    ] {
+        let v = json(run(&none).args(["--format", "json"]));
+        assert_eq!(v["sessions"], 0, "{none:?}");
+    }
+    run(&["--by", "model"]).assert().failure();
+}
+
+#[test]
+fn resources_without_the_poimen_file_says_so_and_succeeds() {
+    let home = home();
+    let state = home.path().join("nothing-here");
+    let run = |format: &str| {
+        agentlens(&home)
+            .env("POIMEN_STATE_DIR", &state)
+            .args(["resources", "--format", format])
+            .assert()
+            .success()
+    };
+    run("table").stdout(predicate::str::contains("No resource data was found"));
+    let out = run("json").stderr(predicate::str::contains("No resource data was found"));
+    let v: Value = serde_json::from_slice(&out.get_output().stdout).unwrap();
+    assert_eq!(v["sessions_with_data"], 0);
+    assert!(v["rows"][0]["peak_memory"].is_null());
+    run("csv").stderr(predicate::str::contains("No resource data was found"));
 }
