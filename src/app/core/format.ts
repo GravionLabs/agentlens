@@ -67,6 +67,26 @@ export function percent(v: number | null | undefined, digits = 1): string {
   return `${(v * 100).toFixed(digits)}%`;
 }
 
+/** A memory size in binary units (`600 MiB`, `1.50 GiB`). */
+export function memory(bytes: number, estimated = false): string {
+  const mib = bytes / 1024 ** 2;
+  // From 1023.95 MiB on, one decimal of MiB would read `1,024.0 MiB`.
+  const text = mib >= 1023.95 ? `${(mib / 1024).toFixed(2)} GiB` : `${mib.toFixed(1)} MiB`;
+  return estimated ? `~${text}` : text;
+}
+
+/** A CPU time in seconds, minutes or hours, whichever reads best. */
+export function cpuTime(ms: number, estimated = false): string {
+  const s = ms / 1000;
+  const text =
+    s < 59.95
+      ? `${s.toFixed(1)} s`
+      : s < 3597
+        ? `${(s / 60).toFixed(1)} min`
+        : `${(s / 3600).toFixed(1)} h`;
+  return estimated ? `~${text}` : text;
+}
+
 export function minutes(ms: number | null | undefined): string {
   if (ms === null || ms === undefined) return "n/a";
   return (ms / 60_000).toFixed(1);

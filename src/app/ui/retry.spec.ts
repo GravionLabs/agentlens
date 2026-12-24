@@ -14,6 +14,7 @@ import { Cost } from "../features/cost/cost";
 import { Efficiency } from "../features/efficiency/efficiency";
 import { Flow } from "../features/flow/flow";
 import { Overview } from "../features/overview/overview";
+import { Resources } from "../features/resources/resources";
 import { Skills } from "../features/skills/skills";
 import { Timeline } from "../features/timeline/timeline";
 import { Unused } from "../features/unused/unused";
@@ -85,6 +86,7 @@ describe("retry of a failed analysis", () => {
     ["efficiency", Efficiency, ["efficiency", "trend"]],
     ["flow", Flow, ["flow"]],
     ["overview", Overview, ["overview", "trend"]],
+    ["resources", Resources, ["resources"]],
     ["skills", Skills, ["skills", "trend"]],
     ["unused", Unused, ["unused"]],
     ["timeline (session list)", Timeline, ["sessions"]],

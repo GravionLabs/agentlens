@@ -108,6 +108,24 @@ async fn cost(
     .await
 }
 
+/// Peak memory and CPU time grouped by `by`, and the commands with the highest use.
+#[tauri::command]
+async fn resources(
+    ctx: Shared<'_>,
+    filters: Filters,
+    by: String,
+) -> Result<Answer<agentlens_core::analyzers::resources::ResourceReport>, String> {
+    blocking(&ctx, move |c| {
+        api::resources(
+            c,
+            &filters,
+            &by,
+            agentlens_core::analyzers::resources::DEFAULT_TOP,
+        )
+    })
+    .await
+}
+
 #[tauri::command]
 async fn efficiency(
     ctx: Shared<'_>,
@@ -221,6 +239,7 @@ pub fn run() {
             flow,
             cost,
             efficiency,
+            resources,
             trend,
             compare,
             sessions,

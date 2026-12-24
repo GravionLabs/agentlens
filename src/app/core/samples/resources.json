@@ -1,0 +1,65 @@
+{
+  "schema_version": 2,
+  "data": {
+    "rows": [
+      {
+        "key": "context",
+        "sessions": 1,
+        "sessions_with_data": 1,
+        "peak_memory": {
+          "bytes": 629145600,
+          "kind": "pss",
+          "measured": true
+        },
+        "cpu_time": {
+          "millis": 10000,
+          "measured": false
+        },
+        "samples": {
+          "count": 2,
+          "from": "2026-10-01T10:00:00Z",
+          "to": "2026-10-01T10:00:10Z",
+          "measured": true
+        }
+      }
+    ],
+    "commands": [
+      {
+        "command": "demo-build",
+        "peak_memory": {
+          "bytes": 314572800,
+          "kind": "pss",
+          "measured": true
+        },
+        "cpu_time": {
+          "millis": 6000,
+          "measured": false
+        },
+        "sessions": 1
+      },
+      {
+        "command": "demo-test",
+        "peak_memory": {
+          "bytes": 104857600,
+          "kind": "pss",
+          "measured": true
+        },
+        "cpu_time": {
+          "millis": 1000,
+          "measured": false
+        },
+        "sessions": 1
+      }
+    ],
+    "sessions": 1,
+    "sessions_with_data": 1,
+    "sessions_without_data": 0,
+    "notes": [
+      "A peak is the largest sampled value; the real peak can lie between two samples.",
+      "CPU time is estimated from the CPU load and the sample interval.",
+      "Commands come from the largest processes of each sample only, so their CPU time and sessions are lower bounds; the peak of a command is that of its largest single process."
+    ]
+  },
+  "warnings": 0,
+  "errors": []
+}

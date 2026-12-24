@@ -1,0 +1,105 @@
+<section class="view">
+  <app-page-header
+    exportView="resources"
+    [exportFormats]="['json', 'csv']"
+    [exportOptions]="{ by: by() }"
+    title="Resources"
+    summary="The memory and CPU time your sessions used."
+  >
+    <p>
+      <app-term id="peak-memory">Peak memory</app-term> and
+      <app-term id="cpu-time">CPU time</app-term> of sessions run in poimen.
+      <span class="est">~</span> marks estimates; “n/a”: no samples.
+    </p>
+    @for (note of notes(); track note) {
+      <p>{{ note }}</p>
+    }
+  </app-page-header>
+  <hx-select-button
+    ariaLabel="Grouping"
+    [options]="groupings"
+    optionValue="id"
+    [allowEmpty]="false"
+    [value]="by()"
+    (valueChange)="selectBy($event)"
+  />
+  <app-status
+    [loading]="res.isLoading()"
+    [error]="res.error()"
+    [warnings]="answer()?.warnings ?? 0"
+    [errors]="answer()?.errors ?? []"
+    (retry)="res.reload()"
+  />
+  @if (empty()) {
+    <hx-message severity="info" variant="simple">
+      No resource data found. The values come from sessions run in poimen.
+    </hx-message>
+  } @else if (answer()) {
+    @if (without() > 0) {
+      <p class="muted">{{ n(without()) }} sessions without resource data.</p>
+    }
+    <hx-data-table
+      [value]="rows()"
+      [sortFunction]="sort"
+      [columns]="columns()"
+      filterDisplay="row"
+      sortField="peakBytes"
+      [sortOrder]="-1"
+      [paginator]="rows().length > 25"
+      [rows]="25"
+      [rowsPerPageOptions]="[25, 'all']"
+      allLabel="Show all"
+      emptyMessage="No sessions found."
+      ariaLabel="Resources per group"
+    >
+      <ng-template hxColumnHeader="peakBytes"
+        ><app-help-link term="peak-memory" label="Peak memory"
+      /></ng-template>
+      <ng-template hxColumnHeader="cpuMillis"
+        ><app-help-link term="cpu-time" label="CPU time"
+      /></ng-template>
+      <ng-template hxCell="keyLabel" let-row>
+        <span [attr.title]="row.key">{{ row.keyLabel }}</span>
+      </ng-template>
+      <ng-template hxCell="sessions" let-value="value">{{ n(value) }}</ng-template>
+      <ng-template hxCell="sessionsWithData" let-value="value">{{ n(value) }}</ng-template>
+      <ng-template hxCell="peakBytes" let-row>
+        <span [class.est]="row.peakEstimated">{{ row.peakText }}</span>
+      </ng-template>
+      <ng-template hxCell="kind" let-value="value">{{ value ?? "n/a" }}</ng-template>
+      <ng-template hxCell="cpuMillis" let-row>
+        <span [class.est]="row.cpuEstimated">{{ row.cpuText }}</span>
+      </ng-template>
+      <ng-template hxCell="samples" let-row>
+        <span [class.est]="row.samplesEstimated"
+          >{{ row.samplesEstimated ? "~" : "" }}{{ n(row.samples) }}</span
+        >
+      </ng-template>
+    </hx-data-table>
+    <h3>Commands with the highest use</h3>
+    <hx-data-table
+      [value]="commands()"
+      [sortFunction]="sort"
+      [columns]="commandColumns"
+      sortField="peakBytes"
+      [sortOrder]="-1"
+      emptyMessage="No commands were sampled."
+      ariaLabel="Commands with the highest use"
+    >
+      <ng-template hxColumnHeader="peakBytes"
+        ><app-help-link term="peak-memory" label="Peak memory"
+      /></ng-template>
+      <ng-template hxColumnHeader="cpuMillis"
+        ><app-help-link term="cpu-time" label="CPU time"
+      /></ng-template>
+      <ng-template hxCell="sessions" let-value="value">{{ n(value) }}</ng-template>
+      <ng-template hxCell="peakBytes" let-row>
+        <span [class.est]="row.peakEstimated">{{ row.peakText }}</span>
+      </ng-template>
+      <ng-template hxCell="kind" let-value="value">{{ value }}</ng-template>
+      <ng-template hxCell="cpuMillis" let-row>
+        <span [class.est]="row.cpuEstimated">{{ row.cpuText }}</span>
+      </ng-template>
+    </hx-data-table>
+  }
+</section>

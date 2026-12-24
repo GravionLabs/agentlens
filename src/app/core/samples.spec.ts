@@ -8,6 +8,7 @@ import type {
   CostData,
   EfficiencyReport,
   FlowData,
+  ResourceReport,
   SessionSummary,
   SkillsData,
   SourceOverview,
@@ -27,6 +28,7 @@ import cost from "./samples/cost.json";
 import efficiency from "./samples/efficiency.json";
 import flow from "./samples/flow.json";
 import overview from "./samples/overview.json";
+import resources from "./samples/resources.json";
 import sessions from "./samples/sessions.json";
 import skills from "./samples/skills.json";
 import timeline from "./samples/timeline.json";
@@ -49,6 +51,7 @@ describe("samples from the backend", () => {
       cost as unknown as Answer<CostData>,
       efficiency as unknown as Answer<EfficiencyReport>,
       cliTools as unknown as Answer<CliTools>,
+      resources as unknown as Answer<ResourceReport>,
       compare as unknown as Answer<CompareReport>,
       sessions as unknown as Answer<SessionSummary[]>,
       timeline as unknown as Answer<Timeline>,

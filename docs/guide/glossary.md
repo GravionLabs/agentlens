@@ -247,3 +247,13 @@ The Stuck sessions finding lists sessions without a commit or a pull request tha
 ### Permission wait
 
 It includes the time the user was away from the keyboard.
+
+## Resources
+
+### Peak memory
+
+Poimen samples the memory of its terminals. PSS (proportional set size) splits memory shared between processes among them; RSS (resident set size) counts shared memory in every process, so it reads higher. A row that holds both kinds says mixed. The real peak can lie between two samples. A peak with a ~ includes a sample that was tied to its session by directory and time.
+
+### CPU time
+
+The CPU load of each sample times the sample interval, added up; 200% for ten seconds is twenty seconds of CPU time. It is always an estimate (~). For a command it is a lower bound, because a sample names only the largest processes.
