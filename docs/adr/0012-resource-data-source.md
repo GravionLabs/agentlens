@@ -8,7 +8,7 @@
 
 Feature #595 asks what a session, project, branch or issue used in memory and CPU, and which commands cause the peaks. No file a client writes holds these values: the Copilot CLI session store has no such column (checked on 2026-12-03), and no adapter reads one from Claude Code, OpenCode or VS Code Copilot data. The values therefore have to come from a sampler. AgentLens reads files and has no background process.
 
-poimen, the terminal workspace of GravionLabs, already samples memory and CPU per terminal (GravionLabs/poimen#1480) and, since GravionLabs/poimen#2398, appends every sample to a file. Its format is documented in [the protocol of poimen-server, "Resource samples file"](https://github.com/GravionLabs/poimen/blob/release/next/docs/protocol.md#resource-samples-file) (merged into poimen's `release/next`; the link is to move to `main` once poimen has released it).
+poimen, the terminal workspace of GravionLabs, already samples memory and CPU per terminal (GravionLabs/poimen#1480) and, since GravionLabs/poimen#2398, appends every sample to a file. Its format is documented in [the protocol of poimen-server, "Resource samples file"](https://github.com/GravionLabs/poimen/blob/main/docs/protocol.md#resource-samples-file).
 
 ## Options
 
@@ -73,11 +73,12 @@ Over a group, the peak memory is the highest peak of its sessions (peaks of sess
 
 The format is delivered; these are needs it does not meet or does not say. Each would be an added field or a sentence in the documentation, so `v` stays 1.
 
-1. **CPU time.** A cumulative CPU time per sample. `cpu_percent` comes from `ps`, on Linux an average over the life of a process and on macOS a decayed recent load, so a CPU time derived from it is rough.
+1. **CPU time.** A cumulative CPU time per sample. `cpu_percent` is the CPU time the processes used since an earlier reading of the process table, divided by the time between the two (since GravionLabs/poimen#2196). A CPU time derived from it is rough: that reading can be newer than 10 s (`terminal.list` or `terminal.processes` read the table in between, or the sampler had no recent reading and read twice, 500 ms apart), the CPU time of a process that ended between two readings is lost, and the interval is assumed (open point 2).
 2. **The sample interval** (`interval_ms`) in the line. Until then AgentLens takes the documented 10 s.
 3. **The command.** `processes` holds process names of the three largest by memory only: a command that uses much CPU and little memory can be missing, and two builds cannot be told apart.
 4. **The values of `agent`** and whether `session_id` is, for each of them, the id the client writes in its own files.
 5. **What `cwd` is:** the directory the terminal started in or the current one of the agent. The tie without a session id depends on it.
+6. **The documentation of `cpu_percent`.** The `terminal.processes` row of poimen's protocol still describes the value of `ps` (a lifetime average on Linux, a decayed recent load on macOS), which GravionLabs/poimen#2196 replaced.
 
 ## Consequences
 
