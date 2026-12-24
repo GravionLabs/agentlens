@@ -359,7 +359,8 @@ pub fn issue_number(branch: &str) -> Option<u32> {
     None
 }
 
-fn group_key(se: &SessionEvents, group: Grouping) -> Option<String> {
+/// The key of the row a session belongs to; `None` when grouped by model.
+pub(crate) fn group_key(se: &SessionEvents, group: Grouping) -> Option<String> {
     match group {
         Grouping::Model => None,
         Grouping::Project => Some(

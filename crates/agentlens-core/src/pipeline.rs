@@ -4,6 +4,7 @@ use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use crate::adapter::{Detection, Registry, SessionFilter};
+use crate::adapters::poimen;
 use crate::analyzers::advice::{self, AdviceReport};
 use crate::analyzers::compare::{self, CompareReport};
 use crate::analyzers::context::{self, ContextReport};
@@ -11,6 +12,7 @@ use crate::analyzers::cost::{self, CostReport, Grouping, WhatIfReport};
 use crate::analyzers::cost_without::{self, ItemSpec, WithoutReport};
 use crate::analyzers::efficiency::{self, CacheBy, EfficiencyReport};
 use crate::analyzers::flow::{self, ErrorReport, GrowthReport, HooksReport};
+use crate::analyzers::resources::{self, ResourceReport};
 use crate::analyzers::skills::{self, SkillReport};
 use crate::analyzers::timeline::{self, SessionSummary, Timeline};
 use crate::analyzers::unused::{self, UnusedReport};
@@ -440,6 +442,46 @@ pub fn cost_run(
         report: cost::analyze(&sessions, prices, group),
         what_if: what_if.map(|m| cost::what_if(&sessions, prices, m)),
         without,
+        errors,
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct ResourceRun {
+    pub report: ResourceReport,
+    pub warnings: u64,
+    pub errors: Vec<String>,
+}
+
+/// Reads the sessions and the resource samples and aggregates the samples of the selected sessions.
+///
+/// Every session of every source is read and the selection applied afterwards: a sample can only be
+/// tied to a session among all of them (see [`poimen::read_samples`]). The warnings are those of the
+/// selected sessions and of the sample files; the latter are not narrowed by the selection.
+#[allow(clippy::too_many_arguments)]
+pub fn resource_run(
+    registry: &Registry,
+    env: &Env,
+    filter: &SessionFilter,
+    only: &[Source],
+    roles: &[String],
+    group: Grouping,
+    top: usize,
+) -> ResourceRun {
+    let (mut sessions, errors) = read_sessions(registry, env, &SessionFilter::default(), &[]);
+    let all: Vec<_> = sessions.iter().map(|s| s.session.clone()).collect();
+    let samples = poimen::read_samples(env, &all);
+    sessions.retain(|se| {
+        (only.is_empty() || only.contains(&se.session.source)) && filter.matches(&se.session)
+    });
+    retain_roles(&mut sessions, roles);
+    ResourceRun {
+        warnings: sessions
+            .iter()
+            .map(|s| s.warnings.len() as u64)
+            .sum::<u64>()
+            + samples.warnings.len() as u64,
+        report: resources::analyze(&sessions, &samples.samples, group, top),
         errors,
     }
 }

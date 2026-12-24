@@ -99,6 +99,11 @@ fn a_command_line_keeps_only_the_program() {
         .map(|p| p.program.as_str())
         .collect();
     assert_eq!(programs, ["cargo", "node"]);
+    // Each process has its own CPU time, from its own load and as estimated as the sample's.
+    for p in &read.samples[0].processes {
+        assert_eq!(p.cpu_time.millis, (p.cpu_percent * 100.0).round() as u64);
+        assert!(!p.cpu_time.measured);
+    }
     let all = format!("{:?}", read.samples);
     for left_out in ["--release", "not-a-secret", "server.js", "/opt/demo"] {
         assert!(!all.contains(left_out), "{left_out} was kept");

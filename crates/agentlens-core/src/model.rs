@@ -462,6 +462,8 @@ pub struct ResourceProcess {
     pub memory_kind: MemoryKind,
     /// Percent of one core.
     pub cpu_percent: f64,
+    /// CPU time of this process over the sample interval.
+    pub cpu_time: CpuTime,
 }
 
 /// Memory and CPU of the processes of one agent session at one instant.

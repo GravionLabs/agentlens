@@ -92,7 +92,7 @@ The client formats are partly undocumented and change with the clients. This tab
 
 ## Resource samples of poimen
 
-[poimen](https://github.com/GravionLabs/poimen) writes the memory and CPU of each of its terminals to a [samples file](https://github.com/GravionLabs/poimen/blob/main/docs/protocol.md#resource-samples-file). The core library of AgentLens can read it; **no command or view shows these values yet**.
+[poimen](https://github.com/GravionLabs/poimen) writes the memory and CPU of each of its terminals to a [samples file](https://github.com/GravionLabs/poimen/blob/main/docs/protocol.md#resource-samples-file). The core library of AgentLens can read it and aggregate peak memory and CPU time per session, project, branch or issue, with the commands that used the most memory; **no command or view shows these values yet**.
 
 - **Location:** `resources.jsonl` and the older `resources.1.jsonl` in `$POIMEN_STATE_DIR`; else in `$XDG_STATE_HOME/poimen` (default `~/.local/state/poimen`), on Windows `%LOCALAPPDATA%\poimen-server`, and in the matching `-rc` directory of the rc channel. The files are never written to.
 - **Kept per sample:** time, session, memory with its kind (PSS or RSS), CPU load, CPU time and the three largest processes, of each only the program name, never its arguments.

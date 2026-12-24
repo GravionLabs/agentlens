@@ -19,6 +19,7 @@ use crate::analyzers::cost::{CostReport, Grouping, WhatIfReport};
 use crate::analyzers::cost_without::{self, WithoutReport};
 use crate::analyzers::efficiency::{CacheBy, EfficiencyReport};
 use crate::analyzers::flow::{ErrorReport, GrowthReport, HooksReport};
+use crate::analyzers::resources::ResourceReport;
 use crate::analyzers::skills::SkillReport;
 use crate::analyzers::timeline::{SessionSummary, Timeline};
 use crate::analyzers::tips::{self, TipCheck, TipsReport, WindowTips};
@@ -72,7 +73,7 @@ pub struct Filters {
     /// Only sessions with one of these ids; empty means all.
     pub session: Vec<String>,
     /// Only sessions that started a run of one of these roles (the keys of the efficiency roles
-    /// table); empty means all. Applies to cost, efficiency, flow and compare.
+    /// table); empty means all. Applies to cost, efficiency, flow, compare and resources.
     pub roles: Vec<String>,
 }
 
@@ -564,6 +565,34 @@ pub fn cost(
         without: run.without,
     };
     answer(data, run.warnings, run.errors)
+}
+
+/// Peak memory and CPU time of the sessions the resource samples of poimen are tied to, grouped by
+/// `by` (`session`, `project`, `branch` or `issue`), and the `top` commands by peak memory.
+pub fn resources(
+    ctx: &Context,
+    f: &Filters,
+    by: &str,
+    top: usize,
+) -> Result<Answer<ResourceReport>, String> {
+    let group = match by {
+        "session" => Grouping::Session,
+        "project" => Grouping::Project,
+        "branch" => Grouping::Branch,
+        "issue" => Grouping::Issue,
+        other => return Err(format!("unknown grouping `{other}`")),
+    };
+    let (filter, only) = f.resolve(Timestamp::now())?;
+    let run = pipeline::resource_run(
+        &ctx.registry,
+        &ctx.env,
+        &filter,
+        &only,
+        &f.roles,
+        group,
+        top,
+    );
+    answer(run.report, run.warnings, run.errors)
 }
 
 /// `by` is `session`, `project` or `source`.

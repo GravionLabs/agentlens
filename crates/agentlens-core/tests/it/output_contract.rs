@@ -45,11 +45,11 @@ fn setup() -> (TempHome, Context) {
     {
         use std::io::Write;
         let line = |ts: &str, content: &str| {
-            serde_json::json!({"sessionId":"tc1","cwd":"/work/demo","gitBranch":"main","timestamp":ts,
+            serde_json::json!({"sessionId":"typed_skill","cwd":"/work/demo","gitBranch":"main","timestamp":ts,
                 "type":"user","message":{"role":"user","content":content}})
             .to_string()
         };
-        let meta = serde_json::json!({"sessionId":"tc1","cwd":"/work/demo","gitBranch":"main",
+        let meta = serde_json::json!({"sessionId":"typed_skill","cwd":"/work/demo","gitBranch":"main",
             "timestamp":"2026-10-02T11:03:00Z","type":"user","isMeta":true,
             "message":{"role":"user","content":[{"type":"text","text":
             "Base directory for this skill: /home/u/.claude/skills/cliff-setup\n\nbody body body"}]}})
@@ -572,4 +572,72 @@ fn the_timeline_of_a_session_with_a_subagent_has_an_agent_call_marker() {
     }, {
         insta::assert_snapshot!("timeline_agent_call", body);
     });
+}
+
+/// The resources analysis is a new analysis: a compatible change (an analysis was added). The
+/// samples name three sessions of the home; one session of each client stays without data.
+#[test]
+fn the_resources_analysis_keeps_its_shape() {
+    let (home, ctx) = setup();
+    let line = |second: u64, session: &str, kind: &str, bytes: u64| {
+        format!(
+            "{{\"v\":1,\"at_ms\":{},\"terminal_id\":\"t-{session}\",\"session_id\":\"{session}\",\
+             \"memory_bytes\":{bytes},\"memory_kind\":\"{kind}\",\"cpu_percent\":50,\"processes\":[\
+             {{\"command\":\"demo-build --flag\",\"memory_bytes\":{bytes},\"memory_kind\":\"{kind}\",\
+             \"cpu_percent\":40}}]}}\n",
+            1_790_000_000_000 + second * 1000,
+        )
+    };
+    home.write(
+        "state/resources.jsonl",
+        [
+            line(10, "typed_skill", "pss", 4000),
+            line(20, "typed_skill", "rss", 3000),
+            line(30, "cp-1", "rss", 2000),
+        ]
+        .concat(),
+    );
+    let ctx = Context {
+        env: ctx.env.with_var(
+            "POIMEN_STATE_DIR",
+            home.path().join("state").to_string_lossy(),
+        ),
+        ..ctx
+    };
+    let answer = api::resources(&ctx, &all(), "session", 10).unwrap();
+    insta::with_settings!({
+        description => "A new analysis (compatible). A change here changes every client of it: see the top of tests/it/output_contract.rs.",
+        omit_expression => true,
+    }, {
+        insta::assert_snapshot!("resources", text(&home, &answer));
+    });
+
+    // The filters select the sessions; the samples of the others are left out without a warning.
+    let claude_only = api::resources(&ctx, &claude(), "project", 10).unwrap();
+    assert_eq!(claude_only.data.sessions_with_data, 1);
+    // The sample of the Copilot CLI session is not reported as fitting none.
+    assert_eq!(claude_only.warnings, 0);
+    let one = Filters {
+        session: vec!["typed_skill".into()],
+        ..all()
+    };
+    let one = api::resources(&ctx, &one, "session", 10).unwrap().data;
+    assert_eq!((one.sessions, one.sessions_with_data), (1, 1));
+    for none in [
+        Filters {
+            since: Some("2027-01-01".into()),
+            ..Filters::default()
+        },
+        Filters {
+            roles: vec!["no-such-role".into()],
+            ..all()
+        },
+    ] {
+        let data = api::resources(&ctx, &none, "project", 10).unwrap().data;
+        assert_eq!(
+            (data.sessions, data.rows.len(), data.commands.len()),
+            (0, 0, 0)
+        );
+    }
+    assert!(api::resources(&ctx, &all(), "model", 10).is_err());
 }
