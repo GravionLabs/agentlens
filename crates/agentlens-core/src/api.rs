@@ -568,7 +568,7 @@ pub fn cost(
 }
 
 /// Peak memory and CPU time of the sessions the resource samples of poimen are tied to, grouped by
-/// `by` (`session`, `project`, `branch` or `issue`), and the `top` commands by peak memory.
+/// `by` (`session`, `project`, `branch` or `issue`), and the `top` commands by peak memory (0: all).
 pub fn resources(
     ctx: &Context,
     f: &Filters,

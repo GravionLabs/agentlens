@@ -127,7 +127,7 @@ impl Drop for Client {
     }
 }
 
-const TOOLS: [&str; 14] = [
+const TOOLS: [&str; 15] = [
     "sources",
     "skills",
     "advice",
@@ -138,6 +138,7 @@ const TOOLS: [&str; 14] = [
     "cost",
     "efficiency",
     "compare",
+    "resources",
     "trend",
     "sessions",
     "timeline",
@@ -635,4 +636,54 @@ fn the_trend_tool_compares_two_windows_and_reads_a_bad_against() {
             "{bad}: {r}"
         );
     }
+}
+
+#[test]
+fn the_resources_tool_returns_the_report_of_the_core() {
+    let home = home();
+    // The default location of the platform, so that no variable is needed.
+    let state = home.path().join(if cfg!(windows) {
+        "AppData/Local/poimen-server"
+    } else {
+        ".local/state/poimen"
+    });
+    fs::create_dir_all(&state).unwrap();
+    let ctx = agentlens_core::api::Context {
+        env: agentlens_core::env::Env::for_home(home.path()),
+        registry: agentlens_core::adapters::default_registry(),
+    };
+    let session = agentlens_core::api::sessions(&ctx, &Default::default())
+        .unwrap()
+        .data[0]
+        .id
+        .clone();
+    fs::write(
+        state.join("resources.jsonl"),
+        format!(
+            "{{\"v\":1,\"at_ms\":1790000000000,\"terminal_id\":\"t\",\"session_id\":\"{session}\",\
+             \"memory_bytes\":4096,\"memory_kind\":\"rss\",\"cpu_percent\":50,\"processes\":[\
+             {{\"command\":\"demo-build --demo-flag\",\"memory_bytes\":4096,\
+             \"memory_kind\":\"rss\",\"cpu_percent\":40}}]}}\n"
+        ),
+    )
+    .unwrap();
+
+    let mut client = Client::start(home.path());
+    let result = client.call("resources", json!({"by": "project"}));
+    assert_eq!(result["isError"], false, "{result}");
+    let expected = agentlens_core::api::resources(&ctx, &Default::default(), "project", 25)
+        .unwrap()
+        .data;
+    assert_eq!(expected.sessions_with_data, 1);
+    assert_eq!(
+        result["structuredContent"]["data"],
+        serde_json::to_value(&expected).unwrap()
+    );
+    // Grouped by session by default; the filters select the sessions.
+    let one = client.call("resources", json!({"session": session, "top": 0}));
+    let data = &one["structuredContent"]["data"];
+    assert_eq!(data["rows"][0]["key"], session.as_str(), "{one}");
+    assert_eq!(data["commands"][0]["command"], "demo-build");
+    let bad = client.call("resources", json!({"by": "model"}));
+    assert_eq!(bad["isError"], true, "{bad}");
 }

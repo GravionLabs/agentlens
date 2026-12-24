@@ -11,6 +11,7 @@ agentlens scan                       # which sources exist, how many sessions
 agentlens skills --since 30d         # skill usage and token cost
 agentlens unused --days 30           # installed skills, agents and MCP servers nobody used
 agentlens cost --since 30d           # cost per model, measured vs. computed
+agentlens resources --since 30d      # peak memory and CPU time, from poimen
 agentlens report --html report.html  # one self-contained page that works offline
 ```
 

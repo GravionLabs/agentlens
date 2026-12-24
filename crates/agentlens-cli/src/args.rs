@@ -153,6 +153,17 @@ pub enum Command {
         #[arg(long, value_name = "ROLE")]
         role: Vec<String>,
     },
+    /// Show peak memory and CPU time of the sessions and the commands that used the most, from the
+    /// resource samples of poimen
+    Resources {
+        /// Group by session, project, git branch or issue number
+        #[arg(long, value_enum, default_value_t = ResourcesBy::Session)]
+        by: ResourcesBy,
+        /// Rows per table, and commands in the report (0 shows all); JSON and CSV always contain
+        /// every group, `--format csv` the groups only
+        #[arg(long, default_value_t = agentlens_core::analyzers::resources::DEFAULT_TOP)]
+        top: usize,
+    },
     /// List installed skills, agents and MCP servers that were not used
     Unused {
         /// Length of the period to look at (ignored if --since is given; counted back from --until if set)
@@ -215,6 +226,14 @@ pub enum EfficiencySection {
     All,
     Cache,
     Roles,
+}
+
+#[derive(ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ResourcesBy {
+    Session,
+    Project,
+    Branch,
+    Issue,
 }
 
 #[derive(ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]

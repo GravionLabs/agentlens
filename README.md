@@ -23,7 +23,7 @@ The guide is a website at <https://gravionlabs.github.io/agentlens/> (with the a
 | [Getting started](docs/guide/getting-started.md)              | install, first commands, filters                                           |
 | [Sources](docs/guide/sources.md)                              | which agents are read, where their files are, what each one reports        |
 | [Measured and estimated](docs/guide/measured-and-estimated.md) | how to read a number                                                       |
-| [The analyses](docs/guide/analyses.md)                        | skills, context, unused, flow, cost, efficiency, compare                   |
+| [The analyses](docs/guide/analyses.md)                        | skills, context, unused, flow, cost, efficiency, compare, resources        |
 | [Reports and export](docs/guide/reports-and-export.md)        | JSON, CSV, the offline HTML report                                         |
 | [The desktop application](docs/guide/application.md)          | views, filters, export, updates                                            |
 | [The MCP server](docs/guide/mcp-server.md)                    | tools, and `agentlens mcp-setup` to register it in your agent              |
@@ -45,6 +45,7 @@ agentlens scan                       # which sources exist, how many sessions
 agentlens skills --since 30d         # skill usage and token cost
 agentlens unused --days 30           # installed skills, agents and MCP servers nobody used
 agentlens cost --since 30d           # cost per model, measured vs. computed
+agentlens resources --since 30d      # peak memory and CPU time, from poimen
 agentlens report --html report.html  # one self-contained page that works offline
 agentlens mcp-setup                  # how to register the MCP server in your agent
 ```

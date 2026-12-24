@@ -8,6 +8,7 @@ mod flow;
 mod import_otel;
 mod mcp_setup;
 mod report;
+mod resources;
 mod scan;
 mod skills;
 mod tips;
@@ -123,6 +124,10 @@ pub fn run(cli: Cli) -> Result<()> {
             top,
             display,
         ),
+        Command::Resources { by, top } => {
+            let ctx = agentlens_core::api::Context { env, registry };
+            resources::run(&ctx, &filters, by, top, display)
+        }
         Command::Unused { days, all } => {
             // The period ends at --until, or now.
             let filter =

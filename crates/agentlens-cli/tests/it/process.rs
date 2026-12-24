@@ -10,6 +10,7 @@ const TOOL_VARS: &[&str] = &[
     "XDG_CACHE_HOME",
     "XDG_CONFIG_HOME",
     "XDG_DATA_HOME",
+    "XDG_STATE_HOME",
     "APPDATA",
     "LOCALAPPDATA",
     "APPIMAGE",
