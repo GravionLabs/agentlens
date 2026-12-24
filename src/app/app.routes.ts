@@ -23,6 +23,7 @@ export const NAV: NavItem[] = [
   { path: "cost", label: "Cost", group: "Analyze" },
   { path: "efficiency", label: "Efficiency", group: "Analyze" },
   { path: "compare", label: "Compare", group: "Analyze" },
+  { path: "resources", label: "Resources", group: "Analyze" },
   { path: "glossary", label: "Glossary" },
   { path: "settings", label: "Settings" },
 ];
@@ -64,6 +65,10 @@ const views: Routes = [
   {
     path: "compare",
     loadComponent: () => import("./features/compare/compare").then((m) => m.Compare),
+  },
+  {
+    path: "resources",
+    loadComponent: () => import("./features/resources/resources").then((m) => m.Resources),
   },
   {
     path: "timeline",

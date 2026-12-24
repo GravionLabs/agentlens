@@ -8,6 +8,7 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 
 use agentlens_app_lib::api::{self, Context, Filters};
+use agentlens_core::analyzers::resources::DEFAULT_TOP;
 use serde::Serialize;
 use serde_json::Value;
 
@@ -65,6 +66,7 @@ fn handle(ctx: &Context, command: &str, args: &Value) -> Result<String, String> 
         }
         "efficiency" => json(api::efficiency(ctx, &filters, &text("by"))),
         "compare" => json(api::compare(ctx, &filters)),
+        "resources" => json(api::resources(ctx, &filters, &text("by"), DEFAULT_TOP)),
         "sessions" => json(api::sessions(ctx, &filters)),
         "timeline" => json(api::timeline(ctx, &filters, &text("source"), &text("id"))),
         other => Err(format!("unknown command {other}")),

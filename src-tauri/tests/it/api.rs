@@ -262,6 +262,68 @@ fn call_tree_setup() -> (TempDir, Context) {
     (dir, ctx)
 }
 
+/// The home of [`setup`] plus synthetic resource samples of poimen, tied to its Claude Code session.
+fn resources_setup() -> (TempDir, Context) {
+    let (dir, ctx) = setup();
+    let state = dir.path().join(".local/state/poimen");
+    fs::create_dir_all(&state).unwrap();
+    let line = |second: u32, memory: u64, kind: &str, commands: &str| {
+        // 2026-10-01T10:00:00Z, inside the session of the fixture.
+        let at_ms = 1_790_848_800_000_u64 + u64::from(second) * 1000;
+        format!(
+            "{{\"v\":1,\"at_ms\":{at_ms},\"terminal_id\":\"t1\",\"agent\":\"claude\",\
+             \"session_id\":\"context\",\"memory_bytes\":{memory},\"memory_kind\":\"{kind}\",\
+             \"cpu_percent\":50,\"processes\":[{commands}]}}\n"
+        )
+    };
+    let process = |command: &str, memory: u64, cpu: u32| {
+        format!(
+            "{{\"command\":\"{command}\",\"memory_bytes\":{memory},\"memory_kind\":\"pss\",\
+             \"cpu_percent\":{cpu}}}"
+        )
+    };
+    let text = line(
+        0,
+        524_288_000,
+        "pss",
+        &format!(
+            "{},{}",
+            process("demo-build", 314_572_800, 40),
+            process("demo-test", 104_857_600, 10)
+        ),
+    ) + &line(
+        10,
+        629_145_600,
+        "pss",
+        &process("demo-build", 209_715_200, 20),
+    );
+    fs::write(state.join("resources.jsonl"), text).unwrap();
+    (dir, ctx)
+}
+
+#[test]
+fn resources_group_as_asked_and_export_as_json_and_csv() {
+    let (_dir, ctx) = resources_setup();
+    let by_session = api::resources(&ctx, &claude(), "session", 10).unwrap();
+    assert_eq!(by_session.data.rows[0].key, "context");
+    assert_eq!(by_session.data.sessions_with_data, 1);
+    let err = api::resources(&ctx, &claude(), "model", 10).unwrap_err();
+    assert!(err.contains("unknown grouping"), "{err}");
+
+    let options = ExportOptions {
+        by: Some("project".into()),
+        ..ExportOptions::default()
+    };
+    let export =
+        |format: &str| api::export(&ctx, "resources", format, &claude(), &options).unwrap();
+    let parsed: Value = serde_json::from_str(&export("json").content).unwrap();
+    let shown = api::resources(&ctx, &claude(), "project", 25).unwrap();
+    assert_eq!(parsed, json(&shown.data));
+    let csv = export("csv").content;
+    assert!(csv.starts_with("key,sessions,"), "{csv}");
+    assert!(csv.contains("work/demo"), "{csv}");
+}
+
 /// The JSON the frontend receives is a contract: the TypeScript types mirror it
 /// and its unit tests read these samples. Run with `UPDATE_SAMPLES=1` to rewrite them.
 #[test]
@@ -269,6 +331,7 @@ fn json_samples_for_the_frontend_are_up_to_date() {
     let (dir, ctx) = setup();
     let (_tree_dir, tree_ctx) = call_tree_setup();
     let all = Filters::default();
+    let (resource_dir, resource_ctx) = resources_setup();
     let samples: Vec<(&str, String)> = vec![
         (
             "overview",
@@ -328,6 +391,21 @@ fn json_samples_for_the_frontend_are_up_to_date() {
         (
             "efficiency",
             serde_json::to_string_pretty(&api::efficiency(&ctx, &all, "source").unwrap()).unwrap(),
+        ),
+        (
+            "resources",
+            serde_json::to_string_pretty(
+                &api::resources(&resource_ctx, &claude(), "session", 25).unwrap(),
+            )
+            .unwrap()
+            .replace(
+                &resource_dir
+                    .path()
+                    .display()
+                    .to_string()
+                    .replace('\\', "\\\\"),
+                "/home/user",
+            ),
         ),
         (
             "compare",

@@ -588,6 +588,56 @@ export interface EfficiencyReport {
   roles: RoleRow[];
 }
 
+/** How the memory behind a peak was counted; `mixed` holds both kinds. */
+export type PeakKind = "pss" | "rss" | "mixed";
+
+export interface PeakMemory {
+  bytes: number;
+  kind: PeakKind;
+  /** `false` if a sample behind the peak did not name its session. */
+  measured: boolean;
+}
+
+/** CPU time, estimated from the CPU load and the sample interval. */
+export interface CpuTime {
+  millis: number;
+  measured: boolean;
+}
+
+export interface SampleRange {
+  count: number;
+  from: string;
+  to: string;
+  measured: boolean;
+}
+
+export interface ResourceRow {
+  key: string;
+  sessions: number;
+  sessions_with_data: number;
+  /** `null`, like `cpu_time` and `samples`, when no session of the group has samples. */
+  peak_memory: PeakMemory | null;
+  cpu_time: CpuTime | null;
+  samples: SampleRange | null;
+}
+
+export interface CommandRow {
+  /** The program only, never its arguments. */
+  command: string;
+  peak_memory: PeakMemory;
+  cpu_time: CpuTime;
+  sessions: number;
+}
+
+export interface ResourceReport {
+  rows: ResourceRow[];
+  commands: CommandRow[];
+  sessions: number;
+  sessions_with_data: number;
+  sessions_without_data: number;
+  notes: string[];
+}
+
 export interface SourceStats {
   source: SourceId;
   sessions: number;

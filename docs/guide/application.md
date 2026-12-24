@@ -18,6 +18,7 @@ The sidebar lists the views in three groups, Data, Optimize and Analyze, followe
 | Cost       | cost per model, project, branch or issue, with a what-if model                |
 | Efficiency | cache hit rate and the share of subagents                                     |
 | Compare    | the agents side by side                                                       |
+| Resources  | peak memory and CPU time, and the commands with the highest use               |
 | Glossary   | the terms (overhead, baseline, carry, …) in one place                         |
 
 The [analyses](analyses.md) page explains what each one means.
@@ -39,6 +40,10 @@ The [analyses](analyses.md) page explains what each one means.
 The Advice view opens with **Top tips**: one card per change that would save at least 0.5 % of the period's cost, in rank order. A card shows the headline, the saving (`~$` with its share of the cost, or the tokens when no prices are known), the confidence (measured, estimated or inferred, with a link to the glossary), the action and the targets with "+N more" when the list is cut. Where the client documents the syntax, a target lists ready steps (client, file and change) with a **Copy** button that puts the file and the change on the clipboard and shows "Copied" for two seconds; if the clipboard is refused, the text is shown selected instead. The application never writes the file itself. **See the finding** scrolls to the finding below. Findings under the threshold are counted in one line and stay listed below; without any tip the view says so.
 
 The Sources view shows the top tip in a card above the source cards (headline, saving and a link to the Advice view). It shows nothing when there is no tip, and stays silent when the tips fail; the error appears on the Advice view.
+
+### Resources
+
+**Resources** shows the peak memory and the CPU time per session, project, branch or issue (the switch above the table), and below it the 25 commands with the highest peak memory, each with its CPU time and the number of sessions it ran in. Both tables are sortable. The values come from the resource samples of sessions run in [poimen](https://github.com/GravionLabs/poimen); without any sample for the selected sessions the view says that no data was found. A `~` marks an estimate (CPU time always is one) and `n/a` a group without samples. What the peaks mean is in the [glossary](glossary.md).
 
 ## Settings
 

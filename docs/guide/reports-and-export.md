@@ -32,5 +32,5 @@ Every view of the [application](application.md) has an **Export** menu next to i
 | Format      | Views                                                                                                   | Same as the CLI                                              |
 | ----------- | ------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
 | JSON        | all                                                                                                     | `--format json` (flow and cost: the whole data of the view)  |
-| CSV         | skills, context, unused, flow (the open tab), cost (its grouping, or the what-if table), efficiency, compare | `--format csv`, same columns, produced by the same code      |
+| CSV         | skills, context, unused, flow (the open tab), cost (its grouping, or the what-if table), efficiency, compare, resources (the table per group) | `--format csv`, same columns, produced by the same code      |
 | HTML report | skills                                                                                                  | `agentlens report --html`                                    |

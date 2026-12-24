@@ -29,6 +29,7 @@ const SAMPLES: Record<string, () => Promise<{ default: unknown }>> = {
   cost: () => import("./samples/cost.json"),
   efficiency: () => import("./samples/efficiency.json"),
   trend: () => import("./samples/trend.json"),
+  resources: () => import("./samples/resources.json"),
   compare: () => import("./samples/compare.json"),
   sessions: () => import("./samples/sessions.json"),
   timeline: () => import("./samples/timeline.json"),

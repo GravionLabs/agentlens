@@ -239,7 +239,7 @@ The table has the columns group, figure, before, after, change and change %; the
 
 ## Resources
 
-What the sessions used in memory and CPU, from the [resource samples of poimen](sources.md#resource-samples-of-poimen). `agentlens resources` prints it (the MCP tool `resources` returns the same data); the application has no view of it yet.
+What the sessions used in memory and CPU, from the [resource samples of poimen](sources.md#resource-samples-of-poimen). `agentlens resources` prints it (the MCP tool `resources` returns the same data); the application shows it in its Resources view.
 
 ```sh
 agentlens resources                                     # by session, the 25 largest
