@@ -11,9 +11,6 @@ use serde::{Deserialize, Serialize};
 use crate::analyzers::cost::{self, Grouping};
 use crate::model::{CpuTime, MemoryKind, ResourceSample, SessionEvents, Source};
 
-/// How many commands a shell lists when its user names no number.
-pub const DEFAULT_TOP: usize = 10;
-
 /// What a reader of the report has to know about its values.
 const NOTES: [&str; 3] = [
     "A peak is the largest sampled value; the real peak can lie between two samples.",

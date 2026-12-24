@@ -291,7 +291,12 @@ fn resources_setup() -> (TempDir, Context) {
             process("demo-build", 314_572_800, 40),
             process("demo-test", 104_857_600, 10)
         ),
-    ) + &line(10, 629_145_600, "pss", &process("demo-build", 209_715_200, 20));
+    ) + &line(
+        10,
+        629_145_600,
+        "pss",
+        &process("demo-build", 209_715_200, 20),
+    );
     fs::write(state.join("resources.jsonl"), text).unwrap();
     (dir, ctx)
 }
@@ -309,9 +314,10 @@ fn resources_group_as_asked_and_export_as_json_and_csv() {
         by: Some("project".into()),
         ..ExportOptions::default()
     };
-    let export = |format: &str| api::export(&ctx, "resources", format, &claude(), &options).unwrap();
+    let export =
+        |format: &str| api::export(&ctx, "resources", format, &claude(), &options).unwrap();
     let parsed: Value = serde_json::from_str(&export("json").content).unwrap();
-    let shown = api::resources(&ctx, &claude(), "project", 10).unwrap();
+    let shown = api::resources(&ctx, &claude(), "project", 25).unwrap();
     assert_eq!(parsed, json(&shown.data));
     let csv = export("csv").content;
     assert!(csv.starts_with("key,sessions,"), "{csv}");
@@ -389,7 +395,7 @@ fn json_samples_for_the_frontend_are_up_to_date() {
         (
             "resources",
             serde_json::to_string_pretty(
-                &api::resources(&resource_ctx, &claude(), "session", 10).unwrap(),
+                &api::resources(&resource_ctx, &claude(), "session", 25).unwrap(),
             )
             .unwrap()
             .replace(

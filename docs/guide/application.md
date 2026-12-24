@@ -43,7 +43,7 @@ The Sources view shows the top tip in a card above the source cards (headline, s
 
 ### Resources
 
-**Resources** shows the peak memory and the CPU time per session, project, branch or issue (the switch above the table), and below it the ten commands with the highest peak memory, each with its CPU time and the number of sessions it ran in. Both tables are sortable. The values come from the resource samples of sessions run in [poimen](https://github.com/GravionLabs/poimen); without any sample for the selected sessions the view says that no data was found. A `~` marks an estimate (CPU time always is one) and `n/a` a group without samples. What the peaks mean is in the [glossary](glossary.md).
+**Resources** shows the peak memory and the CPU time per session, project, branch or issue (the switch above the table), and below it the 25 commands with the highest peak memory, each with its CPU time and the number of sessions it ran in. Both tables are sortable. The values come from the resource samples of sessions run in [poimen](https://github.com/GravionLabs/poimen); without any sample for the selected sessions the view says that no data was found. A `~` marks an estimate (CPU time always is one) and `n/a` a group without samples. What the peaks mean is in the [glossary](glossary.md).
 
 ## Settings
 

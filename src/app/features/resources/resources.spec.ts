@@ -165,12 +165,14 @@ describe("Resources", () => {
   });
 
   it("formats memory and CPU time with a tilde for estimates", () => {
+    expect(memory(512)).toBe("512 B");
     expect(memory(1024 ** 2)).toBe("1.0 MiB");
-    expect(memory(1.5 * 1024 ** 3, true)).toBe("~1.50 GiB");
-    expect(memory(1024 ** 3 - 1)).toBe("1.00 GiB");
-    expect(cpuTime(1500, true)).toBe("~1.5 s");
-    expect(cpuTime(59_990)).toBe("1.0 min");
-    expect(cpuTime(5_400_000)).toBe("1.5 h");
+    expect(memory(1.5 * 1024 ** 3, true)).toBe("~1.5 GiB");
+    expect(memory(1024 ** 3 - 1)).toBe("1.0 GiB");
+    expect(cpuTime(1500, true)).toBe("~1.5s");
+    expect(cpuTime(59_990)).toBe("1m00s");
+    expect(cpuTime(185_000)).toBe("3m05s");
+    expect(cpuTime(3_720_000)).toBe("1h02m");
     expect(keyLabel("project", "/work/team/demo")).toBe("team/demo");
     expect(keyLabel("branch", "feat/12-demo")).toBe("feat/12-demo");
   });
