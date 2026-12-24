@@ -424,6 +424,66 @@ impl Default for Usage {
     }
 }
 
+/// How the memory of a [`ResourceSample`] was counted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum MemoryKind {
+    /// Proportional set size: a shared page counts with the share of each process.
+    Pss,
+    /// Resident set size: a shared page counts in full for each process.
+    Rss,
+}
+
+/// What ties a [`ResourceSample`] to its session (ADR 0012).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum SampleTie {
+    /// The sample names the session.
+    SessionId,
+    /// The sample names no session; exactly one session ran in its working directory at that time.
+    /// A heuristic: every value of such a sample is estimated.
+    DirectoryAndTime,
+}
+
+/// CPU time of the interval a sample stands for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CpuTime {
+    pub millis: u64,
+    /// Always `false` today: it is derived from the CPU load and the sample interval.
+    pub measured: bool,
+}
+
+/// One of the largest processes of a [`ResourceSample`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ResourceProcess {
+    /// The program only, never its arguments or its directory.
+    pub program: String,
+    pub memory_bytes: u64,
+    pub memory_kind: MemoryKind,
+    /// Percent of one core.
+    pub cpu_percent: f64,
+}
+
+/// Memory and CPU of the processes of one agent session at one instant.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ResourceSample {
+    pub at: Timestamp,
+    /// The client of the session.
+    pub source: Source,
+    pub session_id: String,
+    pub tie: SampleTie,
+    pub memory_bytes: u64,
+    pub memory_kind: MemoryKind,
+    /// Percent of one core.
+    pub cpu_percent: f64,
+    /// `true` for the memory and CPU load of a sample tied by session id; `false` (estimated)
+    /// when the session was matched by directory and time.
+    pub measured: bool,
+    pub cpu_time: CpuTime,
+    /// The largest processes by memory, largest first (poimen keeps three).
+    pub processes: Vec<ResourceProcess>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

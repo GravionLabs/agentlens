@@ -1,6 +1,6 @@
 # Fixtures
 
-Test data for the adapters, one directory per source (`claude_code/`, `opencode/`, `copilot_cli/`, `vscode_copilot/`, `otel/`).
+Test data for the adapters, one directory per source (`claude_code/`, `opencode/`, `copilot_cli/`, `vscode_copilot/`, `otel/`), and `poimen/` for the resource samples.
 
 Rules:
 
@@ -37,3 +37,8 @@ What the check against real data found that the adapters pass over without a war
 - `opencode/current_client.sql`: newer `session` columns, the `session_message` and `event` tables and further part types, added to `session.sql`.
 - `copilot_cli/current_client.jsonl`: the `agentId` of the envelope, `parentAgentTaskId` and the totals of `subagent.completed`.
 - `vscode_copilot/current_client.json`: further response part kinds, `toolSpecificData` of a terminal call and `result.metadata`.
+
+## Resource samples
+
+- `poimen/resources.jsonl`: three lines in the format of poimen's samples file, of two sessions (`sess-a` of Claude Code with PSS, `sess-b` of Copilot CLI with RSS); one process carries a command line with arguments.
+- `poimen/broken.jsonl`: two readable lines around a line that is no JSON and a line of an unknown version, followed by an unfinished line.
