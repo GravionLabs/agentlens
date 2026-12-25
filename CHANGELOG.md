@@ -5,6 +5,26 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [0.21.0] — 2026-12-25
+
+### Documentation
+- ADR on the source of resource data (#707)
+- Build`.
+- Build` too (the change touches `docs/guide/sources.md`) |
+- **ui**: Page header and card come from helix-ui, the frame from /workbench (#711)
+
+
+### Features
+- **adapters**: Read poimen resource samples as normalized values (#709)
+- **analyzers**: Resources analysis with peak memory, CPU time and the top commands (#710)
+- **cli**: Agentlens resources and the MCP tool resources (#712)
+- **app**: Resources view (#713)
+
+
+### Refactoring
+- **ui**: Page header and card come from helix-ui, the frame from /workbench (#711)
+
+
 ## [0.20.2] — 2026-12-24
 
 ### Refactoring
