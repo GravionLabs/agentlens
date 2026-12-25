@@ -36,8 +36,8 @@ describe("PageHeader", () => {
   beforeEach(() => localStorage.clear());
   it("shows title as h2 and the summary", () => {
     const el = create().nativeElement as HTMLElement;
-    expect(el.querySelector("h2")?.textContent?.trim()).toBe("Skills");
-    expect(el.querySelector(".helix-page-header__subtitle")?.textContent?.trim()).toBe(
+    expect(el.querySelector("h2.hx-page-header-title")?.textContent?.trim()).toBe("Skills");
+    expect(el.querySelector(".hx-page-header-subtitle")?.textContent?.trim()).toBe(
       "What skills cost.",
     );
     expect(el.querySelector("app-export-menu")).toBeNull();
@@ -61,6 +61,14 @@ describe("PageHeader", () => {
     btn.click();
     fixture.detectChanges();
     expect(el.querySelector(".details")).toBeNull();
+  });
+
+  it("puts its actions into the action slot of the Helix page header", () => {
+    const el = create("skills").nativeElement as HTMLElement;
+    const actions = el.querySelector("hx-page-header .hx-page-header-actions")!;
+    expect(actions.querySelector('[data-testid="window"]')).not.toBeNull();
+    expect(actions.querySelector("button[aria-expanded]")).not.toBeNull();
+    expect(actions.querySelector("app-export-menu")).not.toBeNull();
   });
 
   it("offers the export menu only for an export view", () => {

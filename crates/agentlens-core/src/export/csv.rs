@@ -14,11 +14,12 @@ use crate::analyzers::cost::{CostRow, SessionCost, WhatIfReport};
 use crate::analyzers::cost_without::WithoutReport;
 use crate::analyzers::efficiency::{CacheRow, RoleRow};
 use crate::analyzers::flow::{HookStats, SessionGrowth, ToolErrors};
+use crate::analyzers::resources::{CommandRow, PeakMemory, ResourceRow};
 use crate::analyzers::skills::SkillStats;
 use crate::analyzers::tips::{TipCheck, TipsReport};
 use crate::analyzers::trend::TrendReport;
 use crate::analyzers::unused::{UnusedItem, UnusedKind};
-use crate::model::ContextKind;
+use crate::model::{ContextKind, CpuTime};
 
 /// Writing the CSV failed (only an I/O or encoding problem of the writer).
 #[derive(Debug)]
@@ -119,6 +120,90 @@ pub fn skills(skills: &[&SkillStats]) -> Result<String, CsvError> {
         })
         .collect();
     write(&header, rows)
+}
+
+/// The cells of a peak: bytes, kind and measured, all empty without data.
+fn peak_cells(peak: Option<PeakMemory>) -> [String; 3] {
+    peak.map(|p| {
+        [
+            p.bytes.to_string(),
+            p.kind.id().to_owned(),
+            p.measured.to_string(),
+        ]
+    })
+    .unwrap_or_default()
+}
+
+fn cpu_cells(cpu: Option<CpuTime>) -> [String; 2] {
+    cpu.map(|c| [c.millis.to_string(), c.measured.to_string()])
+        .unwrap_or_default()
+}
+
+/// `resources`: one row per group.
+pub fn resources(rows: &[&ResourceRow]) -> Result<String, CsvError> {
+    let header = [
+        "key",
+        "sessions",
+        "sessions_with_data",
+        "peak_memory_bytes",
+        "peak_memory_kind",
+        "peak_memory_measured",
+        "cpu_time_ms",
+        "cpu_time_measured",
+        "samples",
+        "first_sample",
+        "last_sample",
+        "samples_measured",
+    ];
+    let body = rows
+        .iter()
+        .map(|r| {
+            let samples: [String; 4] = r
+                .samples
+                .map(|s| {
+                    [
+                        s.count.to_string(),
+                        s.from.to_string(),
+                        s.to.to_string(),
+                        s.measured.to_string(),
+                    ]
+                })
+                .unwrap_or_default();
+            let mut cells = vec![
+                r.key.clone(),
+                r.sessions.to_string(),
+                r.sessions_with_data.to_string(),
+            ];
+            cells.extend(peak_cells(r.peak_memory));
+            cells.extend(cpu_cells(r.cpu_time));
+            cells.extend(samples);
+            cells
+        })
+        .collect();
+    write(&header, body)
+}
+
+/// `resources`, the command table: one row per command.
+pub fn resource_commands(rows: &[&CommandRow]) -> Result<String, CsvError> {
+    let header = [
+        "command",
+        "sessions",
+        "peak_memory_bytes",
+        "peak_memory_kind",
+        "peak_memory_measured",
+        "cpu_time_ms",
+        "cpu_time_measured",
+    ];
+    let body = rows
+        .iter()
+        .map(|r| {
+            let mut cells = vec![r.command.clone(), r.sessions.to_string()];
+            cells.extend(peak_cells(Some(r.peak_memory)));
+            cells.extend(cpu_cells(Some(r.cpu_time)));
+            cells
+        })
+        .collect();
+    write(&header, body)
 }
 
 /// `context`: one row per source, project, kind and owner.
@@ -844,4 +929,66 @@ pub fn trend(report: &TrendReport) -> Result<String, CsvError> {
         })
         .collect();
     write(&header, rows)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::analyzers::resources::{PeakKind, SampleRange};
+
+    #[test]
+    fn resources_without_data_are_empty_cells_and_never_zero() {
+        let at = "2026-10-01T10:00:00Z".parse().unwrap();
+        let cpu = CpuTime {
+            millis: 1500,
+            measured: false,
+        };
+        let peak = PeakMemory {
+            bytes: 2048,
+            kind: PeakKind::Mixed,
+            measured: true,
+        };
+        let with = ResourceRow {
+            key: "a".into(),
+            sessions: 1,
+            sessions_with_data: 1,
+            peak_memory: Some(peak),
+            cpu_time: Some(cpu),
+            samples: Some(SampleRange {
+                count: 2,
+                from: at,
+                to: at,
+                measured: true,
+            }),
+        };
+        let without = ResourceRow {
+            key: "b".into(),
+            sessions: 1,
+            sessions_with_data: 0,
+            peak_memory: None,
+            cpu_time: None,
+            samples: None,
+        };
+        let text = resources(&[&with, &without]).unwrap();
+        let lines: Vec<&str> = text.lines().skip(1).collect();
+        assert_eq!(
+            lines,
+            [
+                "a,1,1,2048,mixed,true,1500,false,2,2026-10-01T10:00:00Z,2026-10-01T10:00:00Z,true",
+                "b,1,0,,,,,,,,,",
+            ]
+        );
+
+        let command = CommandRow {
+            command: "demo-build".into(),
+            peak_memory: peak,
+            cpu_time: cpu,
+            sessions: 3,
+        };
+        let text = resource_commands(&[&command]).unwrap();
+        assert_eq!(
+            text.lines().nth(1),
+            Some("demo-build,3,2048,mixed,true,1500,false")
+        );
+    }
 }

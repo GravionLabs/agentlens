@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, input } from "@angular/core";
-import { HelixStatCard } from "@gravionlabs/helix-shell";
+import { HxStatCard } from "@gravionlabs/helix-ui";
 import { type DeltaKind, type DeltaView, type Good, deltaValue, deltaView } from "../core/delta";
 import type { Delta } from "../core/types";
 
@@ -27,10 +27,10 @@ export function trendStat(
   };
 }
 
-/** Thin domain wrapper: lays out helix stat cards; values arrive pre-formatted (tilde = estimate, n/a = missing). */
+/** Thin domain wrapper: lays out Helix stat cards; values arrive pre-formatted (tilde = estimate, n/a = missing). */
 @Component({
   selector: "app-stat-cards",
-  imports: [HelixStatCard],
+  imports: [HxStatCard],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: "./stat-cards.html",
   styles: `

@@ -67,6 +67,38 @@ export function percent(v: number | null | undefined, digits = 1): string {
   return `${(v * 100).toFixed(digits)}%`;
 }
 
+/** A memory size in binary units as the CLI prints it (`512 B`, `500.0 MiB`, `1.5 GiB`). */
+export function memory(bytes: number, estimated = false): string {
+  let text = `${bytes} B`;
+  if (bytes >= 1024) {
+    let value = bytes / 1024;
+    let unit = "KiB";
+    for (const next of ["MiB", "GiB", "TiB"]) {
+      // What would print as `1024.0` belongs to the next unit.
+      if (value < 1023.95) break;
+      value /= 1024;
+      unit = next;
+    }
+    text = `${value.toFixed(1)} ${unit}`;
+  }
+  return estimated ? `~${text}` : text;
+}
+
+/** A CPU time as the CLI prints it: `4.5s`, `3m05s`, `1h02m`. */
+export function cpuTime(ms: number, estimated = false): string {
+  // Tenths of a second, so that rounding carries into the minutes.
+  const tenths = Math.floor((ms + 50) / 100);
+  const s = Math.floor(tenths / 10);
+  const two = (n: number) => String(n).padStart(2, "0");
+  const text =
+    s >= 3600
+      ? `${Math.floor(s / 3600)}h${two(Math.floor((s % 3600) / 60))}m`
+      : s >= 60
+        ? `${Math.floor(s / 60)}m${two(s % 60)}s`
+        : `${s}.${tenths % 10}s`;
+  return estimated ? `~${text}` : text;
+}
+
 export function minutes(ms: number | null | undefined): string {
   if (ms === null || ms === undefined) return "n/a";
   return (ms / 60_000).toFixed(1);

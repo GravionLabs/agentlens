@@ -237,6 +237,24 @@ The table has the columns group, figure, before, after, change and change %; the
 - **Delta.** Each figure has `before` (comparison window), `after` (current window), `change` (`after - before`), `change_pct` (in percent of `before`) and `measured`. `change` is `n/a` when either window has no sessions, never a 100 % drop; `change_pct` is `n/a` when `before` is 0; `measured` is true only if both values were measured, so a change of an estimate is an estimate.
 - **Figures.** Volume (sessions, requests, subagent requests, tokens, context tokens, large-context requests), cost (measured and estimated USD kept apart, unpriced requests), efficiency (cache hit rate, subagent request share), errors (tool calls, failed calls, retry loops) and, per skill, loads and overhead tokens. A skill loaded in one window only has the status `new` or `gone`; the skills are sorted by the size of the change of their overhead tokens, then by name.
 
+## Resources
+
+What the sessions used in memory and CPU, from the [resource samples of poimen](sources.md#resource-samples-of-poimen). `agentlens resources` prints it (the MCP tool `resources` returns the same data); the application shows it in its Resources view.
+
+```sh
+agentlens resources                                     # by session, the 25 largest
+agentlens resources --by project --since 30d            # or --by branch, --by issue
+agentlens resources --by issue --top 0 --format json    # every command in the report
+agentlens resources --format csv                        # the table of the groups
+```
+
+The first table has one row per group with its sessions, how many of them have data, the peak memory, the CPU time and the number of samples; the rows are sorted by peak memory, those without data last. The second table lists the commands (program names only, never arguments) with the highest peak memory, with their sessions and CPU time. Memory is shown in KiB, MiB or GiB with its kind (`pss`, `rss`, or `mixed` when a value holds both), CPU time as a duration. An estimate carries a tilde (`~`): CPU time always, and every value that includes a sample tied to its session by directory and time.
+
+- **`--top`** (default 25, 0 shows all) limits the rows of the tables and the commands of the report. JSON and CSV hold every group; `--format csv` holds the table of the groups only.
+- **Filters.** `--since`, `--until`, `--source`, `--project` and `--session` select the sessions, as for every analysis.
+- **No data** is shown as `n/a` (`null` in JSON, an empty cell in CSV), never as zero: the session did not run in a poimen terminal, ran on Windows (poimen takes no samples there), its samples were rotated away, or they could not be tied to it. When no selected session has data, also when there is no samples file, the command says that no resource data was found and exits with 0 (with `--format json` or `csv` it says so on standard error and prints the empty report).
+- A peak is the largest sampled value, and commands come from the three largest processes of each sample only, so their CPU time and sessions are lower bounds.
+
 ## Timeline
 
 The application (and the `timeline` tool of the MCP server) shows the context size of every request of one session, with its compactions, tool errors, failed hooks, permission prompts, model switches and agent calls. Every point carries the model of its request (the request's model, else the session's), and a model switch is a marker where two consecutive main-agent requests ran on different models. An agent call is a marker where the session delegated to an agent run (a subagent, a forked skill or a workflow run), one per run, with its type or name, its depth and its duration when the run has an end. There is no CLI command for it.

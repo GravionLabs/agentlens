@@ -1,5 +1,5 @@
-<helix-page-header [title]="title()" [subtitle]="summary()" [headingLevel]="2">
-  <div helixPageActions class="actions">
+<hx-page-header [title]="title()" [subtitle]="summary()" [headingLevel]="2">
+  <div hxPageActions class="actions">
     <span class="window" data-testid="window">{{ filters.windowLabel() }}</span>
     <button
       hx-button
@@ -17,7 +17,7 @@
       <app-export-menu [view]="view" [formats]="exportFormats()" [options]="exportOptions()" />
     }
   </div>
-</helix-page-header>
+</hx-page-header>
 @if (open()) {
   <div class="details" [id]="'details-' + title()">
     <ng-content />

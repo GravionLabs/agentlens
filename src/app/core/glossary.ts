@@ -1,4 +1,11 @@
-export type GlossaryGroup = "Basics" | "Context" | "Skills" | "Cost" | "Efficiency" | "Flow";
+export type GlossaryGroup =
+  | "Basics"
+  | "Context"
+  | "Skills"
+  | "Cost"
+  | "Efficiency"
+  | "Flow"
+  | "Resources";
 
 export interface GlossaryEntry {
   id: string;
@@ -17,6 +24,7 @@ export const GLOSSARY_GROUPS: GlossaryGroup[] = [
   "Cost",
   "Efficiency",
   "Flow",
+  "Resources",
 ];
 
 export const GLOSSARY: GlossaryEntry[] = [
@@ -431,6 +439,20 @@ export const GLOSSARY: GlossaryEntry[] = [
     group: "Flow",
     short: "Time until a permission prompt was answered.",
     long: "It includes the time the user was away from the keyboard.",
+  },
+  {
+    id: "peak-memory",
+    term: "Peak memory",
+    group: "Resources",
+    short: "The largest sampled memory of a session, group or command, counted as PSS or RSS.",
+    long: "Poimen samples the memory of its terminals. PSS (proportional set size) splits memory shared between processes among them; RSS (resident set size) counts shared memory in every process, so it reads higher. A row that holds both kinds says mixed. The real peak can lie between two samples. A peak with a ~ includes a sample that was tied to its session by directory and time.",
+  },
+  {
+    id: "cpu-time",
+    term: "CPU time",
+    group: "Resources",
+    short: "How long the processors worked, estimated from the sampled CPU load.",
+    long: "The CPU load of each sample times the sample interval, added up; 200% for ten seconds is twenty seconds of CPU time. It is always an estimate (~). For a command it is a lower bound, because a sample names only the largest processes.",
   },
 ];
 

@@ -16,6 +16,7 @@
 | `cost`                 | USD per model, project, branch, issue or session, measured and estimated apart; `what_if` compares a model, `without` (`skill:NAME`, `agent:NAME`, `mcp-server:NAME`) estimates what removing items saves |
 | `efficiency`           | prompt cache hit rate and the subagents' share                                                    |
 | `compare`              | the agents side by side over the same sessions                                                    |
+| `resources`            | peak memory and CPU time per session, project, branch or issue (`by`, default `session`) from the resource samples of poimen, and the commands with the highest peak memory (`top`, default 25, 0: all), as [`agentlens resources`](analyses.md#resources); a value without data is `null`, and `sessions_with_data` of 0 means that no resource data was found |
 | `trend`                | what changed: the period next to a comparison window (`against`, `"SINCE..UNTIL"`; default the window right before), with the change of every figure |
 | `sessions`, `timeline` | the sessions in a period, and the context size of every request of one                            |
 | `call_tree`            | the call tree of one session (`source` and `id` as for `timeline`): the main agent, its agent runs and forked skills with their own requests, tokens and cost, and under each agent its skill loads, compactions and runs of tool calls |

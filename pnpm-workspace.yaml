@@ -6,9 +6,8 @@ allowBuilds:
 # 7 days, in minutes: a younger release reaches neither the lockfile nor an install (GravionLabs/ci#239).
 minimumReleaseAge: 10080
 minimumReleaseAgeExclude:
-  - "@gravionlabs/helix-app@23.1.2"
-  - "@gravionlabs/helix-shell@23.1.2"
-  - "@gravionlabs/helix-tauri@23.1.2"
-  - "@gravionlabs/helix-ui@23.1.2"
-  - "@gravionlabs/helix-lint@23.1.2"
+  - "@gravionlabs/helix-app@23.17.0"
+  - "@gravionlabs/helix-tauri@23.17.0"
+  - "@gravionlabs/helix-ui@23.17.0"
+  - "@gravionlabs/helix-lint@23.17.0"
   - "@gravionlabs/helix-starlight@23.6.2"

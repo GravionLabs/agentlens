@@ -90,6 +90,15 @@ The client formats are partly undocumented and change with the clients. This tab
 | `subagent transcript without timestamps; run skipped` for `journal.jsonl` | The journal of a workflow run is not a transcript; AgentLens reads it as one (gap above). Nothing is lost: the agents of the run have their own transcripts. |
 | `subagent transcripts have no meta file (older Claude Code)` | Here the count is those same `journal.jsonl` files, not an older Claude Code. |
 
+## Resource samples of poimen
+
+[poimen](https://github.com/GravionLabs/poimen) writes the memory and CPU of each of its terminals to a [samples file](https://github.com/GravionLabs/poimen/blob/main/docs/protocol.md#resource-samples-file). [`agentlens resources`](analyses.md#resources) and the MCP tool `resources` show peak memory and CPU time per session, project, branch or issue from it, with the commands that used the most memory; the application shows them in its Resources view.
+
+- **Location:** `resources.jsonl` and the older `resources.1.jsonl` in `$POIMEN_STATE_DIR`; else in `$XDG_STATE_HOME/poimen` (default `~/.local/state/poimen`), on Windows `%LOCALAPPDATA%\poimen-server`, and in the matching `-rc` directory of the rc channel. The files are never written to.
+- **Kept per sample:** time, session, memory with its kind (PSS or RSS), CPU load, CPU time and the three largest processes, of each only the program name, never its arguments.
+- **Measured or estimated:** memory and CPU load of a sample that names its session are measured. A sample without a session id is tied to the one session that ran in the same directory at that time, and is estimated. CPU time is always estimated (load times the 10 s interval).
+- A missing file means no data. A line that cannot be read, an unknown format version and a sample that fits no single session are skipped with a warning.
+
 ## Adding an OpenTelemetry export
 
 An [export](../telemetry.md) adds what the local files do not hold, such as the cost Claude Code computed per request and the skill each request is attributed to. A session that is in the local data and in an export is counted once.

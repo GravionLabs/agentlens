@@ -127,7 +127,7 @@ describe("app", () => {
     const members = (g: string) => NAV.filter((n) => n.group === g).map((n) => n.label);
     expect(members("Data")).toEqual(["Sources", "Timeline", "Flow"]);
     expect(members("Optimize")).toEqual(["Skills", "Unused", "Context", "Advice"]);
-    expect(members("Analyze")).toEqual(["Cost", "Efficiency", "Compare"]);
+    expect(members("Analyze")).toEqual(["Cost", "Efficiency", "Compare", "Resources"]);
     expect(NAV.filter((n) => !n.group).map((n) => n.label)).toEqual(["Glossary", "Settings"]);
   });
 

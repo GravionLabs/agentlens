@@ -13,11 +13,8 @@ import {
   type HxActivityBarItem,
   HxAppShell,
   HxAppToolbar,
-  HxStatusBar,
-  HxStatusItem,
-  HxStatusVersion,
-} from "@gravionlabs/helix-app/frame";
-import { HX_APP_INFO } from "@gravionlabs/helix-app";
+} from "@gravionlabs/helix-app/workbench";
+import { HX_APP_INFO, HxStatusBar, HxStatusItem, HxStatusVersion } from "@gravionlabs/helix-app";
 import { HxButton, HxList, HxListRow } from "@gravionlabs/helix-ui";
 import { filter, map } from "rxjs";
 import { NAV, NAV_SECTIONS, type NavItem, type NavSection } from "./app.routes";

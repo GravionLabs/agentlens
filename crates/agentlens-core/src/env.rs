@@ -12,6 +12,9 @@ const KNOWN_VARS: &[&str] = &[
     "XDG_DATA_HOME",
     "APPDATA",
     "LOCALAPPDATA",
+    // Where poimen keeps its resource samples (`adapters::poimen`).
+    "POIMEN_STATE_DIR",
+    "XDG_STATE_HOME",
     // The AppImage file while the application runs from one (`cli_tools`).
     "APPIMAGE",
     // Whether `~/.local/bin` is on the search path (`cli_tools`).

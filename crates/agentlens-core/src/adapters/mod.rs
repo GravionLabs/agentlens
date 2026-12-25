@@ -1,9 +1,11 @@
-//! One adapter per session data source.
+//! One adapter per session data source, and the reader of the resource samples of
+//! poimen ([`poimen`]), which yields no sessions of its own and is not registered.
 
 pub mod claude_code;
 pub mod copilot_cli;
 pub mod opencode;
 pub mod otel;
+pub mod poimen;
 pub mod vscode_copilot;
 
 use crate::adapter::Registry;

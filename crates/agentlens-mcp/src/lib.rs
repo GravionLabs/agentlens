@@ -7,6 +7,7 @@
 
 use std::sync::Arc;
 
+use agentlens_core::analyzers::resources::DEFAULT_TOP;
 use agentlens_core::api::{self, Answer, Context, Filters};
 use rmcp::handler::server::wrapper::Parameters;
 use rmcp::model::{
@@ -102,6 +103,17 @@ pub struct CostQuery {
     /// Only sessions that started a run of one of these roles: the keys of the `roles` table of the
     /// efficiency tool (forked skill name, else workflow phase, else agent type). Empty: all sessions.
     pub role: Option<Vec<String>>,
+}
+
+/// The resources analysis: the filter, the grouping and how many commands to list.
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+pub struct ResourcesQuery {
+    #[serde(flatten)]
+    pub query: Query,
+    /// Grouping: `session` (default), `project`, `branch` or `issue`.
+    pub by: Option<String>,
+    /// How many commands to list, by peak memory. Default: 25; 0: all.
+    pub top: Option<usize>,
 }
 
 /// The efficiency analysis: the filter and the grouping of the cache table.
@@ -293,6 +305,17 @@ impl AgentLensServer {
         let without = q.without;
         self.run(move |c| api::cost(c, &f, &by, what_if.as_deref(), &without))
             .await
+    }
+
+    #[tool(
+        description = "What the sessions used in memory and CPU, from the resource samples poimen writes: per session, project, branch or issue (`by`) the `peak_memory` (`bytes`, `kind` pss, rss or mixed, `measured`), the `cpu_time` (`millis`, always an estimate) and the `samples` behind them, and in `commands` the programs with the highest peak memory (`top`, default 25, 0: all), by name only and never with arguments. A null value means no data, not zero; `sessions_with_data` and `sessions_without_data` say how many sessions have samples (0 with data: no resource data was found). `notes` say what the values cannot show.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn resources(&self, Parameters(q): Parameters<ResourcesQuery>) -> CallToolResult {
+        let f = q.query.filters();
+        let by = q.by.unwrap_or_else(|| "session".into());
+        let top = q.top.unwrap_or(DEFAULT_TOP);
+        self.run(move |c| api::resources(c, &f, &by, top)).await
     }
 
     #[tool(

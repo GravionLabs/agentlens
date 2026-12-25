@@ -6,6 +6,8 @@ import type {
   CostRow,
   EfficiencyReport,
   FlowData,
+  ResourceReport,
+  ResourceRow,
   RoleRow,
   SessionCost,
   SourceId,
@@ -372,6 +374,53 @@ function roleRow(
     first_request_context: { count: firstContext, measured: true },
     uncached_after_first: { count: u.input, measured: true },
     hit_rate: hitRate(u),
+  };
+}
+
+const MIB = 1024 ** 2;
+
+/** Poimen samples for the Claude Code sessions only; the other clients ran outside of it. */
+export function resources(by: unknown): ResourceReport {
+  const key: (s: DemoSession) => string =
+    by === "project"
+      ? (s) => s.project
+      : by === "branch"
+        ? (s) => s.branch
+        : by === "issue"
+          ? (s) => (s.issue ? `#${s.issue}` : "(unassigned)")
+          : (s) => s.id;
+  const sampled = (s: DemoSession) => s.source === "claude-code";
+  const peak = (s: DemoSession) => Math.round(s.peakTokens / 200) * MIB;
+  const rows: ResourceRow[] = grouped(key).map(([name, own]) => {
+    const data = own.filter(sampled);
+    const row = { key: name, sessions: own.length, sessions_with_data: data.length };
+    if (data.length === 0) return { ...row, peak_memory: null, cpu_time: null, samples: null };
+    return {
+      ...row,
+      peak_memory: { bytes: Math.max(...data.map(peak)), kind: "pss", measured: true },
+      cpu_time: { millis: sum(data, (s) => s.requests * 1500), measured: false },
+      samples: {
+        count: sum(data, (s) => Math.ceil(durationMs(s) / 10_000)),
+        from: data.map((s) => s.startedAt).sort()[0],
+        to: data.map((s) => s.endedAt).sort()[data.length - 1],
+        measured: true,
+      },
+    };
+  });
+  rows.sort((a, b) => (b.peak_memory?.bytes ?? -1) - (a.peak_memory?.bytes ?? -1));
+  const withData = SESSIONS.filter(sampled).length;
+  return {
+    rows,
+    commands: ["cargo", "node", "rg"].map((command, i) => ({
+      command,
+      peak_memory: { bytes: (900 >> i) * MIB, kind: "pss", measured: true },
+      cpu_time: { millis: 240_000 >> i, measured: false },
+      sessions: withData - i,
+    })),
+    sessions: SESSIONS.length,
+    sessions_with_data: withData,
+    sessions_without_data: SESSIONS.length - withData,
+    notes: ["A peak is the largest sampled value; the real peak can lie between two samples."],
   };
 }
 

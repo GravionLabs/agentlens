@@ -86,3 +86,7 @@ Notes:
 - Done in #351: both charts stay SVG (#376, #377). Done in #413: `chart.js` removed from the dependencies (owner decision 2026-10-28).
 - The migration PBI #351 covers the components, the shell, the removal of the budget warning. Removing the `minimumReleaseAgeExclude` entry is Task #380, time gated (helix 22.2.7 published 2026-10-14T09:59Z, pnpm 11 `minimumReleaseAge` default 1 day).
 - #229 is closed (decided by this ADR).
+
+## Amendment: `helix-shell` is gone (#702)
+
+2026-12-24: the page header and the stat card that `page-header.ts` and `stat-cards.ts` wrap are now `hx-page-header` and `hx-stat-card` of `@gravionlabs/helix-ui`. `@gravionlabs/helix-shell`, named above as part of the decision, is no longer a dependency; the application's frame is `HxAppShell` of helix-app ([ADR 0011](0011-window-frame-on-helix-app.md)).

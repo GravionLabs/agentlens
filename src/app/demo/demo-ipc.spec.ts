@@ -35,6 +35,7 @@ const VIEW_COMMANDS = [
   "efficiency",
   "trend",
   "compare",
+  "resources",
   "sessions",
   "cli_tools_status",
 ];
