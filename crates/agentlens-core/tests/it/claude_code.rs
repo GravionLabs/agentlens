@@ -424,6 +424,34 @@ fn a_typed_skill_command_is_a_user_invocation_with_the_content_the_client_inject
 }
 
 #[test]
+fn a_typed_command_without_injected_content_is_no_skill_load() {
+    let home = TempHome::new();
+    home.copy_fixture(
+        "claude_code/typed_new_builtin.jsonl",
+        &format!("{SLUG}/typed_new_builtin.jsonl"),
+    );
+    let se = read_all(&home).remove(0);
+    let loads: Vec<_> = se
+        .events
+        .iter()
+        .filter_map(|e| match &e.kind {
+            EventKind::SkillInvoked(s) => Some((s.name.as_str(), s.content_bytes)),
+            _ => None,
+        })
+        .collect();
+    // The commands the list does not know are answered by the client, by the model or not at all;
+    // the injected text that follows later belongs to none of them. `/insights` is listed, so its
+    // prompt is no load.
+    assert_eq!(loads, [("my-command", Some(15))]);
+    let turns = se
+        .events
+        .iter()
+        .filter(|e| matches!(e.kind, EventKind::UserTurn))
+        .count();
+    assert_eq!(turns, 8, "seven typed commands and one prompt");
+}
+
+#[test]
 fn workflow_subagents_are_counted_with_their_meta() {
     let home = TempHome::new();
     home.copy_fixture(
