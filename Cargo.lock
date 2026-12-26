@@ -10,7 +10,7 @@ checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 
 [[package]]
 name = "agentlens-app"
-version = "0.4.0"
+version = "0.0.0-dev"
 dependencies = [
  "agentlens-core",
  "jiff 0.2.46",
@@ -25,7 +25,7 @@ dependencies = [
 
 [[package]]
 name = "agentlens-cli"
-version = "0.4.0"
+version = "0.0.0-dev"
 dependencies = [
  "agentlens-core",
  "anyhow",
@@ -42,7 +42,7 @@ dependencies = [
 
 [[package]]
 name = "agentlens-core"
-version = "0.4.0"
+version = "0.0.0-dev"
 dependencies = [
  "csv",
  "insta",
@@ -60,7 +60,7 @@ dependencies = [
 
 [[package]]
 name = "agentlens-mcp"
-version = "0.4.0"
+version = "0.0.0-dev"
 dependencies = [
  "agentlens-core",
  "anyhow",

@@ -457,7 +457,7 @@ impl ServerHandler for AgentLensServer {
                 .enable_resources()
                 .build(),
         )
-        .with_server_info(Implementation::new("agentlens", env!("CARGO_PKG_VERSION")))
+        .with_server_info(Implementation::new("agentlens", agentlens_core::VERSION))
         .with_instructions(
             "Read-only analyses of the token use of coding agents (Claude Code, OpenCode, Copilot CLI, VS Code Copilot) from the session files on this machine. Every number says whether the client measured it or AgentLens estimated it. The resource agentlens://glossary explains the field names; the prompt tips names the few changes that save the most, the prompt optimize-skills runs a complete analysis of the skill setup."
                 .to_string(),

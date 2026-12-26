@@ -13,4 +13,5 @@ mod role_filter;
 mod skills_report;
 mod support;
 mod support_smoke;
+mod version;
 mod vscode_copilot;
