@@ -8,7 +8,7 @@ The pages are listed in reading order; the list is also the sidebar of the site.
 2. [Getting started](getting-started.md): install, first commands, where the numbers come from.
 3. [Sources](sources.md): which agents are read, where their files are, and what each one reports.
 4. [Measured and estimated](measured-and-estimated.md): how to read a number, and why some are guesses.
-5. [The analyses](analyses.md): skills, context, unused, flow, cost, efficiency and compare.
+5. [The analyses](analyses.md): skills, advice, tips, context, unused, flow, cost, efficiency, compare, trend, resources and timeline.
 6. [Reports and export](reports-and-export.md): JSON, CSV and the offline HTML report.
 7. [Compatibility](compatibility.md): what in the output is stable and what may change.
 8. [The desktop application](application.md): views, filters, export, updates.
