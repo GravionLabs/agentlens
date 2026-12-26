@@ -27,6 +27,8 @@ export default tseslint.config(
       "target/**",
       "site/dist/**",
       "site/.astro/**",
+      // A separate npm package with its own ESLint and Prettier (ADR 0010).
+      "raycast/**",
       // The lint probe holds deliberate violations; src/testing/lint-probe.spec.ts lints it.
       "src/testing/lint-probe/**",
     ],

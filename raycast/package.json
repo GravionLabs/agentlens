@@ -1,0 +1,68 @@
+{
+  "$schema": "https://www.raycast.com/schemas/extension.json",
+  "name": "agentlens",
+  "title": "AgentLens",
+  "description": "See what your coding agents cost: today's cost in the menu bar, sessions by cost and skill usage",
+  "icon": "icon.png",
+  "author": "gravionlabs-placeholder",
+  "license": "MIT",
+  "private": true,
+  "platforms": [
+    "macOS",
+    "Windows"
+  ],
+  "categories": [
+    "Developer Tools"
+  ],
+  "commands": [
+    {
+      "name": "cost-menu-bar",
+      "title": "AgentLens Cost",
+      "description": "Shows today's cost of your coding agents in the menu bar",
+      "mode": "menu-bar",
+      "interval": "10m"
+    },
+    {
+      "name": "sessions-by-cost",
+      "title": "Sessions by Cost",
+      "description": "Lists the sessions of your coding agents, the most expensive first",
+      "mode": "view"
+    },
+    {
+      "name": "skill-usage",
+      "title": "Skill Usage",
+      "description": "Lists the skills your coding agents used and the installed ones nobody used",
+      "mode": "view"
+    }
+  ],
+  "preferences": [
+    {
+      "name": "agentlensPath",
+      "title": "AgentLens Path",
+      "description": "Full path of the agentlens command line tool. Leave empty to look for it on PATH and in its install locations.",
+      "type": "textfield",
+      "required": false,
+      "placeholder": "~/.local/bin/agentlens"
+    }
+  ],
+  "scripts": {
+    "build": "ray build -e dist -o dist",
+    "dev": "ray develop",
+    "lint": "eslint . && prettier --check .",
+    "format": "prettier --write .",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@raycast/api": "^2.18.1",
+    "@raycast/utils": "^2.3.3"
+  },
+  "devDependencies": {
+    "@raycast/eslint-config": "^2.2.0",
+    "@types/node": "26.6.5",
+    "@types/react": "19.3.0",
+    "eslint": "^10.15.0",
+    "prettier": "^3.10.2",
+    "typescript": "~6.0.3",
+    "vitest": "^4.1.12"
+  }
+}
