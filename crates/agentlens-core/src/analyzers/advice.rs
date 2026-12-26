@@ -2946,7 +2946,7 @@ pub fn analyze_with(
         ));
         if rows.iter().any(|r| r.ttl == CACHE_TTL_1H) {
             f.notes.push(
-                "The price table has one cache-write price, that of the 5-minute lifetime. Writes with the 1-hour lifetime cost more, so the USD saving of such a session is a lower bound."
+                "The saving prices every written token at the 5-minute price. Writes with the 1-hour lifetime cost more, so the USD saving of such a session is a lower bound."
                     .to_owned(),
             );
         }

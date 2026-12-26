@@ -21,9 +21,12 @@ const BUNDLED: &str = include_str!("../assets/prices.json");
 pub struct Price {
     pub input: f64,
     pub output: f64,
-    /// Defaults to `input` if the entry has none.
+    /// The price of a write with the 5-minute cache lifetime; defaults to `input` if the entry has none.
     #[serde(default)]
     pub cache_write: Option<f64>,
+    /// The price of a write with the 1-hour cache lifetime; defaults to `cache_write` if the entry has none.
+    #[serde(default)]
+    pub cache_write_1h: Option<f64>,
     /// Defaults to `input` if the entry has none.
     #[serde(default)]
     pub cache_read: Option<f64>,
@@ -43,6 +46,9 @@ pub struct Tier {
     pub output: f64,
     #[serde(default)]
     pub cache_write: Option<f64>,
+    /// Defaults to the tier's `cache_write` if the tier has none.
+    #[serde(default)]
+    pub cache_write_1h: Option<f64>,
     #[serde(default)]
     pub cache_read: Option<f64>,
 }
@@ -52,8 +58,20 @@ pub struct Tier {
 pub struct Rates {
     pub input: f64,
     pub output: f64,
+    /// Writes with the 5-minute cache lifetime.
     pub cache_write: f64,
+    /// Writes with the 1-hour cache lifetime.
+    pub cache_write_1h: f64,
     pub cache_read: f64,
+}
+
+impl Rates {
+    /// The cache write of `usage` in USD times a million: its 1-hour part at the 1-hour price, the
+    /// rest at the 5-minute price.
+    pub(crate) fn cache_write_cost(&self, usage: &Usage) -> f64 {
+        let long = usage.cache_write_1h.min(usage.cache_write);
+        (usage.cache_write - long) as f64 * self.cache_write + long as f64 * self.cache_write_1h
+    }
 }
 
 /// Where a request's cost comes from.
@@ -121,19 +139,29 @@ impl PriceTable {
     /// tokens of input pays; `None` if the model has no price.
     pub fn rates(&self, model: &str, total_input: u64) -> Option<Rates> {
         let p = self.lookup(model)?;
-        Some(match &p.above {
-            Some(t) if total_input > t.over_tokens => Rates {
-                input: t.input,
-                output: t.output,
-                cache_write: t.cache_write.unwrap_or(t.input),
-                cache_read: t.cache_read.unwrap_or(t.input),
-            },
-            _ => Rates {
-                input: p.input,
-                output: p.output,
-                cache_write: p.cache_write.unwrap_or(p.input),
-                cache_read: p.cache_read.unwrap_or(p.input),
-            },
+        let (input, output, write, write_1h, read) = match &p.above {
+            Some(t) if total_input > t.over_tokens => (
+                t.input,
+                t.output,
+                t.cache_write,
+                t.cache_write_1h,
+                t.cache_read,
+            ),
+            _ => (
+                p.input,
+                p.output,
+                p.cache_write,
+                p.cache_write_1h,
+                p.cache_read,
+            ),
+        };
+        let cache_write = write.unwrap_or(input);
+        Some(Rates {
+            input,
+            output,
+            cache_write,
+            cache_write_1h: write_1h.unwrap_or(cache_write),
+            cache_read: read.unwrap_or(input),
         })
     }
 
@@ -141,7 +169,7 @@ impl PriceTable {
     pub fn compute(&self, model: &str, usage: &Usage) -> Option<f64> {
         let r = self.rates(model, usage.total_input())?;
         let per_million = usage.input as f64 * r.input
-            + usage.cache_write as f64 * r.cache_write
+            + r.cache_write_cost(usage)
             + usage.cache_read as f64 * r.cache_read
             + usage.output as f64 * r.output;
         Some(per_million / 1_000_000.0)
@@ -265,6 +293,66 @@ mod tests {
         assert!((t.compute("claude-haiku-5-5", &short).unwrap() - (0.01 + 0.5)).abs() < 1e-9);
         let c = t.compute("claude-haiku-5-5", &long).unwrap();
         assert!((c - (100_001.0 * 0.5 / 1e6 + 2.5)).abs() < 1e-9, "{c}");
+    }
+
+    #[test]
+    fn the_one_hour_part_of_a_cache_write_has_its_own_price() {
+        let t = PriceTable::bundled();
+        let cost = |write_1h| {
+            let mut u = usage("claude-opus-4-8", 0, 0, 0, 20_000);
+            u.cache_write_1h = write_1h;
+            t.compute("claude-opus-4-8", &u).unwrap()
+        };
+        // Opus 4.8: $6.25 (5 minutes) and $10 (1 hour) per MTok.
+        assert!((cost(0) - 0.125).abs() < 1e-12);
+        assert!((cost(18_000) - (2_000.0 * 6.25 + 18_000.0 * 10.0) / 1e6).abs() < 1e-12);
+        // A 1-hour part larger than the write counts as the whole write, no more.
+        assert!((cost(30_000) - 0.2).abs() < 1e-12);
+    }
+
+    #[test]
+    fn the_tier_has_its_own_one_hour_price() {
+        let t = PriceTable::bundled();
+        let mut u = usage("claude-haiku-5-5", 0, 0, 0, 200_000);
+        u.cache_write_1h = 200_000;
+        assert!((t.compute("claude-haiku-5-5", &u).unwrap() - 0.2).abs() < 1e-12);
+        u.cache_write = 100_000;
+        u.cache_write_1h = 100_000;
+        assert!((t.compute("claude-haiku-5-5", &u).unwrap() - 0.02).abs() < 1e-12);
+    }
+
+    #[test]
+    fn without_a_one_hour_price_the_five_minute_price_applies() {
+        // A user file written before the field existed; the tier does not take over the base 1-hour price.
+        let t = PriceTable::parse(
+            r#"{"a":{"input":1,"output":1,"cache_write":2},
+                "b":{"input":1,"output":1},
+                "c":{"input":1,"output":1,"cache_write":2,"cache_write_1h":9,
+                     "above":{"over_tokens":10,"input":1,"output":1,"cache_write":3}}}"#,
+        )
+        .unwrap();
+        let cost = |model| {
+            let mut u = usage(model, 0, 0, 0, 1_000_000);
+            u.cache_write_1h = 1_000_000;
+            t.compute(model, &u).unwrap()
+        };
+        assert_eq!((cost("a"), cost("b"), cost("c")), (2.0, 1.0, 3.0));
+    }
+
+    #[test]
+    fn bundled_one_hour_prices_are_twice_the_input_price() {
+        let t = PriceTable::bundled();
+        for (key, p) in &t.entries {
+            // The vendor's page no longer lists Haiku 3.5, so it has no checked 1-hour price.
+            if key == "claude-haiku-3-5" {
+                assert_eq!(p.cache_write_1h, None);
+                continue;
+            }
+            assert_eq!(p.cache_write_1h, Some(2.0 * p.input), "{key}");
+            if let Some(tier) = &p.above {
+                assert_eq!(tier.cache_write_1h, Some(2.0 * tier.input), "{key}");
+            }
+        }
     }
 
     #[test]
