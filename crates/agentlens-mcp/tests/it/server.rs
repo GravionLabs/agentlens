@@ -432,6 +432,25 @@ fn the_binary_answers_version_and_help() {
     }
 }
 
+/// The version of `Cargo.toml`, with the commit while it is the placeholder; a released one as it is.
+fn expected_version() -> String {
+    let workspace = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    crate::build_version::version(env!("CARGO_PKG_VERSION"), &workspace)
+}
+
+#[test]
+fn version_names_the_commit_of_a_source_build() {
+    let home = tempfile::tempdir().unwrap();
+    let out = agentlens_mcp(home.path())
+        .arg("--version")
+        .output()
+        .unwrap();
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout),
+        format!("agentlens-mcp {}\n", expected_version())
+    );
+}
+
 #[test]
 fn the_binary_carries_the_marker_of_the_command_line_tools() {
     // The desktop application recognizes an old copy in ~/.local/bin by it (without running it).
@@ -451,6 +470,11 @@ fn announces_tools_prompts_and_resources() {
             "capabilities": {},
             "clientInfo": {"name": "test", "version": "0"}
         }),
+    );
+    assert_eq!(
+        init["result"]["serverInfo"]["version"],
+        expected_version(),
+        "{init}"
     );
     let caps = &init["result"]["capabilities"];
     assert!(caps["tools"].is_object(), "{init}");

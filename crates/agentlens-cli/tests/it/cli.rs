@@ -2054,6 +2054,19 @@ fn rounded_applies_to_compare_flow_advise_and_context_text_only() {
 }
 
 #[test]
+fn version_names_the_commit_of_a_source_build() {
+    // The version of `Cargo.toml`, with the commit while it is the placeholder; a released one as it is.
+    let workspace = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let version = crate::build_version::version(env!("CARGO_PKG_VERSION"), &workspace);
+    let home = tempfile::tempdir().unwrap();
+    agentlens(&home)
+        .arg("--version")
+        .assert()
+        .success()
+        .stdout(format!("agentlens {version}\n"));
+}
+
+#[test]
 fn the_binary_carries_the_marker_of_the_command_line_tools() {
     // The desktop application recognizes an old copy in ~/.local/bin by it (without running it).
     let bin = std::path::Path::new(env!("CARGO_BIN_EXE_agentlens"));

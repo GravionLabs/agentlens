@@ -142,7 +142,7 @@ Add the folders of the other programs you use (for example Git, Node.js or Pytho
 
 ## From source
 
-Install the Rust toolchain and run `cargo install --path crates/agentlens-cli` (and `--path crates/agentlens-mcp` for the MCP server).
+Install the Rust toolchain and run `cargo install --path crates/agentlens-cli` (and `--path crates/agentlens-mcp` for the MCP server). Such a build is not a release: `--version` reports `0.0.0-dev+<commit>`, or `0.0.0-dev` when git is not available while building.
 
 ## Next
 
