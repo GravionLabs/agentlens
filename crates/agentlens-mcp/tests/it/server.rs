@@ -171,6 +171,47 @@ fn lists_one_read_only_tool_per_analysis() {
     }
 }
 
+/// The names in backticks between `start` and the next `)` of `text`.
+fn listed<'a>(text: &'a str, start: &str) -> Vec<&'a str> {
+    let (_, list) = text.split_once(start).expect(start);
+    let (list, _) = list.split_once(')').expect("the end of the list");
+    let mut names: Vec<&str> = list.split(", ").map(|n| n.trim_matches('`')).collect();
+    names.sort_unstable();
+    names
+}
+
+#[test]
+fn the_compatibility_page_names_every_tool_prompt_and_resource() {
+    const PAGE: &str = include_str!("../../../../docs/guide/compatibility.md");
+    let row = PAGE
+        .lines()
+        .find(|line| line.starts_with("| **MCP**"))
+        .expect("the MCP row");
+    let home = tempfile::tempdir().unwrap();
+    let mut client = Client::start(home.path());
+    for (method, key, start) in [
+        ("tools/list", "tools", "the tools ("),
+        ("prompts/list", "prompts", "the prompts ("),
+    ] {
+        let list = client.request(method, json!({}));
+        let mut served: Vec<&str> = list["result"][key]
+            .as_array()
+            .expect(key)
+            .iter()
+            .map(|item| item["name"].as_str().unwrap())
+            .collect();
+        served.sort_unstable();
+        assert_eq!(listed(row, start), served, "{key}");
+    }
+    let list = client.request("resources/list", json!({}));
+    let resources = list["result"]["resources"].as_array().expect("resources");
+    assert!(!resources.is_empty());
+    for resource in resources {
+        let uri = resource["uri"].as_str().unwrap();
+        assert!(row.contains(&format!("`{uri}`")), "{uri} is not named");
+    }
+}
+
 #[test]
 fn a_tool_returns_what_the_application_shows() {
     let home = home();

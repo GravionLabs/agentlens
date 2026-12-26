@@ -23,7 +23,7 @@ The guide is a website at <https://gravionlabs.github.io/agentlens/> (with the a
 | [Getting started](docs/guide/getting-started.md)              | install, first commands, filters                                           |
 | [Sources](docs/guide/sources.md)                              | which agents are read, where their files are, what each one reports        |
 | [Measured and estimated](docs/guide/measured-and-estimated.md) | how to read a number                                                       |
-| [The analyses](docs/guide/analyses.md)                        | skills, context, unused, flow, cost, efficiency, compare, resources        |
+| [The analyses](docs/guide/analyses.md)                        | skills, advice, tips, context, unused, flow, cost, efficiency, compare, trend, resources, timeline |
 | [Reports and export](docs/guide/reports-and-export.md)        | JSON, CSV, the offline HTML report                                         |
 | [The desktop application](docs/guide/application.md)          | views, filters, export, updates                                            |
 | [The MCP server](docs/guide/mcp-server.md)                    | tools, and `agentlens mcp-setup` to register it in your agent              |

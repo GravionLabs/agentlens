@@ -2,5 +2,6 @@
 //! would be a binary of its own that links the whole crate).
 
 mod cli;
+mod docs;
 mod process;
 mod report;
