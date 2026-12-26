@@ -277,6 +277,27 @@ mod tests {
     }
 
     #[test]
+    fn current_models_have_their_own_prices() {
+        let t = PriceTable::bundled();
+        // Model id, then input, output, 5-minute cache write and cache read per MTok.
+        for (model, input, output, write, read) in [
+            ("claude-fable-5-2", 8.0, 40.0, 10.0, 0.2),
+            ("claude-mythos-5-2", 8.0, 40.0, 10.0, 0.2),
+            ("claude-opus-5-6", 4.0, 20.0, 5.0, 0.2),
+            ("claude-sonnet-5-6", 2.0, 10.0, 2.5, 0.1),
+        ] {
+            for id in [model.to_string(), format!("{model}-20261201")] {
+                let p = t.lookup(&id).unwrap();
+                assert_eq!(
+                    (p.input, p.output, p.cache_write, p.cache_read),
+                    (input, output, Some(write), Some(read)),
+                    "{id}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn cost_is_computed_per_token_class() {
         let t = PriceTable::bundled();
         // Sonnet 5.5: $2 in, $10 out, $2.50 cache write, $0.10 cache read per MTok.
