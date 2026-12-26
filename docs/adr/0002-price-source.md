@@ -30,5 +30,9 @@ Constraints:
 ## Consequences
 
 - Cost is only shown for models in the table, the user file, or where the client reports it; the rest is listed as unpriced.
-- Cache write prices assume the 5-minute cache. Clients do not report which cache duration was used, so Claude Code costs that involve 1-hour cache writes are slightly underestimated.
+- Cache write prices assume the 5-minute cache. Clients do not report which cache duration was used, so Claude Code costs that involve 1-hour cache writes are slightly underestimated. (Superseded by the note below.)
 - Someone has to refresh the table when vendors change prices; the check date in each entry shows how old it is.
+
+## Note (2026-12-26, #723): 1-hour cache writes
+
+Claude Code reports how many tokens of a cache write used the 1-hour lifetime. A price entry, also a tier, can carry `cache_write_1h`: that part is priced with it and the rest with `cache_write`, the 5-minute price. An entry without `cache_write_1h` prices the whole write at `cache_write`, so an existing user file keeps its result. Bundled entries carry the 1-hour price only where the vendor's price list names it (not Claude Haiku 3.5, which it no longer lists). Sources that do not report the split are priced as 5-minute writes. The advice savings that price written tokens on their own (context size, context hygiene, cache expiry, the period's average price) still use the 5-minute price.

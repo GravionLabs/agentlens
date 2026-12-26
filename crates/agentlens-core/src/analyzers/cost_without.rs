@@ -101,9 +101,8 @@ fn input_price(prices: &PriceTable, se: &SessionEvents, u: &crate::model::Usage)
     }
     let model = u.model.as_deref().or(se.session.model.as_deref())?;
     let r = prices.rates(model, total)?;
-    let per_million = u.input as f64 * r.input
-        + u.cache_write as f64 * r.cache_write
-        + u.cache_read as f64 * r.cache_read;
+    let per_million =
+        u.input as f64 * r.input + r.cache_write_cost(u) + u.cache_read as f64 * r.cache_read;
     Some(per_million / 1_000_000.0 / total as f64)
 }
 
@@ -503,6 +502,24 @@ mod tests {
             catalog(vec![agent("reviewer", 1000)], vec![]),
         );
         close(r.rows[0].cost_usd, 0.00105);
+    }
+
+    #[test]
+    fn a_one_hour_cache_write_raises_the_effective_input_price() {
+        let write = EventKind::Usage(Usage {
+            model: Some(MODEL.into()),
+            cache_write: 1_000_000,
+            cache_write_1h: 800_000,
+            ..Usage::default()
+        });
+        let r = run(
+            &[session("/p", vec![write])],
+            &["agent:reviewer"],
+            vec![],
+            catalog(vec![agent("reviewer", 1000)], vec![]),
+        );
+        // 200k at $2.50 and 800k at $4 per million: $3.70 for 1M, 3.7e-6 per token.
+        close(r.rows[0].cost_usd, 0.0037);
     }
 
     #[test]

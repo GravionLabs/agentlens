@@ -126,7 +126,7 @@ Cost of the requests made by subagents divided by the cost of all requests of th
 
 ### Cost
 
-Reported cost is shown as is. Otherwise the tokens are priced with the price table. Cache writes are priced as 5-minute writes. Add prices for unknown models to ~/.config/agentlens/prices.json.
+Reported cost is shown as is. Otherwise the tokens are priced with the price table. Cache writes are priced as 5-minute writes, except the part a client reports as written with the 1-hour lifetime (Claude Code), which is priced at the 1-hour price where the price table has one. Add prices for unknown models to ~/.config/agentlens/prices.json.
 
 ### Delivered
 
