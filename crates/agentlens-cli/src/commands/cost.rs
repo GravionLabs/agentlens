@@ -408,7 +408,7 @@ pub fn run(
             }
             println!("{}", output::table(&header, rows, 1));
             println!(
-                "Cost without `~` was reported by the client; `~` was computed from the price table (ADR 0002). Cache writes are priced as 5-minute cache writes."
+                "Cost without `~` was reported by the client; `~` was computed from the price table (ADR 0002). Cache writes are priced as 5-minute writes, except 1-hour writes that the client reports."
             );
             if with_outcome {
                 println!(
