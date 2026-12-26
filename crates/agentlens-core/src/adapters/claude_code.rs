@@ -7,12 +7,12 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::fs::{self, File};
-use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 
 use jiff::Timestamp;
 use serde_json::Value;
 
+use super::{INVALID_UTF8, complete_lines};
 use crate::adapter::{Adapter, AdapterError, Detection, SessionFilter, SessionIter};
 use crate::commit::{commit_issue, delivered, insert_delivered};
 use crate::env::Env;
@@ -510,7 +510,7 @@ fn parse_file(
     warnings: &mut Vec<Warning>,
     meta: &mut Meta,
 ) -> Result<(), AdapterError> {
-    let reader = BufReader::new(File::open(path).map_err(|e| io_err(path, e))?);
+    let file = File::open(path).map_err(|e| io_err(path, e))?;
     let mut p = Parser {
         file: path
             .file_name()
@@ -527,20 +527,21 @@ fn parse_file(
         pending_slash: None,
         deliveries: Vec::new(),
     };
-    for (n, line) in reader.lines().enumerate() {
-        let line = line.map_err(|e| io_err(path, e))?;
+    for line in complete_lines(file) {
+        let (number, bytes) = line.map_err(|e| io_err(path, e))?;
+        let Ok(line) = std::str::from_utf8(&bytes) else {
+            p.warnings
+                .push(Warning::new(INVALID_UTF8).at(format!("{}:{number}", p.file)));
+            continue;
+        };
         if line.trim().is_empty() {
             continue;
         }
-        match serde_json::from_str::<Value>(&line) {
+        match serde_json::from_str::<Value>(line) {
             Ok(v) => p.line(&v),
-            Err(e) => p
-                .warnings
-                .push(Warning::new(format!("invalid JSON: {e}")).at(format!(
-                    "{}:{}",
-                    p.file,
-                    n + 1
-                ))),
+            Err(e) => p.warnings.push(
+                Warning::new(format!("invalid JSON: {e}")).at(format!("{}:{number}", p.file)),
+            ),
         }
     }
     let deliveries = std::mem::take(&mut p.deliveries);

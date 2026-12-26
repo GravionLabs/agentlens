@@ -657,3 +657,40 @@ fn claude_code_signals_name_no_run() {
             .all(|e| e.agent_id.is_none())
     );
 }
+
+const PROMPT: &str = r#"{"resourceLogs":[{"scopeLogs":[{"logRecords":[{"timeUnixNano":"1760000000000000000","body":{"stringValue":"claude_code.user_prompt"},"attributes":[{"key":"session.id","value":{"stringValue":"s"}}]}]}]}]}"#;
+
+fn read_export(home: &TempHome, contents: &[u8]) -> (std::path::PathBuf, Vec<SessionEvents>) {
+    let path = home.write("export.jsonl", contents);
+    let sessions = OtelAdapter::new(vec![path.clone()])
+        .sessions(&home.env(), &SessionFilter::default())
+        .map(|r| r.unwrap())
+        .collect();
+    (path, sessions)
+}
+
+#[test]
+fn a_half_written_last_line_is_left_out_without_a_warning() {
+    let home = TempHome::new();
+    let contents = format!("{PROMPT}\n{PROMPT}\n{}", &PROMPT[..50]);
+    let (_, all) = read_export(&home, contents.as_bytes());
+    assert_eq!(all.len(), 1);
+    assert_eq!(all[0].warnings, []);
+    assert_eq!(all[0].events.len(), 2);
+}
+
+#[test]
+fn a_line_with_invalid_utf8_or_json_is_skipped_and_the_rest_is_read() {
+    let home = TempHome::new();
+    let mut bytes = format!("{PROMPT}\n").into_bytes();
+    bytes.extend_from_slice(b"{\"x\":\"\xff\"}\n{broken\n");
+    bytes.extend_from_slice(format!("{PROMPT}\n").as_bytes());
+    let (path, all) = read_export(&home, &bytes);
+    assert_eq!(all.len(), 1);
+    assert_eq!(all[0].events.len(), 2);
+    let w = &all[0].warnings;
+    assert_eq!(w.len(), 2, "{w:?}");
+    assert_eq!(w[0].location, Some(format!("{}:2", path.display())));
+    assert!(w[0].message.contains("UTF-8"));
+    assert!(w[1].message.contains("invalid JSON (1)"));
+}
