@@ -20,7 +20,9 @@
     "crates/**",
     "target/**",
     "site/dist/**",
-    "site/.astro/**"
+    "site/.astro/**",
+    // A separate npm package with its own ESLint and Prettier (ADR 0010).
+    "raycast/**"
   ],
   "rules": {
     // Off as in typescript-eslint's `eslint-recommended`: the TypeScript compiler reports these

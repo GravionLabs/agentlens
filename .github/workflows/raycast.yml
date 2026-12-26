@@ -1,0 +1,47 @@
+name: Raycast
+
+# The Raycast extension (raycast/, docs/adr/0010-raycast-extension.md): a separate npm package with its own
+# lockfile. Its tests read the JSON samples of the application and a snapshot of the core, so a change of those
+# runs the job too. `ray lint` is left out: it checks the manifest `author`, still a placeholder, online (#600).
+on:
+  pull_request:
+    branches: [main, "release/**"]
+    paths:
+      - "raycast/**"
+      - "src/app/core/samples/**"
+      - "crates/agentlens-core/tests/it/snapshots/**"
+      - ".github/workflows/raycast.yml"
+  push:
+    branches: [main, "release/**"]
+    paths:
+      - "raycast/**"
+      - "src/app/core/samples/**"
+      - "crates/agentlens-core/tests/it/snapshots/**"
+      - ".github/workflows/raycast.yml"
+
+concurrency:
+  group: raycast-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  raycast:
+    name: raycast
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: raycast
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: .nvmrc
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
