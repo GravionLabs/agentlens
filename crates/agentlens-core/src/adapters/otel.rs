@@ -16,12 +16,12 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::fs::File;
-use std::io::{BufRead, BufReader};
 use std::path::PathBuf;
 
 use jiff::Timestamp;
 use serde_json::Value;
 
+use super::{INVALID_UTF8, complete_lines};
 use crate::adapter::{Adapter, AdapterError, Detection, SessionFilter, SessionIter};
 use crate::env::Env;
 use crate::model::{
@@ -142,20 +142,26 @@ fn read_files(files: &[PathBuf]) -> Result<Vec<SessionEvents>, AdapterError> {
     let mut sessions: Sessions = BTreeMap::new();
     let mut skipped: BTreeMap<String, u64> = BTreeMap::new();
     let mut spans: Vec<Value> = Vec::new();
+    let mut warnings: Vec<Warning> = Vec::new();
     for path in files {
         let file = File::open(path).map_err(|source| AdapterError::Io {
             path: path.clone(),
             source,
         })?;
-        for line in BufReader::new(file).lines() {
-            let line = line.map_err(|source| AdapterError::Io {
+        for line in complete_lines(file) {
+            let (number, bytes) = line.map_err(|source| AdapterError::Io {
                 path: path.clone(),
                 source,
             })?;
+            let Ok(line) = std::str::from_utf8(&bytes) else {
+                warnings
+                    .push(Warning::new(INVALID_UTF8).at(format!("{}:{number}", path.display())));
+                continue;
+            };
             if line.trim().is_empty() {
                 continue;
             }
-            let Ok(v) = serde_json::from_str::<Value>(&line) else {
+            let Ok(v) = serde_json::from_str::<Value>(line) else {
                 *skipped.entry("invalid JSON".into()).or_default() += 1;
                 continue;
             };
@@ -220,17 +226,22 @@ fn read_files(files: &[PathBuf]) -> Result<Vec<SessionEvents>, AdapterError> {
     }
     if skipped_total > 0 {
         let list: Vec<String> = skipped.iter().map(|(k, n)| format!("{k} ({n})")).collect();
-        let warning = Warning::new(format!(
+        warnings.push(Warning::new(format!(
             "skipped OpenTelemetry records: {}",
             list.join(", ")
-        ));
-        match out.first_mut() {
-            Some(first) => first.warn(warning),
-            None => {
-                let mut se = SessionEvents::new(Session::new("otel-import", Source::Otel));
-                se.warn(warning);
-                out.push(se);
-            }
+        )));
+    }
+    // The import has no place of its own for warnings: they go to its first session, or to an
+    // empty one if it has none.
+    if !warnings.is_empty() {
+        if out.is_empty() {
+            out.push(SessionEvents::new(Session::new(
+                "otel-import",
+                Source::Otel,
+            )));
+        }
+        for warning in warnings {
+            out[0].warn(warning);
         }
     }
     Ok(out)

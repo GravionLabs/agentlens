@@ -1,6 +1,6 @@
 # Sources
 
-AgentLens reads the session files that the coding agents write themselves. It never writes to them (SQLite files are opened read-only), and a record it does not understand produces a warning and is skipped, never a failure.
+AgentLens reads the session files that the coding agents write themselves. It never writes to them (SQLite files are opened read-only), and a record it does not understand produces a warning and is skipped, never a failure. The JSON-lines files (Claude Code transcripts, Copilot CLI `events.jsonl`, OpenTelemetry exports and the samples of poimen) are read line by line: a last line without a newline, as a running session leaves it, is left out without a warning until it is complete, and a line that is not valid UTF-8 is skipped with a warning that names the file and the line.
 
 | Source ID        | Agent                      | Where it reads                                                                                                                                    |
 | ---------------- | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
