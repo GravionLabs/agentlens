@@ -7,7 +7,6 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::fs::{self, File};
-use std::io::{BufRead, BufReader};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 
@@ -15,6 +14,7 @@ use jiff::Timestamp;
 use rusqlite::{Connection, OpenFlags};
 use serde_json::Value;
 
+use super::{INVALID_UTF8, complete_lines};
 use crate::adapter::{Adapter, AdapterError, Detection, SessionFilter, SessionIter};
 use crate::commit::{commit_issue, delivered, insert_delivered};
 use crate::env::Env;
@@ -479,20 +479,23 @@ fn parse_session(
     let mut last: Option<Timestamp> = None;
     let mut model: Option<String> = None;
 
-    for (n, line) in BufReader::new(file).lines().enumerate() {
+    for line in complete_lines(file) {
         if let Some((start, parent)) = open_tie.take() {
             ties.push((start..se.events.len(), parent));
         }
-        let line = line.map_err(io)?;
+        let (number, bytes) = line.map_err(io)?;
+        let Ok(line) = std::str::from_utf8(&bytes) else {
+            se.warn(Warning::new(INVALID_UTF8).at(format!("{}:{number}", path.display())));
+            continue;
+        };
         if line.trim().is_empty() {
             continue;
         }
-        let Ok(v) = serde_json::from_str::<Value>(&line) else {
-            se.warn(Warning::new("line with invalid JSON skipped").at(format!(
-                "{}:{}",
-                path.display(),
-                n + 1
-            )));
+        let Ok(v) = serde_json::from_str::<Value>(line) else {
+            se.warn(
+                Warning::new("line with invalid JSON skipped")
+                    .at(format!("{}:{number}", path.display())),
+            );
             continue;
         };
         let at = str_of(&v, "timestamp").and_then(|s| s.parse::<Timestamp>().ok());

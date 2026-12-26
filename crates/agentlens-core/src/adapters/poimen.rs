@@ -9,12 +9,13 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::File;
-use std::io::{self, BufRead, BufReader};
+use std::io;
 use std::path::{Path, PathBuf};
 
 use jiff::Timestamp;
 use serde::Deserialize;
 
+use super::complete_lines;
 use crate::env::Env;
 use crate::model::{
     CpuTime, MemoryKind, ResourceProcess, ResourceSample, SampleTie, Session, Source, Warning,
@@ -243,22 +244,6 @@ impl Skipped {
     }
 }
 
-/// Calls `each` with every complete line of `file` and its number. A last line without a newline is
-/// still being written and is left out.
-fn complete_lines(file: File, mut each: impl FnMut(u64, &[u8])) -> io::Result<()> {
-    let mut reader = BufReader::new(file);
-    let mut line = Vec::new();
-    for number in 1.. {
-        line.clear();
-        reader.read_until(b'\n', &mut line)?;
-        if line.pop() != Some(b'\n') {
-            break;
-        }
-        each(number, &line);
-    }
-    Ok(())
-}
-
 /// Opens both files of a state directory before any of them is read, the current one first: poimen
 /// moves a full file to `resources.1.jsonl`, and in this order a move between the two opens gives
 /// the same lines twice (dropped by the caller) instead of losing them.
@@ -297,16 +282,24 @@ pub fn read_samples(env: &Env, sessions: &[Session]) -> ResourceSamples {
         for (path, file) in open_files(&dir, &mut out.warnings) {
             let mut malformed = Skipped::default();
             let mut version = Skipped::default();
-            let read = complete_lines(file, |number, bytes| {
+            for line in complete_lines(file) {
+                let (number, bytes) = match line {
+                    Ok(line) => line,
+                    Err(e) => {
+                        out.warnings
+                            .push(Warning::new(e.to_string()).at(path.display().to_string()));
+                        break;
+                    }
+                };
                 if bytes.trim_ascii().is_empty() {
-                    return;
+                    continue;
                 }
-                match parse(bytes) {
+                match parse(&bytes) {
                     Err(Bad::Malformed) => malformed.add(number),
                     Err(Bad::Version) => version.add(number),
                     Ok((at, line)) => {
                         if !seen.insert((line.terminal_id.clone(), line.at_ms)) {
-                            return;
+                            continue;
                         }
                         match index.session_of(&line, at) {
                             Some((session, tie)) => {
@@ -316,10 +309,6 @@ pub fn read_samples(env: &Env, sessions: &[Session]) -> ResourceSamples {
                         }
                     }
                 }
-            });
-            if let Err(e) = read {
-                out.warnings
-                    .push(Warning::new(e.to_string()).at(path.display().to_string()));
             }
             out.warnings
                 .extend(malformed.warning("malformed resource sample", &path));
