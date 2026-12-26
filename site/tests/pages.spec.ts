@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { createRequire } from "node:module";
@@ -74,6 +74,17 @@ describe("the built site", () => {
       .map((file) => relative(out, join(out, file)).replaceAll("\\", "/"))
       .sort();
     expect(built).toEqual(BUILT);
+  });
+
+  it("names the social preview as the picture of a shared link", () => {
+    const image = "https://gravionlabs.github.io/agentlens/social-preview.png";
+    for (const file of ["index.html", "guide/download.html"]) {
+      const page = readFileSync(join(out, file), "utf8");
+      expect(page, file).toContain(`<meta property="og:image" content="${image}"`);
+      expect(page, file).toContain(`<meta name="twitter:image" content="${image}"`);
+      expect(page, file).toContain('<meta name="twitter:card" content="summary_large_image"');
+    }
+    expect(existsSync(join(out, "social-preview.png"))).toBe(true);
   });
 
   it("links to pages without `.html`, under the base, with the edit link into docs/", () => {
