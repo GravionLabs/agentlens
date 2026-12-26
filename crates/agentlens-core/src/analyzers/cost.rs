@@ -951,6 +951,24 @@ mod tests {
     }
 
     #[test]
+    fn what_if_keeps_the_one_hour_split_of_a_cache_write() {
+        let write = EventKind::Usage(Usage {
+            model: Some("claude-opus-4-8".into()),
+            cache_write: 1_000_000,
+            cache_write_1h: 800_000,
+            ..Usage::default()
+        });
+        let r = what_if(
+            &[session(vec![write])],
+            &PriceTable::bundled(),
+            "claude-haiku-4-5",
+        );
+        // 200k at $6.25 and 800k at $10; with Haiku 4.5 at $1.25 and $2.
+        assert!((r.total.actual_usd - 9.25).abs() < 1e-9);
+        assert!((r.total.what_if_usd - 1.85).abs() < 1e-9);
+    }
+
+    #[test]
     fn a_target_without_a_price_excludes_everything() {
         let se = session(vec![usage(Some("claude-sonnet-5-5"), 1_000_000, 0, None)]);
         let r = what_if(&[se], &PriceTable::bundled(), "unknown-model");
