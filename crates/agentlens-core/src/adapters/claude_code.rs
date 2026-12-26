@@ -22,44 +22,131 @@ use crate::model::{
     SkillInvoked, SkillTrigger, Source, ToolCall, ToolStatus, Usage, Warning,
 };
 
-/// Slash commands that control the client itself and never load a skill.
+/// Slash commands that control the client itself and never load a skill. Checked on 2026-12-26 for
+/// Claude Code 2.1.358 against its commands reference (<https://code.claude.com/docs/en/commands>) and
+/// local transcripts; names of older clients stay. Commands the client also offers to the model as
+/// skills (`/init`, `/review`, `/security-review`, `/schedule`, the bundled skills) are not listed.
+/// A newer built-in command is still no load as long as the client injects nothing for it.
 const BUILTIN_COMMANDS: &[&str] = &[
+    "access",
     "add-dir",
+    "advisor",
     "agents",
+    "allowed-tools",
+    "android",
+    "app",
+    "artifacts",
+    "auto-mode-setup",
+    "autocompact",
+    "autofix-pr",
+    "background",
+    "bashes",
+    "bg",
+    "big-bets",
+    "branch",
+    "btw",
+    "buddy",
     "bug",
+    "cd",
+    "changelog",
+    "checkpoint",
+    "chrome",
     "clear",
+    "color",
     "compact",
     "config",
     "context",
+    "continue",
+    "copy",
     "cost",
+    "desktop",
+    "diff",
     "doctor",
+    "effort",
     "exit",
     "export",
+    "extra-usage",
+    "fast",
+    "feedback",
+    "focus",
+    "fork",
+    "goal",
+    "heapdump",
     "help",
     "hooks",
     "ide",
+    "import",
+    "insights",
     "install-github-app",
+    "install-slack-app",
+    "ios",
+    "keybindings",
+    "list-agents",
     "login",
     "logout",
     "mcp",
     "memory",
+    "mobile",
     "model",
+    "new",
+    "notifications",
     "output-style",
+    "passes",
+    "peers",
     "permissions",
     "plan",
+    "plugin",
+    "powerup",
     "privacy-settings",
+    "project",
     "quit",
+    "radio",
+    "rate-limit-options",
+    "rc",
+    "recap",
     "release-notes",
+    "reload-plugins",
+    "reload-skills",
+    "remote-control",
+    "remote-env",
+    "rename",
+    "reset",
+    "restart",
     "resume",
     "rewind",
+    "sandbox",
+    "scroll-speed",
+    "settings",
+    "setup-bedrock",
+    "setup-vertex",
+    "share",
+    "skill-doctor",
+    "skills",
+    "stats",
     "status",
     "statusline",
+    "stickers",
+    "stop",
+    "subtask",
+    "tags",
+    "tasks",
+    "team-onboarding",
+    "teleport",
     "terminal-setup",
+    "theme",
     "todos",
+    "tp",
+    "tui",
+    "ultrareview",
+    "undo",
+    "update",
     "upgrade",
     "usage",
+    "usage-credits",
     "vim",
+    "voice",
     "web-setup",
+    "workflows",
 ];
 
 pub struct ClaudeCodeAdapter;
@@ -496,8 +583,8 @@ struct Parser<'a> {
     tool_idx: HashMap<String, (usize, Option<Timestamp>)>,
     /// `tool_use` id -> index of its `SkillInvoked`.
     skill_idx: HashMap<String, usize>,
-    /// A user-typed skill waiting for the content message that follows.
-    pending_slash: Option<usize>,
+    /// A typed command and its time, a skill load only once the client injects content for it.
+    pending_slash: Option<(Option<Timestamp>, SkillInvoked)>,
     /// Shell calls that commit or open a pull request, by index of their `ToolCall`; checked for a
     /// failed result once the file is read.
     deliveries: Vec<(usize, DeliveredKind)>,
@@ -601,6 +688,10 @@ impl Parser<'_> {
                     self.attachment(a, at);
                 }
             }
+            // The client answered a command itself.
+            Some("system") if str_of(v, "subtype") == Some("local_command") => {
+                self.pending_slash = None;
+            }
             Some("system") if str_of(v, "subtype") == Some("compact_boundary") && !subagent => {
                 self.push(at, EventKind::Compaction);
             }
@@ -681,6 +772,8 @@ impl Parser<'_> {
     }
 
     fn assistant(&mut self, v: &Value, at: Option<Timestamp>, subagent: bool) {
+        // Injected content comes before the answer: a command still waiting loaded nothing.
+        self.pending_slash = None;
         let Some(msg) = v.get("message") else { return };
         let model = str_of(msg, "model").map(str::to_owned);
         if let Some(usage) = msg.get("usage").filter(|u| u.is_object())
@@ -818,7 +911,12 @@ impl Parser<'_> {
             return;
         }
         let trimmed = text.trim_start();
-        if trimmed.is_empty() || trimmed.starts_with("<local-command-") {
+        if trimmed.starts_with("<local-command-") {
+            // The output of a command the client ran itself.
+            self.pending_slash = None;
+            return;
+        }
+        if trimmed.is_empty() {
             return;
         }
         if let Some(command) = command_name(trimmed) {
@@ -829,12 +927,11 @@ impl Parser<'_> {
                     self.push(at, EventKind::Clear);
                 }
             }
-            if !BUILTIN_COMMANDS.contains(&command) {
+            self.pending_slash = (!BUILTIN_COMMANDS.contains(&command)).then(|| {
                 let mut load = SkillInvoked::new(command, SkillTrigger::User);
                 load.subagent = subagent;
-                let i = self.push(at, EventKind::SkillInvoked(load));
-                self.pending_slash = Some(i);
-            }
+                (at, load)
+            });
             return;
         }
         self.pending_slash = None;
@@ -867,19 +964,27 @@ impl Parser<'_> {
         if text.trim_start().starts_with("<local-command-") {
             return;
         }
-        let target = str_of(v, "sourceToolUseID")
-            .and_then(|id| self.skill_idx.get(id).copied())
-            .or_else(|| self.pending_slash.take());
-        if let Some(i) = target
-            && let EventKind::SkillInvoked(skill) = &mut self.events[i].kind
+        let called = str_of(v, "sourceToolUseID").and_then(|id| self.skill_idx.get(id).copied());
+        if let Some(i) = called {
+            if let EventKind::SkillInvoked(skill) = &mut self.events[i].kind {
+                injected(skill, text);
+            }
+        } else if !text.is_empty()
+            && let Some((at, mut skill)) = self.pending_slash.take()
         {
-            skill.content_bytes = Some(text.len() as u64);
-            skill.path = text
-                .lines()
-                .find_map(|l| l.strip_prefix("Base directory for this skill: "))
-                .map(|p| PathBuf::from(p.trim()));
+            injected(&mut skill, text);
+            self.push(at, EventKind::SkillInvoked(skill));
         }
     }
+}
+
+/// Takes the size and the folder of a skill from the text the client injected for it.
+fn injected(skill: &mut SkillInvoked, text: &str) {
+    skill.content_bytes = Some(text.len() as u64);
+    skill.path = text
+        .lines()
+        .find_map(|l| l.strip_prefix("Base directory for this skill: "))
+        .map(|p| PathBuf::from(p.trim()));
 }
 
 /// The names after `skills/` in a piece of text: `.../skills/<name>/...` or `skills/<name>`. A word that
