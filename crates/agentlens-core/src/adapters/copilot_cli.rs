@@ -874,7 +874,7 @@ fn shutdown_usage(data: &Value) -> Vec<Usage> {
             Usage {
                 model: Some(model.clone()),
                 // `inputTokens` includes the cached parts.
-                input: input.saturating_sub(cache_read + cache_write),
+                input: input.saturating_sub(cache_read.saturating_add(cache_write)),
                 output: u64_of(u, "outputTokens"),
                 cache_read,
                 cache_write,
