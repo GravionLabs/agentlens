@@ -161,6 +161,17 @@ async fn timeline(
     blocking(&ctx, move |c| api::timeline(c, &filters, &source, &id)).await
 }
 
+/// The call tree of one session.
+#[tauri::command]
+async fn call_tree(
+    ctx: Shared<'_>,
+    filters: Filters,
+    source: String,
+    id: String,
+) -> Result<Answer<agentlens_core::analyzers::calls::CallTree>, String> {
+    blocking(&ctx, move |c| api::call_tree(c, &filters, &source, &id)).await
+}
+
 /// Exports a view to the file the user chose in the save dialog. Nothing is written without a path,
 /// and only that one file.
 #[tauri::command]
@@ -244,6 +255,7 @@ pub fn run() {
             compare,
             sessions,
             timeline,
+            call_tree,
             cli_tools_status,
             cli_tools_install,
             cli_tools_remove

@@ -4,6 +4,7 @@ import angular from "../../../angular.json";
 import type {
   AdviceReport,
   Answer,
+  CallTree,
   CompareReport,
   ContextReport,
   CostData,
@@ -104,6 +105,22 @@ describe("DemoIpc", () => {
     expect(t.points.length).toBeGreaterThan(0);
     expect(t.markers.map((m) => m.kind.type)).toContain("compaction");
     await expect(data("timeline", { source: "claude-code", id: "nope" })).rejects.toThrow(
+      "not found",
+    );
+  });
+
+  it("builds the call tree of every listed session from its own figures", async () => {
+    let runs = 0;
+    for (const s of await data<SessionSummary[]>("sessions")) {
+      const tree = await data<CallTree>("call_tree", { source: s.source, id: s.id });
+      expect([tree.source, tree.session]).toEqual([s.source, s.id]);
+      // The root holds the main agent's requests, the ones of the session list.
+      expect(tree.root.requests).toBe(s.requests);
+      runs += tree.root.children.filter((c) => c.agent_id !== null).length;
+    }
+    const { calls } = await data<FlowData>("flow");
+    expect(runs).toBe(calls.edges.reduce((sum, e) => sum + e.runs, 0));
+    await expect(data("call_tree", { source: "claude-code", id: "nope" })).rejects.toThrow(
       "not found",
     );
   });

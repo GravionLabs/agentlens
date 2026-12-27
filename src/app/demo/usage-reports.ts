@@ -2,6 +2,8 @@
 import type {
   CliTools,
   CallEdge,
+  CallNode,
+  CallTree,
   CompareReport,
   CostData,
   CostRow,
@@ -76,6 +78,85 @@ export function timeline(source: unknown, id: unknown): Timeline {
   const s = SESSIONS.find((x) => x.source === source && x.id === id);
   if (!s) throw new Error(`session ${String(id)} not found`);
   return { session: summary(s), points: s.points, markers: s.markers, thinned_from: null };
+}
+
+/** The call tree of a demo session, from its markers and runs. The main agent called every run. */
+export function callTree(source: unknown, id: unknown): CallTree {
+  const s = SESSIONS.find((x) => x.source === source && x.id === id);
+  if (!s) throw new Error(`session ${String(id)} not found`);
+  const node = (kind: CallNode["kind"], at: string | null, values: Partial<CallNode> = {}) => ({
+    agent_id: null,
+    kind,
+    role: "",
+    agent_type: null,
+    depth: null,
+    model: null,
+    started_at: at,
+    duration_ms: null,
+    linked: true,
+    ...NO_USAGE,
+    measured: true,
+    usd_measured: 0,
+    usd_estimated: 0,
+    unpriced_requests: 0,
+    children: [],
+    ...values,
+  });
+  const own = (usage: Usage, usd: number): Partial<CallNode> => ({
+    ...usage,
+    model: s.model,
+    usd_measured: s.costMeasured ? usd : 0,
+    usd_estimated: s.costMeasured ? 0 : usd,
+  });
+  const tool = (name: string, at: string | null, count: number, failed = 0): CallNode =>
+    node("tool-calls", at, { name, count, failed, duration_ms: count * 1500 });
+
+  let run = 0;
+  const children = s.markers.flatMap((m): CallNode[] => {
+    switch (m.kind.type) {
+      case "skill":
+        return [
+          node("skill-load", m.at, {
+            name: m.kind.name,
+            count: 1,
+            trigger: m.kind.trigger,
+            tokens_estimated: 1200,
+          }),
+        ];
+      case "compaction":
+        return [node("compaction", m.at)];
+      case "tool-error":
+        return [tool(m.kind.tool, m.at, 3, 1)];
+      case "agent-call": {
+        const spec = s.agents![run];
+        const usage = agentUsage(spec);
+        return [
+          node(spec.kind, m.at, {
+            ...own(usage, cost(s.model, usage)),
+            agent_id: `${s.id}-run-${++run}`,
+            role: spec.role,
+            agent_type: spec.kind === "agent" ? spec.role : "general-purpose",
+            depth: 1,
+            duration_ms: m.kind.duration_ms,
+            children: [tool("Read", m.at, spec.requests - 1)],
+          }),
+        ];
+      }
+      default:
+        return [];
+    }
+  });
+  return {
+    source: s.source,
+    session: s.id,
+    thinned_from: null,
+    root: node("main", s.startedAt, {
+      ...own(s.main, s.usd - s.subagentUsd),
+      role: "main",
+      duration_ms: null,
+      children,
+    }),
+  };
 }
 
 export function flow(): FlowData {

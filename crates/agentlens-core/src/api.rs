@@ -684,9 +684,13 @@ pub struct ExportOptions {
     pub without: Vec<String>,
     /// The unused view lists items that have been used too, like `--all`.
     pub all: Option<bool>,
-    /// The tab of the flow view (`growth`, `errors` or `hooks`) or the table of the efficiency
+    /// The tab of the flow view (`growth`, `errors`, `hooks` or `calls`) or the table of the efficiency
     /// view (`cache` or `roles`).
     pub section: Option<String>,
+    /// The source of the session of the `call-tree` view.
+    pub source: Option<String>,
+    /// The id of the session of the `call-tree` view.
+    pub session: Option<String>,
 }
 
 /// A file made from an analysis, not yet written.
@@ -744,7 +748,7 @@ fn file_name(view: &str, format: &str) -> String {
 
 /// Runs the analysis of `view` with the same filters and options as the view and returns it in
 /// `format`: `csv` for the views whose CLI command has `--format csv` (the same columns), `json` for every view (what `--format json` of the CLI prints, for flow and cost the
-/// whole data of the view) and `html` for the skills view (the file of `agentlens report`).
+/// whole data of the view; for `call-tree` what `flow --section calls --session` prints) and `html` for the skills view (the file of `agentlens report`).
 pub fn export(
     ctx: &Context,
     view: &str,
@@ -862,6 +866,18 @@ pub fn export(
         ("context", "json") => exported(view, format, context(ctx, f)?),
         ("unused", "json") => exported(view, format, unused(ctx, f)?),
         ("flow", "json") => exported(view, format, flow(ctx, f)?),
+        ("call-tree", "json") => {
+            let (Some(source), Some(id)) = (&options.source, &options.session) else {
+                return Err("choose a session to export its call tree".into());
+            };
+            let a = call_tree(ctx, f, source, id)?;
+            Ok(Export {
+                content: json_of(&serde_json::json!({ "call_tree": a.data }))?,
+                suggested_name: file_name(view, format),
+                warnings: a.warnings,
+                errors: a.errors,
+            })
+        }
         ("compare", "json") => exported(view, format, compare(ctx, f)?),
         ("cost", "json") => {
             let by = options.by.as_deref().unwrap_or("model");

@@ -1,12 +1,16 @@
 // @vitest-environment jsdom
 import { NO_ERRORS_SCHEMA } from "@angular/core";
-import { TestBed } from "@angular/core/testing";
+import { type ComponentFixture, TestBed } from "@angular/core/testing";
 import { BrowserTestingModule, platformBrowserTesting } from "@angular/platform-browser/testing";
 import { provideRouter } from "@angular/router";
 import {
   HxCell,
   HxColumnHeader,
   HxDataTable,
+  HxField,
+  HxSelect,
+  HxTree,
+  HxTreeNodeTemplate,
   HxTab,
   HxTabContent,
   HxTabList,
@@ -14,10 +18,14 @@ import {
   HxTabPanels,
   HxTabs,
 } from "@gravionlabs/helix-ui";
+import callTreeSample from "../../core/samples/call_tree.json";
+import { FiltersService } from "../../core/filters.service";
+import { StatusStub } from "../../ui/status.testing";
 import { HelpLinkStub } from "../../ui/help-link.testing";
 import { Ipc } from "../../core/ipc";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { tokenFormat } from "../../core/token-format.service";
+import { CallTreeView } from "./call-tree";
 import { errorRate, errorView, Flow } from "./flow";
 
 describe("flow", () => {
@@ -30,13 +38,23 @@ describe("flow", () => {
 
 let payload: unknown = null;
 
+const invoked: [string, Record<string, unknown> | undefined][] = [];
+let listedSessions: unknown[] = [];
+
 class FakeIpc extends Ipc {
-  override async invoke<T>(): Promise<T> {
-    return { schema_version: 2, data: payload, warnings: 0, errors: [] } as T;
+  override async invoke<T>(command: string, args?: Record<string, unknown>): Promise<T> {
+    invoked.push([command, args]);
+    let data = payload;
+    if (command === "sessions") data = listedSessions;
+    if (command === "call_tree") data = callTreeSample.data;
+    return { schema_version: 2, data, warnings: 0, errors: [] } as T;
   }
 }
 
 async function render() {
+  TestBed.overrideComponent(CallTreeView, {
+    set: { imports: [StatusStub, HxField, HxSelect, HxTree, HxTreeNodeTemplate] },
+  });
   TestBed.overrideComponent(Flow, {
     set: {
       imports: [
@@ -50,6 +68,7 @@ async function render() {
         HxTabPanel,
         HxTabContent,
         HelpLinkStub,
+        CallTreeView,
       ],
       schemas: [NO_ERRORS_SCHEMA],
     },
@@ -145,6 +164,11 @@ describe("Flow tables on helix", () => {
   });
   beforeEach(() => {
     tokenFormat.set("full");
+    invoked.length = 0;
+    listedSessions = [
+      { source: "claude-code", id: "newest", project: null, ended_at: null, requests: 1 },
+      { source: "opencode", id: "older", project: null, ended_at: null, requests: 2 },
+    ];
     payload = {
       growth: {
         sessions: [
@@ -230,9 +254,11 @@ describe("Flow tables on helix", () => {
       "Tool errors",
       "Hooks and permissions",
       "Calls",
+      "Call tree",
     ]);
     expect(tabs(el).map((t) => t.getAttribute("aria-selected"))).toEqual([
       "true",
+      "false",
       "false",
       "false",
       "false",
@@ -259,11 +285,11 @@ describe("Flow tables on helix", () => {
     expect(document.activeElement).toBe(tabs(el)[1]);
     expect(column(el, 1)).toEqual(["Edit", "Bash", "Read"]);
     press("End");
-    expect(selected()).toBe(3);
+    expect(selected()).toBe(4);
     press("Home");
     expect(selected()).toBe(0);
     press("ArrowLeft");
-    expect(selected()).toBe(3);
+    expect(selected()).toBe(4);
     el.remove();
   });
 
@@ -342,6 +368,60 @@ describe("Flow tables on helix", () => {
     const header = el.querySelector("app-page-header") as unknown as Record<string, unknown>;
     expect(header["exportFormats"]).toEqual(["json", "csv"]);
     expect(header["exportOptions"]).toEqual({ section: "calls" });
+  });
+
+  const settle = async (fixture: ComponentFixture<Flow>) => {
+    for (let i = 0; i < 3; i++) {
+      fixture.detectChanges();
+      await fixture.whenStable();
+    }
+    fixture.detectChanges();
+  };
+  // The stubbed header keeps its bindings as properties of the element.
+  const headerOf = (el: HTMLElement) =>
+    el.querySelector("app-page-header") as unknown as Record<string, unknown>;
+  const commands = () => invoked.map(([command]) => command);
+
+  it("loads the tree only while its tab is open and keeps the filters across tabs", async () => {
+    const { fixture, el } = await render();
+    expect(commands()).toEqual(["flow"]);
+    tabs(el)[4].click();
+    await settle(fixture);
+    expect(commands()).toEqual(["flow", "sessions", "call_tree"]);
+    const [, args] = invoked[2];
+    expect(args).toMatchObject({ source: "claude-code", id: "newest" });
+    expect(args!["filters"]).toEqual(invoked[0][1]!["filters"]);
+    expect(el.querySelector('[role="tree"]')).not.toBeNull();
+
+    tabs(el)[0].click();
+    await settle(fixture);
+    expect(el.querySelector("app-call-tree")).toBeNull();
+    TestBed.inject(FiltersService).sources.set(["claude-code"]);
+    await settle(fixture);
+    expect(commands().slice(3)).toEqual(["flow"]);
+  });
+
+  it("exports the tree of the shown session as JSON only", async () => {
+    const { fixture, el } = await render();
+    tabs(el)[4].click();
+    await settle(fixture);
+    expect(headerOf(el)["exportView"]).toBe("call-tree");
+    expect(headerOf(el)["exportFormats"]).toEqual(["json"]);
+    expect(headerOf(el)["exportOptions"]).toEqual({ source: "claude-code", session: "newest" });
+    tabs(el)[0].click();
+    await settle(fixture);
+    expect(headerOf(el)["exportView"]).toBe("flow");
+    expect(headerOf(el)["exportFormats"]).toEqual(["json", "csv"]);
+  });
+
+  it("offers no export of the tree without a session", async () => {
+    listedSessions = [];
+    const { fixture, el } = await render();
+    tabs(el)[4].click();
+    await settle(fixture);
+    expect(headerOf(el)["exportView"]).toBeUndefined();
+    expect(el.textContent).toContain("No sessions with requests for the selected filters.");
+    expect(commands()).not.toContain("call_tree");
   });
 
   it("says that a period without runs has no agent runs", async () => {
