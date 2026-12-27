@@ -25,8 +25,15 @@ ureq.workspace = true
 winreg = "0.56"
 
 [dev-dependencies]
+criterion.workspace = true
 insta.workspace = true
+proptest.workspace = true
 tempfile.workspace = true
+
+# Not run by `cargo test`: `cargo bench -p agentlens-core --bench scan`.
+[[bench]]
+name = "scan"
+harness = false
 
 [lints]
 workspace = true

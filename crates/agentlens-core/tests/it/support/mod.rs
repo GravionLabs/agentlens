@@ -1,6 +1,8 @@
 //! Helpers for adapter tests: build a throw-away home directory from fixtures.
 #![allow(dead_code)]
 
+pub mod generate;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 
