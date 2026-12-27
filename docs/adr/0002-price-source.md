@@ -36,3 +36,7 @@ Constraints:
 ## Note (2026-12-26, #723): 1-hour cache writes
 
 Claude Code reports how many tokens of a cache write used the 1-hour lifetime. A price entry, also a tier, can carry `cache_write_1h`: that part is priced with it and the rest with `cache_write`, the 5-minute price. An entry without `cache_write_1h` prices the whole write at `cache_write`, so an existing user file keeps its result. Bundled entries carry the 1-hour price only where the vendor's price list names it (not Claude Haiku 3.5, which it no longer lists). Sources that do not report the split are priced as 5-minute writes. The advice savings that price written tokens on their own (context size, context hygiene, cache expiry, the period's average price) still use the 5-minute price.
+
+## Note (2026-12-27, #724): a price of another version
+
+A key is a prefix of the model id, so a new version without an entry of its own takes the price of its family (`claude-opus-5-9` that of `claude-opus-5`). The owner decided to keep that price and to say so: the cost report names the model and the key it was priced as, in the command line, the application and the MCP result. An id counts as another version when what follows the key is `-` and a number of one to three digits, followed by the end or `-`, other than `-0`. Only computed costs are marked, never a reported one. The rule also applies to the keys of the user price file. The CSV export is unchanged, and other analyses that use a price carry no mark.
