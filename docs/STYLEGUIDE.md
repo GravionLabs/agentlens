@@ -44,7 +44,7 @@ The data rule is in [AGENTS.md](../AGENTS.md#rules) (*Measured vs. estimated*); 
 
 ## Lint
 
-`pnpm lint` and CI enforce the base guide with the Helix lint preset: no raw control in a template, no literal color, font sizes from the type scale, no component CSS for a native control or a `.btn*` class. An exception is an entry with a reason in `scripts/lint/helix-allow.json`: one entry per file and rule, listed under Deviations when it departs from the base guide. See `AGENTS.md`, Lint and format.
+`pnpm lint` and CI enforce the base guide with the Helix lint preset: no raw control in a template, no literal color, font sizes from the type scale, no component CSS for a native control or a `.btn*` class. An exception is an entry with a reason in `scripts/lint/helix-allow.json`: one entry per file and rule, listed under Deviations when it departs from the base guide. See [lint.md](agents-md-refs/lint.md).
 
 ## Deviations
 

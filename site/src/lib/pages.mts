@@ -1,7 +1,10 @@
 /** Which files of `docs` are pages of the site, and at which address each one is. */
 
-/** The pages, relative to `docs`. Decisions and the style guide for contributors stay on GitHub. */
-export const PAGE_PATTERN = ["**/*.md", "!adr/**", "!STYLEGUIDE.md"];
+/**
+ * The pages, relative to `docs`. Decisions, the style guide for contributors and the files
+ * that AGENTS.md refers to stay on GitHub.
+ */
+export const PAGE_PATTERN = ["**/*.md", "!adr/**", "!STYLEGUIDE.md", "!agents-md-refs/**"];
 
 /**
  * The id of the page of a file (`guide/download.md` gives `guide/download`). `docs/index.md` is the

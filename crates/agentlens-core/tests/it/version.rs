@@ -23,10 +23,11 @@ fn cargo_npm_and_tauri_carry_the_same_placeholder() {
         .find_map(|line| line.strip_prefix("version = "))
         .unwrap()
         .trim_matches('"');
-    assert_eq!(cargo, PLACEHOLDER, "Cargo.toml");
+    let keep = "keep the placeholder version 0.0.0-dev: the release workflow sets the released one";
+    assert_eq!(cargo, PLACEHOLDER, "Cargo.toml: {keep}");
     for file in ["package.json", "src-tauri/tauri.conf.json"] {
         let json: serde_json::Value = serde_json::from_str(&workspace_file(file)).unwrap();
-        assert_eq!(json["version"], PLACEHOLDER, "{file}");
+        assert_eq!(json["version"], PLACEHOLDER, "{file}: {keep}");
     }
 }
 

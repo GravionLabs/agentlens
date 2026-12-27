@@ -2,53 +2,11 @@
 
 Guidance for humans and coding agents working in this repository. Generated text (docs, issues, commits, code) is written in US English.
 
-## Architecture
+AgentLens reads the session files of coding agents: client files ─► adapter ─► normalized events ─► analyzer ─► report ─► CLI, MCP server and desktop application.
 
-```
-client files ─► Adapter ─► normalized events ─► Analyzer ─► report ─► CLI / HTML
-```
+## Commands
 
-- **Adapter** (`agentlens-core/src/adapters/`): one per source (Claude Code, OpenCode, Copilot CLI, later VS Code Copilot and OpenTelemetry). It knows the client's file format and nothing else, and emits normalized events. Adapters take their root paths from an `Env` value, never directly from the real home directory, so tests run against fixture directories.
-- **Analyzer** (`agentlens-core/src/analyzers/`): consumes normalized events (and the skill inventory), never raw client data.
-- **CLI** (`agentlens-cli`): argument parsing and output formatting only. Logic belongs in `agentlens-core`.
-- `agentlens-core` has no UI or terminal dependencies, so other tools can embed it.
-- The Raycast extension (`raycast/`, a separate npm package outside the pnpm workspace) reads the CLI's JSON only and has its own tooling and CI job; see [ADR 0010](docs/adr/0010-raycast-extension.md).
-
-### Rules
-
-- **Measured vs. estimated:** every token or cost value carries a `measured` flag. Values read from client data are measured; anything computed from file sizes or heuristics is estimated and must be shown as such.
-- **Stable output:** what the analyses print (the JSON of the CLI, the results of the MCP tools, the commands of the application) is a contract. `crates/agentlens-core/tests/it/output_contract.rs` has a snapshot of every analysis. A change of one is a decision: review the diff, say in the pull request whether it is compatible (a field was added) or breaking (renamed, removed, retyped), and for a breaking change raise `report::SCHEMA_VERSION`, name it in the changelog and update `src/app/core/types.ts` and the samples (`UPDATE_SAMPLES=1 cargo test -p agentlens-app`).
-- **Fail soft:** the client formats are partly undocumented. A malformed or unknown record produces a warning and is skipped; it never aborts a scan or panics.
-- **Read-only:** adapters never write to client data. SQLite files are opened read-only. There are two exceptions, both opt-in and undoable: `agentlens mcp-setup --write` (ADR 0004) registers the MCP server in a client's configuration and makes a backup; the application's *Install command line tools* action (ADR 0006) writes only `~/.local/bin/agentlens` and `~/.local/bin/agentlens-mcp`, never overwrites a file it did not create, and *Remove command line tools* undoes it. On Windows the same action edits only the `bin_dir` entry of the user `PATH` (`HKCU\Environment\Path`), after a backup, and the installer removes it on uninstall (ADR 0008).
-- **Timestamps** are `jiff::Timestamp` (UTC instants) everywhere in the model.
-- **Privacy:** tests and fixtures use synthetic data only (no real prompts, file contents, paths of real projects or secrets).
-
-## Desktop application
-
-- `src-tauri` (crate `agentlens-app`) is a thin shell: the plain function per analysis (taking the CLI's filter and returning the core's report types in an `Answer { data, warnings, errors }`) lives in `agentlens-core::api` and is shared with the MCP server; `src/api.rs` only re-exports it and `src/lib.rs` wraps the functions as Tauri commands. New logic belongs in `agentlens-core` so the CLI benefits too.
-- `src` is Angular 22 (standalone components, signals, pnpm). Views call commands through `analysis()` in `src/app/core`; types in `types.ts` mirror the JSON, and the samples in `src/app/core/samples` come from the Rust tests (`UPDATE_SAMPLES=1`). A change in a core report type needs a matching change in `types.ts`.
-- helix-ui and helix-app are the adopted UI libraries (the page header and the stat card are helix-ui's `hx-page-header` and `hx-stat-card`; `helix-shell` is gone since #702; helix-app for its settings view, [ADR 0009](docs/adr/0009-settings-view-on-helix-desktop.md), and for the window frame `HxAppShell` of `@gravionlabs/helix-app/workbench`, [ADR 0011](docs/adr/0011-window-frame-on-helix-app.md)), and chart.js via `HxChart` is the chosen stack for a chart built on a library ([ADR 0007](docs/adr/0007-helix-ui.md)). The views were migrated to helix in #351; both charts (stacked bars, timeline) stay SVG, and `chart.js` was removed from the dependencies in #413 (add it back with the first `HxChart`). The components the ADR lists stay hand-written, and a new UI or chart dependency beyond the ADR needs a decision.
-- The helix packages (`@gravionlabs/helix-ui`, `helix-app`, `helix-tauri`, `helix-lint`) and the Git tag of the crate `tauri-plugin-helix` (`src-tauri/Cargo.toml`) are raised together, to one exact version.
-- `src/styles/base.css` holds the element defaults and the `.card` frame the views are built on (they came with the stylesheet of helix-shell). Its reset lies in `@layer base`; its unlayered rules and those of `src/styles.css` win over the styles of Helix components, which lie in `@layer components`.
-- A new setting is an item registered in `src/app/core/settings.ts` (on a page of the registry, or in an `extraSections` entry of the Appearance page through `provideHxSettings`), not a new status-bar toggle or a hand-built page; its `get` and `set` go through a service in `src/app/core`. Single values save on change; only a form of dependent fields gets a section with a Save button.
-- The CLI workflow (`ci.yml`) excludes the app crate and needs no system libraries; `app.yml` checks the frontend and the crate; its always-running `app` gate job (green when the checks passed or no app files changed) is the check required on `release/next`.
-- Every action and reusable workflow in `.github/workflows/` from outside `GravionLabs/` is referenced by the full commit SHA of a release tag with the version as comment (`owner/action@<sha> # v1.2.3`) (#532). `GravionLabs/ci` is followed at the major tag `@v1`, never `@main` or a SHA (#518, GravionLabs/ci#287): a new 1.x release is used by the next run, a breaking change becomes `v2` and is taken over deliberately. Renovate (`.github/renovate.json5`, run weekly by `renovate.yml` with a token of the GravionLabs CI app, checked by `renovate-config.yml`) raises the SHA pins and updates npm and Cargo on `release/next`, every non-major update and security fix in one pull request and majors on their own (preset `github>GravionLabs/ci:release-next`, so no `groupName` of its own); the preset `github>GravionLabs/ci` and `minimumReleaseAge` in `pnpm-workspace.yaml` hold a release back for 7 days (security fixes and `GravionLabs/ci` itself exempt).
-- Build forms with `hx-field`, rows of a list with `hx-list-row` and toggles with `hx-select-button`; take text sizes from the type scale (`--h-font-size-*`) and gaps and paddings from the spacing tokens (`--h-space-*`), not from literal values. Global actions go into `topbarActions` of the shell (the page header); the nav rail only navigates.
-- Estimates carry a tilde and missing data is `n/a`, as in the CLI.
-- UI style guide, binding (a deviation needs a reason in the PR): before changing UI, read the base guide `node_modules/@gravionlabs/helix-ui/styleguide/STYLEGUIDE.md`, then [docs/STYLEGUIDE.md](docs/STYLEGUIDE.md) (our rules and deviations), and for feedback, dialogs, empty states and motion the Helix [UX-RULES.md](https://github.com/GravionLabs/helix/blob/v23.17.0/docs/styleguide/ux-rules.md); open a guide's deep-dive file when its condition applies.
-- Component templates live in a sibling `.html` file (`templateUrl`); an inline `template:` outside spec files fails `@angular-eslint/component-max-inline-declarations`. Specs run with JIT and without the Angular resource transform, so `vitest.config.mts` inlines a `templateUrl` when Vitest loads a component; test hosts in specs keep inline templates.
-
-### Lint and format
-
-Decision: ADR 0006 of GravionLabs/skills (#542). `pnpm format` / `pnpm format:check` run oxfmt (`.oxfmtrc.json`, migrated from Prettier; it covers the frontend and the site, not the Rust crates, `docs/`, Markdown, TOML or `.github`; `src/app/**/*.html` is formatted as Angular templates). `pnpm lint` runs oxlint on the TypeScript and JavaScript (`.oxlintrc.json`: the former ESLint rules, the correctness category, the Angular class rules through `@angular-eslint/eslint-plugin` as an oxlint JS plugin, and type-aware rules through `oxlint-tsgolint`: floating and misused promises and `await` of non-promises are errors) and then ESLint on the `.html` templates only (`eslint.config.mjs`), because oxlint cannot parse Angular templates. Suppress a TypeScript finding with `// oxlint-disable-next-line <rule>` with the reason in a comment above it, a template finding with `<!-- eslint-disable-next-line <rule> -->`; a rule turned off or lowered in `.oxlintrc.json` carries its reason in a comment. JS plugins are alpha, so oxlint, oxlint-tsgolint, oxfmt and `@angular-eslint/eslint-plugin` are pinned to exact versions, and `src/testing/lint-probe.spec.ts` lints the deliberate violations of `src/testing/lint-probe/` (left out of `pnpm lint` and the build) and expects every rule id: raise the versions together and only with a green probe.
-
-`pnpm lint` also runs the Helix lint preset (`@gravionlabs/helix-lint`, #559): ESLint rule `helix/no-raw-control` rejects a raw `<button>`, `<input>`, `<select>`, `<textarea>` or `<progress>` in a template, and Stylelint (`stylelint.config.mjs`, `postcss-angular` for the inline `styles` of the components) rejects hex, `rgb()` and `hsl()` colors, a font size off the type scale, a native control type selector, a `.btn*` class and a px or rem size in the `font` shorthand. An exception is an entry with `files` (no globs of directories), `rules` and a `reason` in `scripts/lint/helix-allow.json`; an entry without a reason fails `pnpm lint`. Component templates must be `.html` files: an inline `template:` is not run through `helix/no-raw-control`. `src/testing/lint-probe.spec.ts` fails when one of these rules stops reporting; raise `stylelint`, `postcss-angular` and `@gravionlabs/helix-lint` (exact versions) only together and with a green probe.
-
-## Documentation site
-
-`docs/` is the single source of the documentation; `site/` (Astro Starlight with `@gravionlabs/helix-starlight`, `pnpm docs:dev`, `pnpm docs:build`) renders it and copies nothing. A guide page is a Markdown file in `docs/guide` and a line in the numbered list of `docs/guide/README.md` (that list is the sidebar, and a test fails when a page is missing). `docs/guide/glossary.md` is generated from `src/app/core/glossary.ts`: run `pnpm docs:glossary` after changing a term. Dead links fail the site build, and `site/tests/pages.spec.ts` holds the list of published pages (a new page is added there too). The version of `@gravionlabs/helix-starlight` is pinned on its own, not with the helix packages of the application. `.github/workflows/pages.yml` builds the site and the application demo (`pnpm build:demo`); a push to `main` deploys it to GitHub Pages only while the repository variable `DEPLOY_PAGES` is `true`. Decisions: [ADR 0005](docs/adr/0005-documentation-site.md).
-
-## Verification
+Run what covers your change; CI runs the rest.
 
 ```sh
 cargo fmt --all --check
@@ -56,21 +14,36 @@ cargo clippy --workspace --exclude agentlens-app --all-targets -- -D warnings
 cargo test --workspace --exclude agentlens-app
 ```
 
-Integration tests are one binary per crate: `tests/it/main.rs` declares one `mod` per topic, so a new test is a module there, not a new file directly under `tests/`; run one topic with `cargo test --test it <module>::`. A test starts a binary through the crate's `tests/it/process.rs`.
-
-The scan benchmark (scan and `cost` over generated Claude Code homes of 100 and 2,000 sessions, in sessions and megabytes per second) is not part of `cargo test`; run it with `cargo bench -p agentlens-core --bench scan`. The property tests of the Claude Code and Copilot CLI line parsers are part of `cargo test` (`cargo test -p agentlens-core --test it adapter_properties::`).
-
 For the application: `pnpm lint && pnpm format:check && pnpm test && pnpm build` and `cargo test -p agentlens-app`. Run `scripts/stage-sidecars.sh` (`.ps1` on Windows) once before `cargo test -p agentlens-app` or `pnpm tauri build`: tauri-build needs the staged `externalBin` files in `src-tauri/binaries`.
 
-## Issue and PR conventions
+Integration tests are one binary per crate: a new test is a module in `tests/it/main.rs`, not a new file directly under `tests/`; run one topic with `cargo test --test it <module>::`. A test starts a binary through the crate's `tests/it/process.rs`.
 
-- PR checks (`pr-checks.yml`, required check `PR checks`): a PR must close a ready issue (`Closes #n`; none of `needs-refinement`, `needs-decision`, no open "blocked by"; PRs from `release/**` are exempt). A PR that closes a `needs-decision` issue, or changes a path in `governance.adrPaths` of `.agents/config.json` (the code that writes to client or user configuration, the command line tools install and the Windows installer hook, and the opt-in network counting), must add or change an ADR in `docs/adr/` with a `Status:` line and an unused number. The label `skip-adr` skips the ADR check. The ADR check reads the config of the base branch.
-- Hierarchy: Epic → Feature → PBI → Task, linked as native sub-issues; dependencies as "blocked by". Titles carry the level prefix (`[PBI] feat: …`). The shared `issues.yml` workflow of `GravionLabs/ci` sets it from the level label.
-- One branch and one PR per PBI; the PR body says `Closes #<PBI>` and lists the task numbers. Conventional commit messages.
-- Work is integrated on `release/next`: every PBI branch is cut from it and its PR targets it; `main` only receives a finished `release/next` (the `github-release` skill cuts and finishes it). Milestones are named after the version the release gets.
-- The role skills (`planner`, `implementation`, `code-review`, `retro`) come from GravionLabs/skills, installed with `npx skills` (`/skills-manage`); `skills-lock.json` records the Angular, Rust and TypeScript stack skills. Worktrees go to the git-ignored `.worktrees/`.
-- Decisions get the `needs-decision` label. Write the ADR in `docs/adr/` with the next free number and Status: Proposed, then wait for the owner.
+## Rules
 
-## Releases
+- **Layers:** logic belongs in `agentlens-core`, which has no UI or terminal dependencies; the CLI only parses arguments and formats output, and `src-tauri` only wraps `agentlens-core::api`.
+- **Adapters and analyzers:** an adapter knows its client's file format and nothing else, and takes its root paths from an `Env` value, never from the real home directory. An analyzer consumes normalized events and the skill inventory, never raw client data.
+- **Measured vs. estimated:** every token or cost value carries a `measured` flag. Values read from client data are measured; anything computed from file sizes or heuristics is estimated and is shown as such (a tilde; missing data is `n/a`).
+- **Stable output:** what the analyses print (CLI JSON, MCP results, application commands) is a contract.
+- **Fail soft:** the client formats are partly undocumented. A malformed or unknown record produces a warning and is skipped; it never aborts a scan or panics.
+- **Read-only:** adapters never write to client data, and SQLite files are opened read-only. There are two exceptions, both opt-in and undoable: `agentlens mcp-setup --write` (ADR 0004) registers the MCP server in a client's configuration and makes a backup; the application's *Install command line tools* action (ADR 0006) writes only `~/.local/bin/agentlens` and `~/.local/bin/agentlens-mcp`, never overwrites a file it did not create, and *Remove command line tools* undoes it. On Windows the same action edits only the `bin_dir` entry of the user `PATH` (`HKCU\Environment\Path`), after a backup, and the installer removes it on uninstall (ADR 0008).
+- **Timestamps** are `jiff::Timestamp` (UTC instants) everywhere in the model.
+- **Privacy:** tests and fixtures use synthetic data only (no real prompts, file contents, paths of real projects or secrets).
 
-A push to `main` runs `.github/workflows/release.yml`: GitVersion (`GitVersion.yml`, through the shared `GravionLabs/ci` action like the other repositories) determines the version, a plain matrix build (no cargo-dist) on native runners builds the CLI and the MCP server (`agentlens-mcp`, in the same archive) for Linux x86_64/aarch64, macOS aarch64 (Apple silicon only) and Windows x86_64 with that version, and a GitHub release `v<version>` is created with the packaged binaries (each with a SHA-256 file), a combined `SHA256SUMS` and notes from the conventional commits (`cliff.toml`). The version numbers in `Cargo.toml`, `package.json` and `tauri.conf.json` are the same placeholder, `0.0.0-dev` (a test keeps them equal); the workflow sets the released version for the build. A source build reports `0.0.0-dev+<commit>` (`agentlens --version`, `agentlens-mcp --version`, report metadata; `0.0.0-dev` without git, `crates/agentlens-core/build.rs`), a local application build shows `0.0.0-dev`. Pull requests that change the release files run the build as a dry run without publishing. The jobs live in the shared reusable workflow `GravionLabs/ci/.github/workflows/tauri-app.yml` (`release.yml` only calls it): `determine-version` runs first and every job reads the version from its outputs. The same run builds the application installers (Linux x86_64, macOS aarch64, Windows x86_64): one job creates the draft release, all installer jobs upload into it, and the publish job adds the CLI binaries and publishes it once everything is attached. Do not pin `next-version` in `GitVersion.yml`; the minor bump comes from the `chore: release minor` commit (`+semver: minor`) that the `github-release` skill adds when it finishes `release/next`. GitVersion bumps from the last tag, so the version is the next minor of the last release (the release branch `release/0.12` was published as v0.11.0). The macOS installer is signed with the team's Developer ID certificate and notarized (`sign-macos: true` in `release.yml`, logic in `GravionLabs/ci`; secrets and rotation in `docs/releasing.md`); a dispatch signs only on `main` and `release/**`. The Windows installer is not signed.
+## Branches and decisions
+
+- Cut a branch from `release/next` and target it with the pull request; `main` only receives a finished `release/next`. One branch and pull request per PBI, with `Closes #<PBI>` and the task numbers in the body.
+- A decision gets the `needs-decision` label: write the ADR in `docs/adr/` with the next free number and Status: Proposed, then wait for the owner.
+
+## Read before
+
+- Before changing `src/` or `src-tauri/`, read `docs/agents-md-refs/application.md`.
+- Before changing anything an analysis prints (report types, JSON, snapshots), read `docs/agents-md-refs/output-contract.md`.
+- Before changing lint or format configuration, suppressing a finding or raising a lint tool, read `docs/agents-md-refs/lint.md`.
+- Before changing `.github/` or a dependency version, read `docs/agents-md-refs/workflows.md`.
+- Before changing the release build, `GitVersion.yml` or a version number, or before a release, read `docs/agents-md-refs/release.md`.
+- Before changing `docs/` or `site/`, read `docs/agents-md-refs/docs-site.md`.
+- Before changing `raycast/`, read `docs/adr/0010-raycast-extension.md`.
+
+## Adding a rule
+
+A new rule must be non-obvious, repeatedly encountered, specific enough to act on and not enforceable by a formatter, linter, test or other check (that becomes the check). Agents do not add it here: write it under "Suggested AGENTS.md additions" in the pull request; a person decides. Never write the state of work here or in a reference file. CI fails when this file or a reference file has more than 8,000 characters, or a reference file is not named here.

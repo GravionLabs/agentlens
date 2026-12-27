@@ -55,13 +55,16 @@ describe("helix theme", () => {
     const all: Record<string, string> = { ...manifest.dependencies, ...manifest.devDependencies };
     expect(Object.keys(all)).not.toContain("@gravionlabs/helix-shell");
     expect(Object.keys(all)).not.toContain("@ngrx/signals");
-    // helix-starlight belongs to the documentation site and is pinned on its own (AGENTS.md).
+    // helix-starlight belongs to the documentation site and is pinned on its own (docs/agents-md-refs/docs-site.md).
     const versions = Object.entries(all)
       .filter(([name]) => /^@gravionlabs\/helix-(?!starlight)/.test(name))
       .map(([, version]) => version);
-    expect(versions.length).toBe(4);
-    expect(new Set(versions).size).toBe(1);
-    expect(read("src-tauri/Cargo.toml")).toContain(`tag = "v${versions[0]}"`);
+    const together =
+      "raise all @gravionlabs/helix-* packages (not helix-starlight) and the tag of tauri-plugin-helix " +
+      "in src-tauri/Cargo.toml together, to one exact version";
+    expect(versions.length, together).toBe(4);
+    expect(new Set(versions).size, together).toBe(1);
+    expect(read("src-tauri/Cargo.toml"), together).toContain(`tag = "v${versions[0]}"`);
     expect(loaded.join()).not.toContain("helix-shell");
     expect(findings(/@gravionlabs\/helix-(?:shell|app\/frame)/g)).toEqual([]);
   });

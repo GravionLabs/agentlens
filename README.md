@@ -75,7 +75,7 @@ pnpm docs:dev                                               # the documentation 
 pnpm screenshots                                            # the pictures of the README and the site
 ```
 
-See [AGENTS.md](AGENTS.md) for the architecture and the working conventions, and [ROADMAP.md](ROADMAP.md) for the order of work and the releases.
+See [AGENTS.md](AGENTS.md) for the working conventions, and [ROADMAP.md](ROADMAP.md) for the order of work and the releases.
 
 ## License
 
