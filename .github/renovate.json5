@@ -1,6 +1,6 @@
 // Renovate keeps npm packages, Cargo crates (the workspace: crates/ and src-tauri) and GitHub Actions current: at most
 // two grouped pull requests against release/next (all non-major, all major), gated by CI, merged by a person (no
-// automerge). See AGENTS.md.
+// automerge). See docs/agents-md-refs/workflows.md.
 {
   $schema: "https://docs.renovatebot.com/renovate-schema.json",
   // github>GravionLabs/ci: 7 days minimum release age (security fixes and GravionLabs/ci exempt), actions pinned to
@@ -16,7 +16,7 @@
     "github>GravionLabs/ci:release-next",
   ],
   // `chore(deps): ...` keeps dependency updates out of the release notes.
-  // Issue titles start with their level (AGENTS.md): the dashboard is a PBI.
+  // Issue titles start with their level (skill `github-issue`): the dashboard is a PBI.
   dependencyDashboard: { enabled: true, title: "[PBI] chore: Dependency Dashboard" },
   semanticCommitType: "chore",
   semanticCommitScope: "deps",

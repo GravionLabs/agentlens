@@ -2,6 +2,7 @@
 //! would be a binary of its own that links the whole crate).
 
 mod adapter_properties;
+mod agent_docs;
 mod agent_runs;
 mod claude_code;
 mod copilot_cli;
