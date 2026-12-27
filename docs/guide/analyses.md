@@ -93,7 +93,7 @@ Every finding has an *impact*: what its action could have saved in the period (`
 
 An `inferred` saving rests on an assumption: for **Context size**, that the work on the large requests could have run in a fresh session that started at the size of the session's first request. The constants are `DESCRIPTION_TARGET_TOKENS` (40), `BODY_TARGET_TOKENS` (2,000), `LARGE_CONTEXT_TOKENS` (200,000), `MANY_COMPACTIONS` (2), `CONTEXT_GROWTH_FACTOR` (3.0), `MIN_GROWTH_REQUESTS` (20), `MIN_GROWTH_LATE_TOKENS` (50,000), `MIN_HYGIENE_SESSIONS` (3), `MIN_HYGIENE_SHARE` (5%), `CLEAR_PROXY_SECONDS` (60), `DELEGATING_SOURCES` (Claude Code, OpenCode, Copilot CLI), `DELEGATION_MAX_SHARE` (5%), `MIN_DELEGATION_REQUESTS` (20), `STUCK_MIN_REQUESTS` (100), `STUCK_REQUEST_FACTOR` (3), `STUCK_ERROR_RATE` (20%), `STUCK_MIN_ERRORS` (10), `STUCK_REPEATED_WRITES` (5), `NO_OUTCOME_MIN_REQUESTS` (20), `NO_OUTCOME_MIN_FILES_WRITTEN` (1), `MIN_NO_OUTCOME_SESSIONS` (3), `MIN_NO_OUTCOME_SHARE` (5%), `CACHE_TTL_5M` (5 minutes) and `CACHE_TTL_1H` (60 minutes) and the weights `INPUT_WEIGHT`, `CACHE_WRITE_WEIGHT` and `CACHE_READ_WEIGHT` (1, 1.25 and 0.1). The CLI table puts the rank before each finding and its saving below the title (`Could save ~$1.23 (~45,678 tokens, estimated).`); `--format csv` repeats `rank`, `saving_tokens`, `saving_usd` and `confidence` on every row.
 
-**Skill quality** lists a skill when at least one signal passes its minimum (constants in `advice.rs`):
+**Skill quality** lists a skill when at least one signal passes its minimum (constants in `analyzers/advice/skill_quality.rs`):
 
 | Signal | Passes when | Saving |
 | :-- | :-- | :-- |
