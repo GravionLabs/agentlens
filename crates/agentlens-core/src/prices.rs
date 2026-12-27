@@ -109,14 +109,38 @@ pub(crate) fn normalize(model: &str) -> String {
     model.trim().to_lowercase().replace('.', "-")
 }
 
-/// The value of the longest key that is a prefix of the model id.
-fn longest_prefix<'a, T>(table: &'a BTreeMap<String, T>, model: &str) -> Option<&'a T> {
+/// The entry of the longest key that is a prefix of the model id.
+fn longest_prefix<'a, T>(
+    table: &'a BTreeMap<String, T>,
+    model: &str,
+) -> Option<(&'a String, &'a T)> {
     let model = normalize(model);
     table
         .iter()
         .filter(|(prefix, _)| model.starts_with(prefix.as_str()))
         .max_by_key(|(prefix, _)| prefix.len())
-        .map(|(_, v)| v)
+}
+
+/// Whether what follows the matched key names another version: `-` and a number of one to three
+/// digits, then the end or `-` (`-9`, `-9-20261212`). A date has more digits; `-0` is the first
+/// version of its family (`claude-opus-4-0` is `claude-opus-4`).
+fn names_another_version(rest: &str) -> bool {
+    let Some(rest) = rest.strip_prefix('-') else {
+        return false;
+    };
+    let number = rest.split('-').next().unwrap_or_default();
+    (1..=3).contains(&number.len()) && number != "0" && number.bytes().all(|b| b.is_ascii_digit())
+}
+
+/// The entry a model is priced with and how it was found.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PriceMatch<'a> {
+    /// The key of the entry, as the table stores it (lowercase, `-` for `.`).
+    pub key: &'a str,
+    pub price: &'a Price,
+    /// The entry is the price of another version of the model; prices are not guessed for the
+    /// model's own, so reports say which key was used.
+    pub other_version: bool,
 }
 
 impl PriceTable {
@@ -168,12 +192,22 @@ impl PriceTable {
 
     /// The entry with the longest key that is a prefix of the model id.
     pub fn lookup(&self, model: &str) -> Option<&Price> {
-        longest_prefix(&self.entries, model)
+        self.lookup_match(model).map(|m| m.price)
+    }
+
+    /// Like [`PriceTable::lookup`], with the key of the entry and whether it belongs to another
+    /// version than the model.
+    pub fn lookup_match(&self, model: &str) -> Option<PriceMatch<'_>> {
+        longest_prefix(&self.entries, model).map(|(key, price)| PriceMatch {
+            key,
+            price,
+            other_version: names_another_version(&normalize(model)[key.len()..]),
+        })
     }
 
     /// The context window in tokens of the longest key that is a prefix of the model id.
     pub fn window(&self, model: &str) -> Option<u64> {
-        longest_prefix(&self.windows, model).copied()
+        longest_prefix(&self.windows, model).map(|(_, w)| *w)
     }
 
     /// The prices per token class (USD per million) that a request of `model` with `total_input`
@@ -412,6 +446,72 @@ mod tests {
         assert_eq!(t.lookup("Claude-Sonnet-4.6").unwrap().input, 3.0);
         assert_eq!(t.lookup("claude-opus-4-5-x").unwrap().output, 25.0);
         assert!(t.lookup("gpt-5").is_none(), "unknown models are unpriced");
+    }
+
+    /// Not the bundled table: a refresh of it would change what these ids match.
+    fn two_versions() -> PriceTable {
+        PriceTable::parse(
+            r#"{"claude-opus-5":{"input":5,"output":25},
+                "claude-opus-5-5":{"input":4,"output":20},
+                "claude-opus-4":{"input":15,"output":75}}"#,
+        )
+        .unwrap()
+    }
+
+    fn matched(t: &PriceTable, model: &str) -> (String, bool) {
+        let m = t.lookup_match(model).unwrap();
+        (m.key.to_owned(), m.other_version)
+    }
+
+    #[test]
+    fn a_version_without_an_entry_takes_the_family_price_and_says_so() {
+        let t = two_versions();
+        assert_eq!(t.lookup("claude-opus-5-9"), t.lookup("claude-opus-5"));
+        for model in [
+            "claude-opus-5-9",
+            "Claude-Opus-5.9",
+            "claude-opus-5-9-20261212",
+            "claude-opus-5-12",
+            "claude-opus-5-123",
+            "claude-opus-5-9-fast",
+        ] {
+            assert_eq!(
+                matched(&t, model),
+                ("claude-opus-5".into(), true),
+                "{model}"
+            );
+        }
+        assert!(t.lookup_match("gpt-5").is_none());
+    }
+
+    #[test]
+    fn an_exact_match_a_date_a_word_suffix_and_version_zero_are_not_marked() {
+        let t = two_versions();
+        for (model, key) in [
+            ("claude-opus-5", "claude-opus-5"),
+            ("claude-opus-5-5", "claude-opus-5-5"),
+            ("claude-opus-5-5-20261212", "claude-opus-5-5"),
+            ("claude-opus-5-20251101", "claude-opus-5"),
+            ("claude-opus-5-1234", "claude-opus-5"),
+            ("claude-opus-5-latest", "claude-opus-5"),
+            ("claude-opus-5-fast", "claude-opus-5"),
+            ("claude-opus-5[1m]", "claude-opus-5"),
+            ("claude-opus-5@20251101", "claude-opus-5"),
+            ("claude-opus-4-0", "claude-opus-4"),
+            ("claude-opus-4-0-20250514", "claude-opus-4"),
+            ("claude-opus-5-", "claude-opus-5"),
+            ("claude-opus-52", "claude-opus-5"),
+        ] {
+            assert_eq!(matched(&t, model), (key.into(), false), "{model}");
+        }
+    }
+
+    #[test]
+    fn a_key_of_the_user_file_extends_the_table_and_is_marked_by_the_same_rule() {
+        let user = PriceTable::parse(r#"{"My.Model-2":{"input":1,"output":1}}"#).unwrap();
+        let t = two_versions().with_overrides(user);
+        assert_eq!(matched(&t, "my-model-2"), ("my-model-2".into(), false));
+        assert_eq!(matched(&t, "my-model-2-1"), ("my-model-2".into(), true));
     }
 
     #[test]

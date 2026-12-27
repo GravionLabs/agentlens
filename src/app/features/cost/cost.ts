@@ -80,6 +80,7 @@ export function sessionView(s: SessionCost): CostView {
     unpriced_requests: s.unpriced_requests,
     premium_requests: 0,
     ai_credits: s.ai_credits,
+    priced_as: s.priced_as,
   });
   const estimated = s.estimated_usd > 0 || !s.outcome_measured;
   return {
@@ -206,8 +207,21 @@ export function credits(v: number): string {
   return v > 0 ? v.toFixed(2) : "";
 }
 
-/** `$1.50`, `~$1.50` for computed values, `$1.50 + ~$2.00` for a mix, `unpriced` without any price. */
+/** ` (priced as <key>)` where a price of another version was used, else nothing. */
+export function pricedAsMark(pricedAs: Record<string, string> | undefined): string {
+  const keys = [...new Set(Object.values(pricedAs ?? {}))].sort();
+  return keys.length > 0 ? ` (priced as ${keys.join(", ")})` : "";
+}
+
+/**
+ * `$1.50`, `~$1.50` for computed values, `$1.50 + ~$2.00` for a mix, `unpriced` without any price,
+ * marked where a price of another version was used.
+ */
 export function money(r: CostRow): string {
+  return amount(r) + pricedAsMark(r.priced_as);
+}
+
+function amount(r: CostRow): string {
   const measured = r.measured_usd > 0;
   const estimated = r.estimated_usd > 0;
   if (measured && estimated) return `${usd(r.measured_usd)} + ${usd(r.estimated_usd, true)}`;
@@ -336,9 +350,25 @@ export class Cost {
   protected readonly unpriced = computed(() =>
     Object.entries(this.answer()?.data.report.unpriced_models ?? {}).map(([m, n]) => `${m} (${n})`),
   );
+  protected readonly pricedAs = computed(() =>
+    Object.entries(this.answer()?.data.report.priced_as_models ?? {}).map(
+      ([m, p]) =>
+        `${m} as ${p.priced_as} (${p.requests} ${p.requests === 1 ? "request" : "requests"})`,
+    ),
+  );
+  /** The model column carries the mark of the actual cost. */
   protected readonly whatIfRows = computed(() => {
-    const w = this.answer()?.data.what_if;
-    return w ? [...w.rows, { ...w.total, model: "Total" }].map(whatIfView) : [];
+    const data = this.answer()?.data;
+    const w = data?.what_if;
+    if (!w) return [];
+    const models = data.report.priced_as_models ?? {};
+    return [
+      ...w.rows.map((r) => {
+        const key = models[r.model]?.priced_as;
+        return { ...r, model: r.model + pricedAsMark(key ? { [r.model]: key } : {}) };
+      }),
+      { ...w.total, model: "Total" + pricedAsMark(data.report.total.priced_as) },
+    ].map(whatIfView);
   });
 
   protected readonly withoutRows = computed(() => {

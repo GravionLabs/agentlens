@@ -152,6 +152,12 @@ describe("cost per result", () => {
     );
     expect([v.perCommitText, v.perPullRequestText]).toEqual(["~$2.00", "n/a"]);
   });
+
+  it("marks the cost of a session priced as another version", () => {
+    const priced_as = { "claude-opus-5-9": "claude-opus-5", "gpt-5-9": "gpt-5" };
+    const v = sessionView(session({ estimated_usd: 1, priced_as }));
+    expect(v.costText).toBe("~$1.00 (priced as claude-opus-5, gpt-5)");
+  });
 });
 
 describe("cost what-if", () => {
@@ -193,6 +199,7 @@ const baseRows = [
 
 let withoutReport: WithoutReport | null = null;
 let whatIfReport: CostData["what_if"] = null;
+let pricedAsModels: CostData["report"]["priced_as_models"];
 /** Keeps every request open, for the loading state. */
 let pending = false;
 let lastArgs: Record<string, unknown> = {};
@@ -205,7 +212,13 @@ class FakeIpc extends Ipc {
     if (failure) throw failure;
     if (pending) await new Promise(() => undefined);
     const data = {
-      report: { rows, total: rows[0], unpriced_models: {}, sessions },
+      report: {
+        rows,
+        total: rows[0],
+        unpriced_models: {},
+        priced_as_models: pricedAsModels,
+        sessions,
+      },
       what_if: whatIfReport,
       without: withoutReport,
     };
@@ -224,6 +237,7 @@ describe("Cost table on helix", () => {
     sessions = undefined;
     withoutReport = null;
     whatIfReport = null;
+    pricedAsModels = undefined;
     pending = false;
     lastArgs = {};
     failure = "";
@@ -270,6 +284,55 @@ describe("Cost table on helix", () => {
     [...el.querySelectorAll<HTMLElement>("hx-data-table th button")].find((b) =>
       b.textContent!.includes(name),
     )!;
+
+  const family = { "claude-opus-5-9": "claude-opus-5" };
+
+  it("says which models were priced as another version and marks their rows with text", async () => {
+    rows = [
+      row({ key: "claude-opus-5-9", estimated_usd: 2, priced_as: family }),
+      row({ key: "claude-opus-5", estimated_usd: 1 }),
+    ];
+    pricedAsModels = {
+      "claude-opus-5-9": { priced_as: "claude-opus-5", requests: 12 },
+      "claude-opus-5-8": { priced_as: "claude-opus-5", requests: 1 },
+    };
+    whatIfReport = {
+      target: "claude-haiku-4-5",
+      rows: [
+        {
+          model: "claude-opus-5-9",
+          requests: 12,
+          actual_usd: 2,
+          what_if_usd: 1,
+          excluded_requests: 0,
+        },
+      ],
+      total: {
+        model: "total",
+        requests: 12,
+        actual_usd: 2,
+        what_if_usd: 1,
+        excluded_requests: 0,
+      },
+    };
+    const { el } = await render();
+    const tables = el.querySelectorAll("hx-data-table");
+    const cells = [...tables[0].querySelectorAll("tbody tr")].map((r) => r.textContent!);
+    expect(cells[0]).toContain("~$2.00 (priced as claude-opus-5)");
+    expect(cells[1]).not.toContain("priced as");
+    expect(el.querySelector(".total")!.textContent).toContain("(priced as claude-opus-5)");
+    expect(tables[1].textContent).toContain("claude-opus-5-9 (priced as claude-opus-5)");
+    expect(tables[1].textContent).toContain("Total (priced as claude-opus-5)");
+    expect(el.textContent!.replace(/\s+/g, " ")).toContain(
+      "Priced as another version: claude-opus-5-9 as claude-opus-5 (12 requests), claude-opus-5-8 as claude-opus-5 (1 request).",
+    );
+  });
+
+  it("shows neither the line nor a mark when no model was priced as another version", async () => {
+    const { el } = await render();
+    expect(el.textContent).not.toContain("riced as another");
+    expect(el.textContent).not.toContain("(priced as");
+  });
 
   it("sorts by a header click: ascending first, then descending", async () => {
     const { fixture, el } = await render();

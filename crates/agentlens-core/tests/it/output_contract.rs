@@ -144,6 +144,26 @@ fn text<T: Serialize>(home: &TempHome, value: &T) -> String {
         .replace(&home.path().display().to_string(), "/home/user")
 }
 
+/// The fields that only exist when a model was priced as another version, which the sessions of
+/// [`setup`] are with an entry for `claude-test` (their model is `claude-test-1`).
+#[test]
+fn the_json_of_a_cost_priced_as_another_version_keeps_its_shape() {
+    let (home, ctx) = setup();
+    home.write(
+        ".config/agentlens/prices.json",
+        r#"{"claude-test": {"input": 1, "output": 2}}"#,
+    );
+    insta::with_settings!({
+        description => "A change here changes the CLI JSON, the MCP results and the application: review it as a decision about compatibility (see the top of tests/it/output_contract.rs).",
+        omit_expression => true,
+    }, {
+        insta::assert_snapshot!(
+            "cost_priced_as",
+            text(&home, &api::cost(&ctx, &claude(), "session", None, &[]).unwrap())
+        );
+    });
+}
+
 #[test]
 fn the_json_of_every_analysis_keeps_its_shape() {
     let (home, ctx) = setup();

@@ -55,6 +55,10 @@ pub struct CostRow {
     /// `total_usd` per pull request; `None` as `usd_per_commit`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub usd_per_pull_request: Option<f64>,
+    /// Models of the row whose computed cost used the price of another version, each with the key
+    /// of that price ([`PriceTable::lookup_match`]).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub priced_as: BTreeMap<String, String>,
 }
 
 /// `usd` divided by `count`: unknown when nothing was delivered or the cost is unknown.
@@ -162,6 +166,7 @@ impl CostRow {
         self.unpriced_requests += other.unpriced_requests;
         self.premium_requests += other.premium_requests;
         self.ai_credits += other.ai_credits;
+        self.priced_as.extend(other.priced_as.clone());
     }
 }
 
@@ -172,9 +177,21 @@ pub struct CostReport {
     pub total: CostRow,
     /// Models with unpriced requests and how many.
     pub unpriced_models: BTreeMap<String, u64>,
+    /// Models whose computed cost used the price of another version.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub priced_as_models: BTreeMap<String, PricedAs>,
     /// One row per session; only filled when grouped by session.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sessions: Vec<SessionCost>,
+}
+
+/// The price another version's model was computed with.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PricedAs {
+    /// The key of the price table that matched.
+    pub priced_as: String,
+    /// Requests with a computed cost; one with a reported cost does not count.
+    pub requests: u64,
 }
 
 /// What one session cost.
@@ -226,6 +243,9 @@ pub struct SessionCost {
     /// `total_usd` per pull request; `None` as `usd_per_commit`.
     #[serde(default)]
     pub usd_per_pull_request: Option<f64>,
+    /// As [`CostRow::priced_as`].
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub priced_as: BTreeMap<String, String>,
 }
 
 /// What a session delivered: its commits and pull requests.
@@ -394,6 +414,7 @@ pub fn by_model(sessions: &[SessionEvents], prices: &PriceTable) -> CostReport {
 pub fn analyze(sessions: &[SessionEvents], prices: &PriceTable, group: Grouping) -> CostReport {
     let mut rows: BTreeMap<String, CostRow> = BTreeMap::new();
     let mut unpriced: BTreeMap<String, u64> = BTreeMap::new();
+    let mut priced_as: BTreeMap<String, PricedAs> = BTreeMap::new();
     let mut per_session: Vec<SessionCost> = Vec::new();
     let mut outcomes: BTreeMap<String, OutcomeSum> = BTreeMap::new();
     for se in sessions {
@@ -427,6 +448,22 @@ pub fn analyze(sessions: &[SessionEvents], prices: &PriceTable, group: Grouping)
             let mut usage = u.clone();
             usage.model = Some(model.clone());
             let cost = prices.cost(&usage);
+            // Only a computed cost came from the table: a reported one is never marked.
+            let other_version = cost
+                .filter(|c| !c.measured)
+                .and_then(|_| prices.lookup_match(&model))
+                .filter(|m| m.other_version)
+                .map(|m| m.key.to_owned());
+            if let Some(as_key) = &other_version {
+                row.priced_as.insert(model.clone(), as_key.clone());
+                priced_as
+                    .entry(model.clone())
+                    .or_insert_with(|| PricedAs {
+                        priced_as: as_key.clone(),
+                        requests: 0,
+                    })
+                    .requests += 1;
+            }
             match &cost {
                 Some(c) if c.measured => row.measured_usd += c.usd,
                 Some(c) => row.estimated_usd += c.usd,
@@ -436,6 +473,9 @@ pub fn analyze(sessions: &[SessionEvents], prices: &PriceTable, group: Grouping)
                 }
             }
             if let Some(sc) = sc.as_mut() {
+                if let Some(as_key) = other_version {
+                    sc.priced_as.insert(model.clone(), as_key);
+                }
                 models.insert(model);
                 sc.requests += 1;
                 sc.input += u.input;
@@ -508,6 +548,7 @@ pub fn analyze(sessions: &[SessionEvents], prices: &PriceTable, group: Grouping)
         rows,
         total,
         unpriced_models: unpriced,
+        priced_as_models: priced_as,
         sessions: per_session,
     }
 }
@@ -545,6 +586,7 @@ fn session_cost(se: &SessionEvents) -> SessionCost {
         outcome_measured: outcome.is_some_and(|o| o.measured),
         usd_per_commit: None,
         usd_per_pull_request: None,
+        priced_as: BTreeMap::new(),
     }
 }
 
@@ -699,6 +741,93 @@ mod tests {
         let se = session(vec![credits("mystery", Some(2.0))]);
         let r = analyze(&[se], &PriceTable::bundled(), Grouping::Session);
         assert!((r.sessions[0].ai_credits - 2.0).abs() < 1e-9);
+    }
+
+    /// Not the bundled table: a refresh of it would change what these ids match.
+    fn family_table() -> PriceTable {
+        PriceTable::parse(
+            r#"{"claude-opus-5":{"input":5,"output":25},
+                "claude-opus-5-5":{"input":4,"output":20}}"#,
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn computed_requests_of_another_version_are_named_in_the_report_rows_total_and_sessions() {
+        let at = |model: &str, cost| usage(Some(model), 1_000_000, 0, cost);
+        let mut a = session(vec![
+            at("claude-opus-5-9", None),
+            at("claude-opus-5-9", None),
+            at("claude-opus-5-9", Some(1.0)), // reported: not counted
+            at("claude-opus-5-5", None),
+        ]);
+        a.session.project_dir = Some("/a".into());
+        let mut b = SessionEvents::new(Session::new("b", Source::ClaudeCode));
+        b.session.project_dir = Some("/b".into());
+        b.push(None, at("claude-opus-5-8", None));
+        let mut c = SessionEvents::new(Session::new("c", Source::OpenCode));
+        c.session.project_dir = Some("/c".into());
+        c.push(None, at("claude-opus-5-7", Some(2.0)));
+        let sessions = [a, b, c];
+        let both = BTreeMap::from([
+            ("claude-opus-5-8".to_owned(), "claude-opus-5".to_owned()),
+            ("claude-opus-5-9".to_owned(), "claude-opus-5".to_owned()),
+        ]);
+        let one = |m: &str| BTreeMap::from([(m.to_owned(), "claude-opus-5".to_owned())]);
+        for group in [
+            Grouping::Model,
+            Grouping::Project,
+            Grouping::Branch,
+            Grouping::Issue,
+            Grouping::Session,
+        ] {
+            let r = analyze(&sessions, &family_table(), group);
+            let counts: Vec<(&str, &str, u64)> = r
+                .priced_as_models
+                .iter()
+                .map(|(m, p)| (m.as_str(), p.priced_as.as_str(), p.requests))
+                .collect();
+            assert_eq!(
+                counts,
+                [
+                    ("claude-opus-5-8", "claude-opus-5", 1),
+                    ("claude-opus-5-9", "claude-opus-5", 2)
+                ],
+                "{group:?}"
+            );
+            assert_eq!(r.total.priced_as, both, "{group:?}");
+        }
+        let projects = analyze(&sessions, &family_table(), Grouping::Project);
+        let row = |key: &str| {
+            &projects
+                .rows
+                .iter()
+                .find(|r| r.key == key)
+                .unwrap()
+                .priced_as
+        };
+        assert_eq!(*row("/a"), one("claude-opus-5-9"));
+        assert_eq!(*row("/b"), one("claude-opus-5-8"));
+        assert!(row("/c").is_empty(), "only a reported cost");
+        let r = analyze(&sessions, &family_table(), Grouping::Session);
+        let of = |id: &str| {
+            &r.sessions
+                .iter()
+                .find(|s| s.session == id)
+                .unwrap()
+                .priced_as
+        };
+        assert_eq!(*of("s"), one("claude-opus-5-9"));
+        assert_eq!(*of("b"), one("claude-opus-5-8"));
+        assert!(of("c").is_empty());
+    }
+
+    #[test]
+    fn the_fields_of_another_version_are_absent_when_there_is_none() {
+        let se = session(vec![usage(Some("claude-opus-5-5"), 1_000, 0, None)]);
+        let r = analyze(&[se], &family_table(), Grouping::Session);
+        let json = serde_json::to_string(&r).unwrap();
+        assert!(!json.contains("priced_as"), "{json}");
     }
 
     #[test]

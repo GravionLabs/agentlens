@@ -842,6 +842,50 @@ fn cost_lists_models_without_a_price_instead_of_guessing() {
 }
 
 #[test]
+fn cost_says_when_a_model_was_priced_as_another_version() {
+    // `claude-test-1` reads as version 1 of `claude-test`; an entry of its own is not marked.
+    let home = home_with_context();
+    let file = price_file(&home);
+    let line = "Priced as another version: claude-test-1 as claude-test (3 requests).";
+    let v = json(
+        agentlens(&home)
+            .args(["cost", "--format", "json", "--prices"])
+            .arg(&file),
+    );
+    assert_eq!(
+        v["priced_as_models"]["claude-test-1"],
+        serde_json::json!({"priced_as": "claude-test", "requests": 3})
+    );
+    assert_eq!(v["rows"][0]["priced_as"]["claude-test-1"], "claude-test");
+    assert_eq!(v["total"]["priced_as"]["claude-test-1"], "claude-test");
+    for by in ["model", "project", "branch", "issue", "session"] {
+        agentlens(&home)
+            .args(["cost", "--by", by, "--prices"])
+            .arg(&file)
+            .assert()
+            .success()
+            .stdout(predicate::str::contains(line))
+            .stdout(predicate::str::contains("~$0.00 (priced as claude-test)"));
+    }
+    agentlens(&home)
+        .args(["cost", "--what-if", "claude-test", "--prices"])
+        .arg(&file)
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("(priced as claude-test)").count(4));
+
+    let exact = home.path().join("exact.json");
+    fs::write(&exact, r#"{"claude-test-1":{"input":1,"output":2}}"#).unwrap();
+    agentlens(&home)
+        .args(["cost", "--prices"])
+        .arg(&exact)
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("(priced as").not())
+        .stdout(predicate::str::contains("Priced as another version").not());
+}
+
+#[test]
 fn cost_csv_and_a_broken_price_file() {
     let home = home_with_context();
     let file = price_file(&home);

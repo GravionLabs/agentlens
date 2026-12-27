@@ -459,6 +459,8 @@ export interface CostRow {
   /** Cost per commit; absent without a commit or without a price (n/a, never 0). */
   usd_per_commit?: number | null;
   usd_per_pull_request?: number | null;
+  /** Models whose computed cost used another version's price, with its key; absent without one. */
+  priced_as?: Record<string, string>;
 }
 
 export interface WhatIfRow {
@@ -524,6 +526,8 @@ export interface SessionCost {
   outcome_measured: boolean;
   usd_per_commit?: number | null;
   usd_per_pull_request?: number | null;
+  /** As `CostRow.priced_as`. */
+  priced_as?: Record<string, string>;
 }
 
 export interface CostData {
@@ -531,6 +535,8 @@ export interface CostData {
     rows: CostRow[];
     total: CostRow;
     unpriced_models: Record<string, number>;
+    /** Absent when no computed cost used another version's price. */
+    priced_as_models?: Record<string, { priced_as: string; requests: number }>;
     /** Only with `by: "session"`. */
     sessions?: SessionCost[];
   };

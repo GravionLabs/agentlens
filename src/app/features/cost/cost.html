@@ -156,6 +156,9 @@
       }
     </p>
   }
+  @if (pricedAs().length > 0) {
+    <p class="muted">Priced as another version: {{ pricedAs().join(", ") }}.</p>
+  }
   @if (unpriced().length > 0) {
     <p class="muted">
       No price for: {{ unpriced().join(", ") }}. Add prices to ~/.config/agentlens/prices.json (per
