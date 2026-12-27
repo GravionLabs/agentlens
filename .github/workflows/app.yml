@@ -2,7 +2,9 @@ name: App
 
 # Checks for the desktop application. On pull requests the `changes` job decides
 # from the diff whether the frontend, the Tauri crate or this workflow changed
-# (scripts/app-changes.mjs), and whether the Windows installer did;
+# (scripts/app-changes.mjs), and whether the Windows installer did. A push to a
+# release branch follows the same list, compared with the newest ancestor whose
+# run here ended green; a push to main and a run by hand run everything;
 # the `app` job always runs last and is the single check to require on a branch
 # (it is green when the checks passed or were skipped for lack of app changes).
 # The rulesets `main` and `release` (`release/**`) require it.
@@ -25,6 +27,9 @@ jobs:
   changes:
     name: changes (app files)
     runs-on: ubuntu-24.04
+    permissions:
+      actions: read # the runs of the branch, for the last green one
+      contents: read
     outputs:
       app: ${{ steps.diff.outputs.app }}
       windows: ${{ steps.diff.outputs.windows }}
@@ -36,6 +41,8 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
           HEAD_REF: ${{ github.head_ref }}
+          REF: ${{ github.ref }}
+          GH_TOKEN: ${{ github.token }}
         # bash has pipefail: a failed script fails the job, and with it `app`.
         shell: bash
         run: node scripts/app-changes.mjs | tee -a "$GITHUB_OUTPUT"

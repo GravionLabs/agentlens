@@ -1,10 +1,11 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { lastGreen } from "../../scripts/app-changes.mjs";
 
-/** The `changes` job of app.yml decides with scripts/app-changes.mjs which jobs a run needs (#766). */
+/** The `changes` job of app.yml decides with scripts/app-changes.mjs which jobs a run needs (#766, #767). */
 const root = resolve(__dirname, "../..");
 const script = join(root, "scripts/app-changes.mjs");
 const workflow = (name: string) => readFileSync(join(root, ".github/workflows", name), "utf8");
@@ -107,12 +108,94 @@ describe("the jobs of a pull request", () => {
   });
 });
 
+describe("the jobs of a push to release/next (#767)", () => {
+  const green = (head_sha: string, event = "push", head_branch = "release/next") => ({
+    conclusion: "success",
+    event,
+    head_branch,
+    head_sha,
+  });
+
+  /** The jobs of a push of HEAD; `runs`: what `gh` answers, undefined when it fails. */
+  const push = ({ run }: ReturnType<typeof repository>, runs?: object[]) => {
+    const bin = mkdtempSync(join(tmpdir(), "agentlens-gh-"));
+    dirs.push(bin);
+    writeFileSync(join(bin, "answer"), JSON.stringify({ workflow_runs: runs }));
+    writeFileSync(
+      join(bin, "gh"),
+      runs ? `#!/bin/sh\ncat '${join(bin, "answer")}'\n` : "#!/bin/sh\nexit 1\n",
+    );
+    chmodSync(join(bin, "gh"), 0o755);
+    return run({
+      EVENT: "push",
+      REF: "refs/heads/release/next",
+      GITHUB_REPOSITORY: "GravionLabs/agentlens",
+      PATH: `${bin}:${process.env["PATH"]}`,
+    });
+  };
+
+  it("test a change whose own run was cancelled: the difference starts at the last green commit", () => {
+    const repo = repository();
+    const tested = repo.commit({ "docs/a.md": "1" });
+    repo.commit({ "src/app/app.ts": "changed, its run was cancelled" });
+    repo.commit({ "docs/a.md": "2" });
+    expect(push(repo, [green(tested)])).toEqual({ app: "true", windows: "false" });
+  });
+
+  it("leave the app out when only other files changed since the last green commit", () => {
+    const repo = repository();
+    repo.commit({ "src/app/app.ts": "1" });
+    const tested = repo.commit({ "docs/a.md": "1" });
+    repo.commit({ "docs/a.md": "2" });
+    repo.commit({ "raycast/src/agentlens.ts": "1", "src-tauri-notes.md": "1" });
+    expect(push(repo, [green(tested)])).toEqual({ app: "false", windows: "false" });
+  });
+
+  it("test the app when it was moved away", () => {
+    const repo = repository();
+    const tested = repo.commit({ "src/app/app.ts": "a file that only moves" });
+    repo.git("mv", "src/app/app.ts", "app.ts");
+    repo.commit({});
+    expect(push(repo, [green(tested)])["app"]).toBe("true");
+  });
+
+  it("are all of them without a green ancestor, or when the runs cannot be read", () => {
+    const repo = repository();
+    const { git, commit } = repo;
+    git("checkout", "-qb", "elsewhere");
+    const other = commit({ "docs/b.md": "1" });
+    git("checkout", "-q", "next");
+    commit({ "docs/a.md": "1" });
+    expect(push(repo, [green(other)])["app"]).toBe("true");
+    expect(push(repo, [])["app"]).toBe("true");
+    expect(push(repo, undefined)["app"]).toBe("true");
+  });
+
+  it("take the newest green push or run by hand of the same branch", () => {
+    const commits = ["e", "d", "c", "b", "a"];
+    const start = (...runs: ReturnType<typeof green>[]) => lastGreen(runs, commits, "release/next");
+    expect(start(green("a"), green("c"), green("b"))).toBe("c");
+    expect(start(green("a"), green("b", "workflow_dispatch"))).toBe("b");
+    expect(start(green("a"), { ...green("d"), conclusion: "cancelled" })).toBe("a");
+    // The release pull request compares with main.
+    expect(start(green("a"), green("d", "pull_request"))).toBe("a");
+    expect(start(green("a"), green("d", "push", "release/0.9"))).toBe("a");
+    expect(start(green("x"))).toBeUndefined();
+  });
+});
+
 describe("the jobs of the other events", () => {
-  it("are all of them for a run by hand, and never the installer for a push", () => {
+  it("are all of them for a run by hand, and those of the app for a push to main", () => {
     const { commit, run } = repository();
     commit({ "src-tauri/windows/hooks.nsh": "x" });
-    expect(run({ EVENT: "workflow_dispatch" })).toEqual({ app: "true", windows: "true" });
-    expect(run({ EVENT: "push" })).toEqual({ app: "true", windows: "false" });
+    expect(run({ EVENT: "workflow_dispatch", REF: "refs/heads/release/next" })).toEqual({
+      app: "true",
+      windows: "true",
+    });
+    expect(run({ EVENT: "push", REF: "refs/heads/main" })).toEqual({
+      app: "true",
+      windows: "false",
+    });
   });
 });
 
