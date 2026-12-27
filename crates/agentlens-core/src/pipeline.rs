@@ -379,7 +379,7 @@ pub fn flow_run(
     }
     retain_roles(&mut sessions, roles);
     FlowRun {
-        growth: flow::growth(&sessions),
+        growth: flow::growth(&sessions, prices),
         tool_errors: flow::errors(&sessions),
         hooks: flow::hooks(&sessions),
         calls: crate::analyzers::calls::call_graph(&sessions, prices),

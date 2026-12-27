@@ -6,6 +6,7 @@
 //! stops further requests; it never aborts a scan.
 
 use std::collections::BTreeMap;
+use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -145,8 +146,16 @@ impl ExactTokens {
         self.state.lock().unwrap_or_else(|e| e.into_inner())
     }
 
+    /// The lowercase hex SHA-256 of the text. Existing cache files are keyed by
+    /// it, so another form would send every text to the API again.
     fn key(text: &str) -> String {
-        format!("{:x}", Sha256::digest(text.as_bytes()))
+        Sha256::digest(text.as_bytes())
+            .iter()
+            .fold(String::with_capacity(64), |mut key, byte| {
+                // Writing to a String cannot fail.
+                let _ = write!(key, "{byte:02x}");
+                key
+            })
     }
 
     fn request(&self, text: &str) -> Result<u64, String> {
@@ -340,6 +349,29 @@ mod tests {
         assert_eq!(again.count("same"), Tokens::measured(7));
         assert_eq!(again.api_calls(), 0);
         assert_eq!(m.hits.load(Ordering::SeqCst), 1);
+    }
+
+    /// The SHA-256 of "abc" (FIPS 180-2). It has bytes below 0x10, so a lost
+    /// leading zero shows.
+    const ABC_KEY: &str = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+
+    #[test]
+    fn the_key_is_the_lowercase_hex_sha256_of_the_text() {
+        assert_eq!(ExactTokens::key("abc"), ABC_KEY);
+    }
+
+    #[test]
+    fn a_cache_file_of_an_earlier_run_is_still_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("m.json");
+        fs::write(
+            &file,
+            format!(r#"{{"version":1,"counts":{{"{ABC_KEY}":11}}}}"#),
+        )
+        .unwrap();
+        let e = exact("http://127.0.0.1:1", Some(file));
+        assert_eq!(e.count("abc"), Tokens::measured(11));
+        assert_eq!(e.api_calls(), 0);
     }
 
     #[test]

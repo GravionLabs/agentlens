@@ -206,7 +206,7 @@ pub fn hygiene_saving(sessions: &[SessionEvents], prices: &PriceTable) -> Contex
         .enumerate()
         .map(|(i, se)| ((se.session.source, se.session.id.as_str()), i))
         .collect();
-    for g in flow::growth(sessions).sessions {
+    for g in flow::growth(sessions, prices).sessions {
         let compactions = g.compactions.len();
         let Some(&i) = index.get(&(g.source, g.session.as_str())) else {
             continue;

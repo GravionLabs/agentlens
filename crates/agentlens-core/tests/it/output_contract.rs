@@ -95,6 +95,12 @@ fn setup() -> (TempHome, Context) {
             ),
         );
     }
+    // The made-up model of the fixtures has no bundled context window; the user file gives it one
+    // and no price, so that the session near the limit is flagged and the model stays unpriced.
+    home.write(
+        ".config/agentlens/prices.json",
+        r#"{"claude-test": {"context_window": 200000}}"#,
+    );
     home.write(
         ".claude/agents/reviewer.md",
         "---\nname: reviewer\ndescription: Reviews code\n---\nbody",

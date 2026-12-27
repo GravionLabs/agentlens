@@ -26,7 +26,8 @@ enum Hy {
 /// documented window is 200,000 tokens.
 fn hygiene_prices() -> PriceTable {
     PriceTable::parse(
-        r#"{"claude-h": {"input": 2.0, "output": 10.0, "cache_write": 2.5, "cache_read": 0.1}}"#,
+        r#"{"claude-h": {"input": 2.0, "output": 10.0, "cache_write": 2.5, "cache_read": 0.1,
+            "context_window": 200000}}"#,
     )
     .unwrap()
 }

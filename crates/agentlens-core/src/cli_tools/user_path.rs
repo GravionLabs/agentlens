@@ -362,8 +362,10 @@ pub mod registry {
     /// The UTF-16 bytes of a string value, up to the first NUL.
     pub fn decode(bytes: &[u8]) -> io::Result<String> {
         let units: Vec<u16> = bytes
-            .chunks_exact(2)
-            .map(|c| u16::from_le_bytes([c[0], c[1]]))
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|&unit| u16::from_le_bytes(unit))
             .take_while(|&u| u != 0)
             .collect();
         String::from_utf16(&units).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
@@ -495,6 +497,18 @@ pub mod registry {
                 std::fs::write(bin.join(format!("{name}.exe")), "binary").unwrap();
             }
             (dir, bin)
+        }
+
+        #[test]
+        fn decodes_up_to_the_first_nul_and_ignores_an_odd_last_byte() {
+            // With a NUL terminator, and nothing behind it.
+            assert_eq!(decode(b"a\0b\0\0\0").unwrap(), "ab");
+            assert_eq!(decode(b"a\0\0\0b\0").unwrap(), "a");
+            // Without one.
+            assert_eq!(decode(b"a\0b\0").unwrap(), "ab");
+            // An odd number of bytes.
+            assert_eq!(decode(b"a\0b\0c").unwrap(), "ab");
+            assert_eq!(decode(b"a").unwrap(), "");
         }
 
         #[test]

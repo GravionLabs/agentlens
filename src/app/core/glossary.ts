@@ -335,7 +335,7 @@ export const GLOSSARY: GlossaryEntry[] = [
     term: "Near limit",
     group: "Flow",
     short: "At least 90% of the model's context window.",
-    long: "Of the model's documented window, or, if the window does not fit the data, of the largest size at which that model was compacted.",
+    long: "Of the model's context window: the documented window of the model (from the vendor's model overview), or the context_window that ~/.config/agentlens/prices.json gives for it. Without such a window, or if it does not fit the data, of the largest size at which that model was compacted; a model with neither is never flagged.",
   },
   {
     id: "compaction",
