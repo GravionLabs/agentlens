@@ -42,6 +42,7 @@ Integration tests are one binary per crate: a new test is a module in `tests/it/
 - Before changing `.github/` or a dependency version, read `docs/agents-md-refs/workflows.md`.
 - Before changing the release build, `GitVersion.yml` or a version number, or before a release, read `docs/agents-md-refs/release.md`.
 - Before changing `docs/` or `site/`, read `docs/agents-md-refs/docs-site.md`.
+- Before changing `raycast/`, read `docs/adr/0010-raycast-extension.md`.
 
 ## Adding a rule
 
