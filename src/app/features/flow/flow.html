@@ -29,9 +29,10 @@
         <ng-template hxTabContent>
           <p class="muted">
             Context size = input + cache of main-agent requests (measured), sorted by peak. “Near
-            limit” means at least 90% of the model's documented window, or of the largest size at
-            which that model was compacted if the window does not fit. Files are the distinct files
-            a session wrote and read; “~” marks a count from tool calls (at least that many).
+            limit” means at least 90% of the model's context window (documented, or set in
+            prices.json), or of the largest size at which that model was compacted if it has no
+            window or the window does not fit. Files are the distinct files a session wrote and
+            read; “~” marks a count from tool calls (at least that many).
           </p>
           <hx-data-table
             [value]="growth()"

@@ -1,8 +1,9 @@
-//! Model prices and the cost of a request (ADR 0002).
+//! Model prices and the cost of a request (ADR 0002), and the context windows of models.
 //!
 //! The bundled table only holds prices that were checked against the vendor's
 //! price list; a user file can override or extend it. Models without a price
-//! stay unpriced, nothing is guessed.
+//! stay unpriced, nothing is guessed. The context windows are a second table with the same prefix
+//! rule, bundled in `windows.json` and extended by the `context_window` field of the user file.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -15,6 +16,20 @@ use crate::inventory::config_home;
 use crate::model::Usage;
 
 const BUNDLED: &str = include_str!("../assets/prices.json");
+const BUNDLED_WINDOWS: &str = include_str!("../assets/windows.json");
+
+/// The field of an entry that holds the context window of the model, in tokens.
+const WINDOW_FIELD: &str = "context_window";
+
+/// The fields that make an entry a price: an entry with none of them only states a window.
+const PRICE_FIELDS: &[&str] = &[
+    "input",
+    "output",
+    "cache_write",
+    "cache_write_1h",
+    "cache_read",
+    "above",
+];
 
 /// Prices in USD per million tokens.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -85,6 +100,8 @@ pub struct RequestCost {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct PriceTable {
     entries: BTreeMap<String, Price>,
+    /// Context windows in tokens, apart from the prices: an entry for one does not touch the other.
+    windows: BTreeMap<String, u64>,
 }
 
 /// `Claude-Sonnet-4.6` and `claude-sonnet-4-6` name the same model.
@@ -92,28 +109,52 @@ pub(crate) fn normalize(model: &str) -> String {
     model.trim().to_lowercase().replace('.', "-")
 }
 
+/// The value of the longest key that is a prefix of the model id.
+fn longest_prefix<'a, T>(table: &'a BTreeMap<String, T>, model: &str) -> Option<&'a T> {
+    let model = normalize(model);
+    table
+        .iter()
+        .filter(|(prefix, _)| model.starts_with(prefix.as_str()))
+        .max_by_key(|(prefix, _)| prefix.len())
+        .map(|(_, v)| v)
+}
+
 impl PriceTable {
     pub fn bundled() -> PriceTable {
-        PriceTable::parse(BUNDLED).expect("the bundled price table is valid")
+        let windows =
+            PriceTable::parse(BUNDLED_WINDOWS).expect("the bundled window table is valid");
+        PriceTable::parse(BUNDLED)
+            .expect("the bundled price table is valid")
+            .with_overrides(windows)
     }
 
     pub fn parse(text: &str) -> Result<PriceTable, String> {
         let raw: BTreeMap<String, Value> = serde_json::from_str(text).map_err(|e| e.to_string())?;
-        let mut entries = BTreeMap::new();
+        let mut table = PriceTable::default();
         for (key, value) in raw {
             if key.starts_with('_') {
                 continue;
             }
+            if let Some(window) = value.get(WINDOW_FIELD) {
+                let tokens = window.as_u64().filter(|w| *w > 0).ok_or_else(|| {
+                    format!("price `{key}`: `{WINDOW_FIELD}` must be a positive number of tokens")
+                })?;
+                table.windows.insert(normalize(&key), tokens);
+                if !PRICE_FIELDS.iter().any(|f| value.get(f).is_some()) {
+                    continue;
+                }
+            }
             let price: Price =
                 serde_json::from_value(value).map_err(|e| format!("price `{key}`: {e}"))?;
-            entries.insert(normalize(&key), price);
+            table.entries.insert(normalize(&key), price);
         }
-        Ok(PriceTable { entries })
+        Ok(table)
     }
 
-    /// Entries of `other` replace entries with the same key.
+    /// Prices and windows of `other` replace those with the same key.
     pub fn with_overrides(mut self, other: PriceTable) -> PriceTable {
         self.entries.extend(other.entries);
+        self.windows.extend(other.windows);
         self
     }
 
@@ -127,12 +168,12 @@ impl PriceTable {
 
     /// The entry with the longest key that is a prefix of the model id.
     pub fn lookup(&self, model: &str) -> Option<&Price> {
-        let model = normalize(model);
-        self.entries
-            .iter()
-            .filter(|(prefix, _)| model.starts_with(prefix.as_str()))
-            .max_by_key(|(prefix, _)| prefix.len())
-            .map(|(_, p)| p)
+        longest_prefix(&self.entries, model)
+    }
+
+    /// The context window in tokens of the longest key that is a prefix of the model id.
+    pub fn window(&self, model: &str) -> Option<u64> {
+        longest_prefix(&self.windows, model).copied()
     }
 
     /// The prices per token class (USD per million) that a request of `model` with `total_input`
@@ -261,6 +302,103 @@ mod tests {
                 "{key} lacks cache prices"
             );
         }
+    }
+
+    #[test]
+    fn bundled_windows_all_have_a_source_and_a_check_date() {
+        let raw: BTreeMap<String, Value> = serde_json::from_str(BUNDLED_WINDOWS).unwrap();
+        let mut listed = 0;
+        for (key, v) in raw.iter().filter(|(k, _)| !k.starts_with('_')) {
+            let text = |field: &str| v.get(field).and_then(Value::as_str).unwrap_or("");
+            assert!(
+                text("source").starts_with("https://"),
+                "{key} has no source"
+            );
+            assert!(text("checked").starts_with("20"), "{key} has no check date");
+            listed += 1;
+        }
+        let t = PriceTable::bundled();
+        assert_eq!(t.windows.len(), listed);
+        assert!(
+            !t.windows.contains_key("claude-"),
+            "no entry for every model"
+        );
+    }
+
+    #[test]
+    fn bundled_windows_are_per_model() {
+        let t = PriceTable::bundled();
+        for (model, window) in [
+            ("claude-opus-4-6", 1_000_000),
+            ("claude-opus-4-8", 1_000_000),
+            ("claude-opus-5-6", 1_000_000),
+            ("claude-sonnet-4.6", 1_000_000),
+            ("claude-sonnet-5-5", 1_000_000),
+            ("claude-haiku-5-5", 1_000_000),
+            ("claude-fable-5-2", 1_000_000),
+            ("claude-mythos-5", 1_000_000),
+            ("claude-opus-4-5-20251101", 200_000),
+            ("claude-opus-4-1", 200_000),
+            ("claude-opus-4-20250514", 200_000),
+            ("claude-sonnet-4-5", 200_000),
+            ("claude-sonnet-4-20250514", 200_000),
+            ("claude-haiku-4-5", 200_000),
+        ] {
+            assert_eq!(t.window(model), Some(window), "{model}");
+        }
+        for model in ["claude-test-1", "claude-3-5-haiku", "gpt-5"] {
+            assert_eq!(t.window(model), None, "{model}");
+        }
+    }
+
+    #[test]
+    fn a_user_file_sets_and_adds_windows_without_touching_prices() {
+        let dir = tempfile::tempdir().unwrap();
+        let env = Env::for_home(dir.path());
+        let file = user_file(&env);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(
+            &file,
+            r#"{"claude-sonnet-4-5": {"context_window": 1000000},
+                "My.Model": {"context_window": 128000},
+                "claude-opus-4-8": {"input": 1, "output": 2, "context_window": 300000},
+                "claude-haiku-4-5": {"input": 9, "output": 9}}"#,
+        )
+        .unwrap();
+        let t = load(&env, None).unwrap();
+        let bundled = PriceTable::bundled();
+        // A window alone keeps the bundled prices.
+        assert_eq!(t.window("claude-sonnet-4-5"), Some(1_000_000));
+        assert_eq!(
+            t.lookup("claude-sonnet-4-5"),
+            bundled.lookup("claude-sonnet-4-5")
+        );
+        // A model without a price gets a window and stays unpriced.
+        assert_eq!(t.window("my-model-v2"), Some(128_000));
+        assert!(t.lookup("my-model-v2").is_none());
+        // An entry with prices and a window sets both.
+        assert_eq!(t.window("claude-opus-4-8"), Some(300_000));
+        assert_eq!(t.lookup("claude-opus-4-8").unwrap().input, 1.0);
+        // An entry without the field leaves the bundled window.
+        assert_eq!(t.window("claude-haiku-4-5"), Some(200_000));
+        assert_eq!(t.lookup("claude-haiku-4-5").unwrap().input, 9.0);
+    }
+
+    #[test]
+    fn a_broken_window_is_a_warning_with_the_bundled_tables() {
+        let dir = tempfile::tempdir().unwrap();
+        let env = Env::for_home(dir.path());
+        let file = user_file(&env);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        for value in [r#""1M""#, "0", "-1", "1.5", "null"] {
+            std::fs::write(&file, format!(r#"{{"m": {{"context_window": {value}}}}}"#)).unwrap();
+            let (t, w) = load_or_bundled(&env, None);
+            assert_eq!(t, PriceTable::bundled(), "{value}");
+            assert!(w.unwrap().contains("context_window"), "{value}");
+        }
+        // Prices that are incomplete stay an error, with or without a window.
+        assert!(PriceTable::parse(r#"{"m":{"input":1,"context_window":5}}"#).is_err());
+        assert!(PriceTable::parse(r#"{"m":{}}"#).is_err());
     }
 
     #[test]

@@ -499,8 +499,10 @@ pub struct FlowData {
 
 pub fn flow(ctx: &Context, f: &Filters) -> Result<Answer<FlowData>, String> {
     let (filter, only) = f.resolve(Timestamp::now())?;
-    let prices = load_prices(ctx)?;
-    let run = pipeline::flow_run(&ctx.registry, &ctx.env, &filter, &only, &f.roles, &prices);
+    // A broken price file must not hide the flow: the bundled prices and windows are used.
+    let (prices, price_warning) = prices::load_or_bundled(&ctx.env, None);
+    let mut run = pipeline::flow_run(&ctx.registry, &ctx.env, &filter, &only, &f.roles, &prices);
+    run.errors.extend(price_warning);
     let data = FlowData {
         growth: run.growth,
         errors: run.tool_errors,
@@ -982,6 +984,26 @@ mod tests {
                 .any(|e| e.starts_with("cannot load prices: ")
                     && e.contains(&file.display().to_string())
                     && e.ends_with("; the bundled prices are used")),
+            "{:?}",
+            a.errors
+        );
+    }
+
+    #[test]
+    fn flow_does_not_fail_on_a_broken_price_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let ctx = Context {
+            env: Env::for_home(dir.path()),
+            registry: default_registry(),
+        };
+        let file = prices::user_file(&ctx.env);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, "{ nope").unwrap();
+        let a = flow(&ctx, &Filters::default()).expect("flow falls back to the bundled tables");
+        assert!(
+            a.errors
+                .iter()
+                .any(|e| e.starts_with("cannot load prices: ")),
             "{:?}",
             a.errors
         );

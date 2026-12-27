@@ -596,9 +596,36 @@ fn unused_days_are_counted_back_from_until_and_ignored_with_since() {
     );
 }
 
+/// [`home_with_context`] with a window of 200,000 tokens for its made-up model in the user file.
+fn home_with_context_and_window() -> TempDir {
+    let home = home_with_context();
+    user_prices(&home, r#"{"claude-test": {"context_window": 200000}}"#);
+    home
+}
+
+fn user_prices(home: &TempDir, text: &str) {
+    let file = home.path().join(".config/agentlens/prices.json");
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    fs::write(file, text).unwrap();
+}
+
+#[test]
+fn flow_goes_on_with_the_bundled_tables_when_the_price_file_is_broken() {
+    let home = home_with_context();
+    user_prices(&home, "{ nope");
+    for section in ["growth", "calls"] {
+        agentlens(&home)
+            .args(["flow", "--section", section])
+            .assert()
+            .success()
+            .stderr(predicate::str::contains("warning: cannot load prices"))
+            .stderr(predicate::str::contains("the bundled prices are used"));
+    }
+}
+
 #[test]
 fn flow_growth_reports_measured_context_sizes_and_compactions() {
-    let home = home_with_context();
+    let home = home_with_context_and_window();
     let v = json(agentlens(&home).args(["flow", "--section", "growth", "--format", "json"]));
     let g = &v["growth"]["sessions"][0];
     assert_eq!(g["requests"], 3);
@@ -617,7 +644,7 @@ fn flow_growth_reports_measured_context_sizes_and_compactions() {
 
 #[test]
 fn flow_csv_and_table_have_one_row_per_session() {
-    let home = home_with_context();
+    let home = home_with_context_and_window();
     let out = agentlens(&home)
         .args(["flow", "--section", "growth", "--format", "csv"])
         .assert()
