@@ -1,8 +1,8 @@
 <section class="view">
   <app-page-header
-    exportView="flow"
-    [exportFormats]="['json', 'csv']"
-    [exportOptions]="{ section: tab() }"
+    [exportView]="exported().view"
+    [exportFormats]="exported().formats"
+    [exportOptions]="exported().options"
     title="Flow"
     summary="How sessions unfold: context growth, tool errors, permission waits and agent calls."
   >
@@ -215,6 +215,15 @@
               <span [class.est]="row.estimated">{{ usd(row.cost, row.estimated) }}</span>
             </ng-template>
           </hx-data-table>
+        </ng-template>
+      </hx-tab-panel>
+      <hx-tab-panel value="tree">
+        <ng-template hxTabContent>
+          <p class="muted">
+            Which agent or skill started which in one session. The figures of a row are its own,
+            without those of the runs below it. A <span class="est">~</span> marks an estimate.
+          </p>
+          <app-call-tree />
         </ng-template>
       </hx-tab-panel>
     </hx-tab-panels>

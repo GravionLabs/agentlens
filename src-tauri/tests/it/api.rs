@@ -305,6 +305,34 @@ fn resources_setup() -> (TempDir, Context) {
 }
 
 #[test]
+fn the_call_tree_exports_as_the_cli_writes_it_and_only_as_json() {
+    let (_dir, ctx) = call_tree_setup();
+    let options = ExportOptions {
+        source: Some("claude-code".into()),
+        session: Some("main".into()),
+        ..ExportOptions::default()
+    };
+    let file = api::export(&ctx, "call-tree", "json", &claude(), &options).unwrap();
+    let tree = api::call_tree(&ctx, &claude(), "claude-code", "main").unwrap();
+    // What `flow --section calls --session main --format json` prints.
+    let cli = serde_json::to_string_pretty(&serde_json::json!({ "call_tree": tree.data })).unwrap();
+    assert_eq!(file.content, cli);
+    assert!(file.suggested_name.starts_with("agentlens-call-tree-"));
+
+    let err = api::export(&ctx, "call-tree", "csv", &claude(), &options).unwrap_err();
+    assert!(err.contains("cannot be exported as CSV"), "{err}");
+    let none = ExportOptions::default();
+    let err = api::export(&ctx, "call-tree", "json", &claude(), &none).unwrap_err();
+    assert!(err.contains("choose a session"), "{err}");
+    let gone = ExportOptions {
+        session: Some("gone".into()),
+        ..options
+    };
+    let err = api::export(&ctx, "call-tree", "json", &claude(), &gone).unwrap_err();
+    assert!(err.contains("not found"), "{err}");
+}
+
+#[test]
 fn resources_group_as_asked_and_export_as_json_and_csv() {
     let (_dir, ctx) = resources_setup();
     let by_session = api::resources(&ctx, &claude(), "session", 10).unwrap();

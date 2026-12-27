@@ -1,0 +1,70 @@
+<app-status
+  [loading]="list.isLoading()"
+  [error]="list.error()"
+  [errors]="listed()?.errors ?? []"
+  (retry)="list.reload()"
+/>
+@if (sessions().length > 0) {
+  <div class="pick">
+    <hx-field label="Session">
+      <hx-select
+        fluid
+        [filter]="sessions().length >= 10"
+        [options]="sessions()"
+        [optionLabel]="describe"
+        [optionValue]="key"
+        [value]="current()"
+        (valueChange)="choose($event)"
+      />
+    </hx-field>
+  </div>
+} @else if (listed()) {
+  <p class="muted">No sessions with requests for the selected filters.</p>
+}
+
+<app-status [loading]="res.isLoading()" [error]="res.error()" (retry)="res.reload()" />
+@if (tree(); as t) {
+  @if (noRuns()) {
+    <p class="muted">No agent runs in this session.</p>
+  }
+  @if (t.thinned_from) {
+    <p class="muted">
+      Thinned from {{ n(t.thinned_from) }} to {{ n(shownNodes()) }} nodes (agent runs and
+      compactions are kept).
+    </p>
+  }
+  @if (unknownCaller()) {
+    <p class="muted">
+      “Caller unknown” means the client did not record who started the run, so it is listed under
+      the main agent.
+    </p>
+  }
+  <hx-tree [value]="nodes()" ariaLabel="Call tree">
+    <ng-template hxTreeNode let-node>
+      <span class="row">
+        <span class="hx-tree-node-label">{{ node.label }}</span>
+        @if (node.data.kind) {
+          <span class="kind">{{ node.data.kind }}</span>
+        }
+        @if (node.data.callerUnknown) {
+          <span class="kind">(caller unknown)</span>
+        }
+        @if (node.data.figures; as f) {
+          <span class="figure">{{ f.model }}</span>
+          <span class="figure">{{ f.requests }} requests</span>
+          <span class="figure" [class.est]="f.tokensEstimated" [attr.title]="f.tokensTip"
+            >{{ f.tokens }} tokens</span
+          >
+          <span class="figure" [class.est]="f.costEstimated">cost {{ f.cost }}</span>
+          <span class="figure">duration {{ f.duration }}</span>
+        }
+        @for (d of node.data.details; track $index) {
+          <span class="figure">{{ d }}</span>
+        }
+        @if (node.data.estimate) {
+          <span class="figure est">{{ node.data.estimate }}</span>
+        }
+      </span>
+    </ng-template>
+  </hx-tree>
+}

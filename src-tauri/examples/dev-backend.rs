@@ -69,6 +69,7 @@ fn handle(ctx: &Context, command: &str, args: &Value) -> Result<String, String> 
         "resources" => json(api::resources(ctx, &filters, &text("by"), DEFAULT_TOP)),
         "sessions" => json(api::sessions(ctx, &filters)),
         "timeline" => json(api::timeline(ctx, &filters, &text("source"), &text("id"))),
+        "call_tree" => json(api::call_tree(ctx, &filters, &text("source"), &text("id"))),
         other => Err(format!("unknown command {other}")),
     }
 }

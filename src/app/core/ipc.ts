@@ -33,6 +33,7 @@ const SAMPLES: Record<string, () => Promise<{ default: unknown }>> = {
   compare: () => import("./samples/compare.json"),
   sessions: () => import("./samples/sessions.json"),
   timeline: () => import("./samples/timeline.json"),
+  call_tree: () => import("./samples/call_tree.json"),
 };
 
 /** Answers with the sample data; used when the page runs outside Tauri (`pnpm start`). */

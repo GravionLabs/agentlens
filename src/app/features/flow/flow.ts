@@ -1,6 +1,7 @@
 import { PageHeader } from "../../ui/page-header";
-import { ChangeDetectionStrategy, Component, computed, signal } from "@angular/core";
+import { ChangeDetectionStrategy, Component, computed, inject, signal } from "@angular/core";
 import { answerOf, analysis } from "../../core/analysis";
+import type { ExportFormat } from "../../core/export.service";
 import {
   bound,
   exactTokens,
@@ -18,6 +19,8 @@ import { HelpLink, termTitle } from "../../ui/help-link";
 import { nullsLast } from "../../ui/sort";
 import { Status } from "../../ui/status";
 import { Term } from "../../ui/term";
+import { CallTreeView } from "./call-tree";
+import { CallTreeSession } from "./call-tree-session";
 import {
   HxCell,
   HxColumnHeader,
@@ -31,14 +34,18 @@ import {
   type HxColumn,
 } from "@gravionlabs/helix-ui";
 
-type Tab = "growth" | "errors" | "hooks" | "calls";
+type Tab = "growth" | "errors" | "hooks" | "calls" | "tree";
 
 const TABS: { id: Tab; label: string }[] = [
   { id: "growth", label: "Context growth" },
   { id: "errors", label: "Tool errors" },
   { id: "hooks", label: "Hooks and permissions" },
   { id: "calls", label: "Calls" },
+  { id: "tree", label: "Call tree" },
 ];
+
+const FLOW_FORMATS: ExportFormat[] = ["json", "csv"];
+const TREE_FORMATS: ExportFormat[] = ["json"];
 
 /** An error row with its sortable rate next to it. */
 export interface ErrorView extends ToolErrors {
@@ -96,8 +103,10 @@ export function errorRate(t: ToolErrors): number | null {
     HxTabContent,
     HelpLink,
     Term,
+    CallTreeView,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  providers: [CallTreeSession],
   templateUrl: "./flow.html",
   styles: `
     .est {
@@ -124,6 +133,21 @@ export class Flow {
   protected readonly answer = computed(() => answerOf(this.res));
   protected readonly tab = signal<Tab>("growth");
   protected readonly tabs = TABS;
+  private readonly treeSession = inject(CallTreeSession);
+
+  /** The tree exports the shown session as JSON; the other tabs their table as JSON or CSV. */
+  protected readonly exported = computed(() => {
+    if (this.tab() !== "tree") {
+      return { view: "flow", formats: FLOW_FORMATS, options: { section: this.tab() } };
+    }
+    const shown = this.treeSession.shown();
+    return {
+      // Without a session there is nothing to export: no menu.
+      view: shown ? "call-tree" : undefined,
+      formats: TREE_FORMATS,
+      options: shown ? { source: shown.source, session: shown.id } : undefined,
+    };
+  });
 
   /** `hx-tabs` reports a plain string; only one of the offered tabs sets the signal. */
   protected selectTab(value: string | null): void {
