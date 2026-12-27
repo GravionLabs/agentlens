@@ -9,9 +9,6 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ### Documentation
 - ADR on the source of resource data (#707)
-- Build`.
-- Build` too (the change touches `docs/guide/sources.md`) |
-- **ui**: Page header and card come from helix-ui, the frame from /workbench (#711)
 
 
 ### Features
@@ -52,10 +49,6 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [0.19.0] — 2026-12-14
 
-### Documentation
-- Assemble`: built, links valid, app under `app/`.
-
-
 ### Features
 - **site**: Build the docs site with Astro Starlight and helix-starlight (#670) (#676)
 
@@ -81,15 +74,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - **updater**: Updates through helix-tauri and tauri-plugin-helix (#652) (#660)
 
 
-### Reverts
-- **theme**: Light/Dark/System through HxTheme.mode instead of HelixDark (#581) (#661)
-
-
 ## [0.17.0] — 2026-12-05
-
-### Bug Fixes
-- **analyzers**: Detail nodes in the call tree: skill loads, compactions, tool-call groups (#603) (#647)
-
 
 ### Features
 - **analyzers**: An AgentCall marker on the timeline (#389) (#642)
@@ -100,9 +85,6 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 
 ### Security
-- Renovate opens one grouped pull request on release/next (#640)
-- Renovate opens one grouped pull request on release/next (#640)
-- Renovate opens one grouped pull request on release/next (#640)
 - Renovate opens one grouped pull request on release/next (#640)
 
 
@@ -122,11 +104,6 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - **app**: The filter bar in the topbar looks cramped and clipped (#617) (#625)
 
 
-### Documentation
-- **analyzers**: A NoOutcome finding (#607) (#624)
-- **app**: An application icon that stays legible at small sizes (#629) (#630)
-
-
 ### Features
 - Sessions carry their commits and pull requests (#501) (#619)
 - The files touched per session as a scope signal (#503) (#620)
@@ -136,11 +113,6 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - **analyzers**: A NoOutcome finding (#607) (#624)
 - **analyzers**: ModelMix for models without a list price from measured AI credits (#605) (#626)
 - **app**: An application icon that stays legible at small sizes (#629) (#630)
-
-
-### Reverts
-- **deps**: Fix the Dependabot alerts and update Rust to 1.100 (#613) (#614)
-- A StuckSession finding (#502) (#621)
 
 
 ## [0.15.1] — 2026-12-03
@@ -157,58 +129,9 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - Renovate targets the default branch (#532)
 
 
-### Security
-- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
-- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
-- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
-- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
-- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
-- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
-- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
-- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
-- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
-- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
-- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
-- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
-- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
-- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
-- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
-- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
-- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
-- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
-- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
-- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
-- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
-- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
-- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
-- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
-- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
-- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
-- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
-- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
-- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
-- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
-- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
-- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
-- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
-- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
-- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
-- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
-- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
-- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
-- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
-- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
-- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
-- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
-- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
-- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
-- **deps**: 7-day minimum release age and actions pinned to commit SHAs (#532) (#533)
-
-
 ## [0.15.0] — 2026-11-27
 
 ### Bug Fixes
-- A CacheExpiry advice finding (#448) (#509)
 - Keep eslint off the vendored skills (#513)
 - **test**: Give the unused call of a skill-files test a fixed time window (#529) (#530)
 - **release**: Grant id-token and attestations permissions to tauri-app.yml (#527) (#528)
@@ -237,10 +160,6 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - **ui**: Toggles, tabs and row actions on hx-select-button, Helix tabs and hx-button (#553) (#567)
 - **cost**: The What if form as the Helix reference form (#554) (#568)
 - **styles**: No control look in styles.scss, font sizes on the type scale, no literal colors (#557) (#570)
-
-
-### Reverts
-- Project style guide on the Helix base guide, linked from AGENTS.md (#555) (#569)
 
 
 ## [0.14.0] — 2026-10-31
