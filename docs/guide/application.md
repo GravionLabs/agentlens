@@ -10,7 +10,7 @@ The sidebar lists the views in three groups, Data, Optimize and Analyze, followe
 | ---------- | ----------------------------------------------------------------------------- |
 | Sources    | which agents were found, where, and how many sessions and events were read    |
 | Timeline   | the context size of every request of one session                              |
-| Flow       | context growth, tool errors and retry loops, hooks and permission waits       |
+| Flow       | context growth, tool errors and retry loops, hooks, waits and agent calls     |
 | Skills     | uses and cost per skill, with a cost split chart                              |
 | Unused     | installed skills, agents and MCP servers nobody used, and their idle cost     |
 | Context    | what the clients add to every request, by owner or by project                 |
@@ -40,6 +40,10 @@ The [analyses](analyses.md) page explains what each one means.
 The Advice view opens with **Top tips**: one card per change that would save at least 0.5 % of the period's cost, in rank order. A card shows the headline, the saving (`~$` with its share of the cost, or the tokens when no prices are known), the confidence (measured, estimated or inferred, with a link to the glossary), the action and the targets with "+N more" when the list is cut. Where the client documents the syntax, a target lists ready steps (client, file and change) with a **Copy** button that puts the file and the change on the clipboard and shows "Copied" for two seconds; if the clipboard is refused, the text is shown selected instead. The application never writes the file itself. **See the finding** scrolls to the finding below. Findings under the threshold are counted in one line and stay listed below; without any tip the view says so.
 
 The Sources view shows the top tip in a card above the source cards (headline, saving and a link to the Advice view). It shows nothing when there is no tip, and stays silent when the tips fail; the error appears on the Advice view.
+
+### Flow: Calls
+
+The **Calls** tab of the Flow view shows which agent started which in the period: one row per relation, without a drawing. A row has the caller (**From**: the main agent or a role), the started role or forked skill (**To**), the number of runs and of sessions they occurred in, and the requests, tokens (input, cache read, cache write and output together) and cost of the started runs only. The rows come in the order of the command line, the most expensive first, and every column sorts. A `~` marks an estimate and `n/a` a cost without a known price. **Caller unknown** marks a relation whose client did not record who started the runs; they are listed under the main agent. **Export** on this tab writes the Flow analysis as JSON or the relations as CSV (the same columns as `agentlens flow --section calls --format csv`). A period without runs says "No agent runs in the period."
 
 ### Resources
 

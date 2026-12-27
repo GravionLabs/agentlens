@@ -1,6 +1,7 @@
 // The demo reports about sessions, tokens and money, all derived from `data.ts`.
 import type {
   CliTools,
+  CallEdge,
   CompareReport,
   CostData,
   CostRow,
@@ -151,26 +152,33 @@ export function flow(): FlowData {
           return { role, kind: own[0].run.kind, runs: own.length };
         }),
       ],
-      edges: roles.map((role) => {
-        const own = runs.filter((r) => r.run.role === role);
-        const u = own.reduce((t, r) => addUsage(t, agentUsage(r.run)), NO_USAGE);
-        return {
-          from: "main",
-          to: role,
-          linked: true,
-          runs: own.length,
-          sessions: new Set(own.map((r) => r.s.id)).size,
-          ...u,
-          measured: true,
-          usd_measured: sum(own, (r) =>
-            r.s.costMeasured ? cost(r.s.model, agentUsage(r.run)) : 0,
-          ),
-          usd_estimated: sum(own, (r) =>
-            r.s.costMeasured ? 0 : cost(r.s.model, agentUsage(r.run)),
-          ),
-          unpriced_requests: 0,
-        };
-      }),
+      // By cost, then runs: the order of the analysis.
+      edges: roles
+        .map((role): CallEdge => {
+          const own = runs.filter((r) => r.run.role === role);
+          const u = own.reduce((t, r) => addUsage(t, agentUsage(r.run)), NO_USAGE);
+          return {
+            from: "main",
+            to: role,
+            linked: true,
+            runs: own.length,
+            sessions: new Set(own.map((r) => r.s.id)).size,
+            ...u,
+            measured: true,
+            usd_measured: sum(own, (r) =>
+              r.s.costMeasured ? cost(r.s.model, agentUsage(r.run)) : 0,
+            ),
+            usd_estimated: sum(own, (r) =>
+              r.s.costMeasured ? 0 : cost(r.s.model, agentUsage(r.run)),
+            ),
+            unpriced_requests: 0,
+          };
+        })
+        .sort(
+          (a, b) =>
+            b.usd_measured + b.usd_estimated - (a.usd_measured + a.usd_estimated) ||
+            b.runs - a.runs,
+        ),
     },
   };
 }
