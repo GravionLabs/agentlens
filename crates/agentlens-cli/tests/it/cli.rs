@@ -865,7 +865,8 @@ fn cost_says_when_a_model_was_priced_as_another_version() {
             .assert()
             .success()
             .stdout(predicate::str::contains(line))
-            .stdout(predicate::str::contains("~$0.00 (priced as claude-test)"));
+            // The one row of the grouping and the total.
+            .stdout(predicate::str::contains("~$0.00 (priced as claude-test)").count(2));
     }
     agentlens(&home)
         .args(["cost", "--what-if", "claude-test", "--prices"])
