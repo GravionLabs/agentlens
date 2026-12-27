@@ -8,6 +8,7 @@ import type {
   ContextReport,
   CostData,
   EfficiencyReport,
+  FlowData,
   SessionSummary,
   SkillsData,
   SourceOverview,
@@ -71,6 +72,13 @@ describe("DemoIpc", () => {
     expect(unused.map((i) => i.name)).toEqual(["pdf-export", "legacy-deploy", "playwright"]);
     expect((await data<AdviceReport>("advice")).findings.length).toBeGreaterThan(0);
     expect((await data<TipsReport>("tips", { limit: 1 })).tips).toHaveLength(1);
+  });
+
+  it("lists the calls by cost, as the analysis does", async () => {
+    const { calls } = await data<FlowData>("flow");
+    const costs = calls.edges.map((e) => e.usd_measured + e.usd_estimated);
+    expect(costs.length).toBeGreaterThan(1);
+    expect(costs).toEqual([...costs].sort((a, b) => b - a));
   });
 
   it("agrees on the requests in the sessions, the cost and the comparison", async () => {

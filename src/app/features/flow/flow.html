@@ -4,11 +4,12 @@
     [exportFormats]="['json', 'csv']"
     [exportOptions]="{ section: tab() }"
     title="Flow"
-    summary="How sessions unfold: context growth, tool errors and permission waits."
+    summary="How sessions unfold: context growth, tool errors, permission waits and agent calls."
   >
     <p>
       Values come from what the clients report. A <span class="est">~</span> marks an estimate: a
-      <app-term id="files-touched">files touched</app-term> count taken from tool calls.
+      <app-term id="files-touched">files touched</app-term> count taken from tool calls, or tokens
+      and cost the client did not record.
     </p>
   </app-page-header>
   <app-status
@@ -175,6 +176,45 @@
           @for (n of unavailable(); track n) {
             <p class="muted">{{ n }}</p>
           }
+        </ng-template>
+      </hx-tab-panel>
+      <hx-tab-panel value="calls">
+        <ng-template hxTabContent>
+          <p class="muted">
+            Which agent or skill started which (the
+            <app-term id="call-graph">call graph</app-term>), by cost. The figures are those of the
+            started runs only. “Caller unknown” means the client did not record who started the
+            runs, so they are listed under the main agent.
+          </p>
+          <hx-data-table
+            [value]="calls()"
+            [sortFunction]="sort"
+            [columns]="callColumns"
+            [paginator]="calls().length > 25"
+            [rows]="25"
+            [rowsPerPageOptions]="[25, 'all']"
+            allLabel="Show all"
+            emptyMessage="No agent runs in the period."
+            ariaLabel="Agent calls"
+          >
+            <ng-template hxCell="from" let-row
+              >{{ row.from }}
+              @if (!row.linked) {
+                <span class="muted">(caller unknown)</span>
+              }
+            </ng-template>
+            <ng-template hxCell="runs" let-value="value">{{ n(value) }}</ng-template>
+            <ng-template hxCell="sessions" let-value="value">{{ n(value) }}</ng-template>
+            <ng-template hxCell="requests" let-value="value">{{ n(value) }}</ng-template>
+            <ng-template hxCell="total_tokens" let-row>
+              <span [class.est]="!row.measured" [attr.title]="tip(row.total_tokens)">{{
+                tokens(row.total_tokens, !row.measured)
+              }}</span>
+            </ng-template>
+            <ng-template hxCell="cost" let-row>
+              <span [class.est]="row.estimated">{{ usd(row.cost, row.estimated) }}</span>
+            </ng-template>
+          </hx-data-table>
         </ng-template>
       </hx-tab-panel>
     </hx-tab-panels>
