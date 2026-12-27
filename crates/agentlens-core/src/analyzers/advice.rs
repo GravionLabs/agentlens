@@ -728,7 +728,7 @@ pub fn hygiene_saving(sessions: &[SessionEvents], prices: &PriceTable) -> Contex
         .enumerate()
         .map(|(i, se)| ((se.session.source, se.session.id.as_str()), i))
         .collect();
-    for g in flow::growth(sessions).sessions {
+    for g in flow::growth(sessions, prices).sessions {
         let compactions = g.compactions.len();
         let Some(&i) = index.get(&(g.source, g.session.as_str())) else {
             continue;
@@ -5075,7 +5075,8 @@ mod tests {
     /// documented window is 200,000 tokens.
     fn hygiene_prices() -> PriceTable {
         PriceTable::parse(
-            r#"{"claude-h": {"input": 2.0, "output": 10.0, "cache_write": 2.5, "cache_read": 0.1}}"#,
+            r#"{"claude-h": {"input": 2.0, "output": 10.0, "cache_write": 2.5, "cache_read": 0.1,
+                "context_window": 200000}}"#,
         )
         .unwrap()
     }

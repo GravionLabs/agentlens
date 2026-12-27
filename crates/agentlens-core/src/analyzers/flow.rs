@@ -11,24 +11,16 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::model::{Event, EventKind, SessionEvents, Source, ToolStatus};
-
-/// Context windows by model-name prefix (vendor documentation, October 2026).
-/// Models that are not listed are never flagged.
-const WINDOWS: &[(&str, u64)] = &[("claude-", 200_000)];
+use crate::prices::PriceTable;
 
 /// A session is near the limit from this share of the window on.
 const NEAR_LIMIT_PERCENT: u64 = 90;
 
-/// The window of a model if it is known and consistent with what was seen: a
-/// request larger than the documented window means the session ran with a
-/// larger variant, so the limit is unknown.
-pub fn window_for(model: Option<&str>, peak: u64) -> Option<u64> {
-    let model = model?;
-    WINDOWS
-        .iter()
-        .find(|(prefix, _)| model.starts_with(prefix))
-        .map(|(_, w)| *w)
-        .filter(|w| peak <= *w)
+/// The window of a model ([`PriceTable::window`]) if it is known and consistent with what was
+/// seen: a request larger than it means the session ran with a larger variant, so the limit is
+/// unknown.
+pub fn window_for(table: &PriceTable, model: Option<&str>, peak: u64) -> Option<u64> {
+    table.window(model?).filter(|w| peak <= *w)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -120,7 +112,8 @@ pub fn files(se: &SessionEvents) -> Option<SessionFiles> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum WindowBasis {
-    /// The documented context window of the model family.
+    /// The context window of the window table: the documented one of the model, or the one of the
+    /// user's `prices.json`.
     Documented,
     /// The largest context size at which a session of the same model was
     /// compacted: a proxy where the documented window does not fit (larger
@@ -134,7 +127,9 @@ pub struct GrowthReport {
     pub sessions: Vec<SessionGrowth>,
 }
 
-pub fn growth(sessions: &[SessionEvents]) -> GrowthReport {
+/// The context growth per session; `table` holds the context windows of the models. A model
+/// without a window and without a compaction is never near the limit.
+pub fn growth(sessions: &[SessionEvents], table: &PriceTable) -> GrowthReport {
     let mut out: Vec<SessionGrowth> = Vec::new();
     for se in sessions {
         let mut sizes = Vec::new();
@@ -160,7 +155,7 @@ pub fn growth(sessions: &[SessionEvents]) -> GrowthReport {
             continue;
         };
         let peak = sizes.iter().copied().max().unwrap_or(0);
-        let window = window_for(model.as_deref(), peak);
+        let window = window_for(table, model.as_deref(), peak);
         let touched = files(se);
         out.push(SessionGrowth {
             files_written: touched.map(|f| f.written),
@@ -456,6 +451,10 @@ mod tests {
     use super::*;
     use crate::model::{Session, Usage};
 
+    fn bundled_growth(sessions: &[SessionEvents]) -> GrowthReport {
+        growth(sessions, &PriceTable::bundled())
+    }
+
     fn request(total: u64, subagent: bool) -> EventKind {
         EventKind::Usage(Usage {
             input: total / 2,
@@ -556,7 +555,7 @@ mod tests {
             se.push(None, request(100, false));
             se
         };
-        let report = growth(&[sized(Source::ClaudeCode), sized(Source::Otel)]);
+        let report = bundled_growth(&[sized(Source::ClaudeCode), sized(Source::Otel)]);
         let by = |source| report.sessions.iter().find(|g| g.source == source).unwrap();
         let claude = by(Source::ClaudeCode);
         assert_eq!(
@@ -575,7 +574,7 @@ mod tests {
     fn growth_tracks_first_last_peak_and_the_size_before_compactions() {
         let se = session(
             "a",
-            Some("claude-test"),
+            Some("claude-sonnet-4-5"),
             vec![
                 request(1000, false),
                 request(5000, true), // subagent requests are not the main context
@@ -585,7 +584,7 @@ mod tests {
                 request(2000, false),
             ],
         );
-        let g = &growth(&[se]).sessions[0];
+        let g = &bundled_growth(&[se]).sessions[0];
         assert_eq!(g.requests, 4);
         assert_eq!(
             (g.first_tokens, g.last_tokens, g.peak_tokens),
@@ -596,16 +595,38 @@ mod tests {
     }
 
     #[test]
+    fn a_window_above_200k_is_not_near_the_limit_at_190k() {
+        let se = session(
+            "big",
+            Some("claude-opus-5-6"),
+            vec![request(190_000, false)],
+        );
+        assert!(!bundled_growth(&[se]).sessions[0].near_limit);
+    }
+
+    #[test]
     fn near_limit_needs_a_known_window_and_ninety_percent() {
-        let near = session("near", Some("claude-test"), vec![request(180_000, false)]);
-        let below = session("below", Some("claude-test"), vec![request(179_999, false)]);
+        let near = session(
+            "near",
+            Some("claude-sonnet-4-5"),
+            vec![request(180_000, false)],
+        );
+        let below = session(
+            "below",
+            Some("claude-sonnet-4-5"),
+            vec![request(179_999, false)],
+        );
         let unknown = session(
             "unknown",
             Some("other-model"),
             vec![request(900_000, false)],
         );
-        let larger = session("larger", Some("claude-test"), vec![request(500_000, false)]);
-        let r = growth(&[near, below, unknown, larger]);
+        let larger = session(
+            "larger",
+            Some("claude-sonnet-4-5"),
+            vec![request(500_000, false)],
+        );
+        let r = bundled_growth(&[near, below, unknown, larger]);
         let flag = |id: &str| {
             r.sessions
                 .iter()
@@ -627,6 +648,24 @@ mod tests {
     }
 
     #[test]
+    fn a_claude_model_without_an_entry_is_not_flagged() {
+        let se = session("t", Some("claude-test"), vec![request(190_000, false)]);
+        let g = &bundled_growth(&[se]).sessions[0];
+        assert_eq!((g.window, g.near_limit), (None, false));
+    }
+
+    #[test]
+    fn the_window_of_the_user_file_decides_the_flag() {
+        let table = PriceTable::bundled().with_overrides(
+            PriceTable::parse(r#"{"my-model": {"context_window": 100000}}"#).unwrap(),
+        );
+        let se = session("m", Some("my-model-v2"), vec![request(90_000, false)]);
+        let g = &growth(&[se], &table).sessions[0];
+        assert_eq!((g.window, g.near_limit), (Some(100_000), true));
+        assert_eq!(g.window_basis, Some(WindowBasis::Documented));
+    }
+
+    #[test]
     fn without_a_fitting_window_the_largest_compaction_of_the_model_is_the_limit() {
         let compacted = session(
             "compacted",
@@ -640,7 +679,7 @@ mod tests {
         let near = session("near", Some("big-model"), vec![request(820_000, false)]);
         let far = session("far", Some("big-model"), vec![request(500_000, false)]);
         let other = session("other", Some("other-model"), vec![request(990_000, false)]);
-        let r = growth(&[compacted, near, far, other]);
+        let r = bundled_growth(&[compacted, near, far, other]);
         let get = |id: &str| r.sessions.iter().find(|s| s.session == id).unwrap();
         assert_eq!(get("near").window, Some(900_000));
         assert_eq!(
@@ -661,7 +700,7 @@ mod tests {
         };
         let with = session("with", None, vec![EventKind::Usage(usage)]);
         let empty = session("empty", None, vec![EventKind::UserTurn]);
-        let r = growth(&[with, empty]);
+        let r = bundled_growth(&[with, empty]);
         assert_eq!(r.sessions.len(), 1);
         assert_eq!(r.sessions[0].model.as_deref(), Some("claude-x"));
     }

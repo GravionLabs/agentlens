@@ -89,7 +89,7 @@ fn growth_table(growth: &[SessionGrowth], top: usize, display: output::Display) 
         )
     );
     println!(
-        "Measured context size (input + cache) of main-agent requests; sorted by peak. `near limit` = at least 90% of the model's documented window, or of the largest size at which that model was compacted if the window does not fit."
+        "Measured context size (input + cache) of main-agent requests; sorted by peak. `near limit` = at least 90% of the model's context window (documented, or set in prices.json), or of the largest size at which that model was compacted if it has no window or the window does not fit."
     );
     println!(
         "Files: distinct files the session wrote and read. ~ = counted from tool calls, a lower bound (a file changed by a shell command is not seen); n/a = the source does not record them."
@@ -400,8 +400,7 @@ fn calls(
     top: usize,
     display: output::Display,
 ) -> Result<()> {
-    let prices = agentlens_core::prices::load(env, None)
-        .map_err(|e| anyhow::anyhow!("cannot load prices: {e}"))?;
+    let prices = prices_or_bundled(env);
     let [id] = filter.session.as_slice() else {
         let run = flow_run(registry, env, filter, only, roles, &prices);
         match display.format {
@@ -444,6 +443,15 @@ fn calls(
     Ok(())
 }
 
+/// A broken price file does not stop the flow: the bundled prices and windows are used.
+fn prices_or_bundled(env: &Env) -> agentlens_core::prices::PriceTable {
+    let (prices, warning) = agentlens_core::prices::load_or_bundled(env, None);
+    if let Some(warning) = warning {
+        eprintln!("warning: {warning}");
+    }
+    prices
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn run(
     registry: &Registry,
@@ -461,8 +469,7 @@ pub fn run(
     if display.format == Format::Csv && section == FlowSection::All {
         bail!("--format csv holds one table; choose it with --section growth|errors|hooks|calls");
     }
-    let prices = agentlens_core::prices::load(env, None)
-        .map_err(|e| anyhow::anyhow!("cannot load prices: {e}"))?;
+    let prices = prices_or_bundled(env);
     let run: FlowRun = flow_run(registry, env, filter, only, roles, &prices);
     let want = |s: FlowSection| section == FlowSection::All || section == s;
 
