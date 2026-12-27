@@ -42,12 +42,14 @@ fn setup() -> (TempDir, Context) {
         env: Env::for_home(dir.path()),
         registry: default_registry(),
     };
-    // A price for the fixture's model, so the period has a cost and the tips pass the threshold.
+    // A price for the fixture's model, so the period has a cost and the tips pass the threshold, and
+    // its context window, which no bundled entry gives.
     let prices = agentlens_core::prices::user_file(&ctx.env);
     fs::create_dir_all(prices.parent().unwrap()).unwrap();
     fs::write(
         prices,
-        r#"{"claude-test-1":{"input":3,"output":15,"cache_read":0.3,"cache_write":3.75}}"#,
+        r#"{"claude-test-1":{"input":3,"output":15,"cache_read":0.3,"cache_write":3.75,
+            "context_window":200000}}"#,
     )
     .unwrap();
     (dir, ctx)
@@ -256,7 +258,8 @@ fn call_tree_setup() -> (TempDir, Context) {
     fs::create_dir_all(prices.parent().unwrap()).unwrap();
     fs::write(
         prices,
-        r#"{"claude-test-1":{"input":3,"output":15,"cache_read":0.3,"cache_write":3.75}}"#,
+        r#"{"claude-test-1":{"input":3,"output":15,"cache_read":0.3,"cache_write":3.75,
+            "context_window":200000}}"#,
     )
     .unwrap();
     (dir, ctx)
@@ -299,6 +302,34 @@ fn resources_setup() -> (TempDir, Context) {
     );
     fs::write(state.join("resources.jsonl"), text).unwrap();
     (dir, ctx)
+}
+
+#[test]
+fn the_call_tree_exports_as_the_cli_writes_it_and_only_as_json() {
+    let (_dir, ctx) = call_tree_setup();
+    let options = ExportOptions {
+        source: Some("claude-code".into()),
+        session: Some("main".into()),
+        ..ExportOptions::default()
+    };
+    let file = api::export(&ctx, "call-tree", "json", &claude(), &options).unwrap();
+    let tree = api::call_tree(&ctx, &claude(), "claude-code", "main").unwrap();
+    // What `flow --section calls --session main --format json` prints.
+    let cli = serde_json::to_string_pretty(&serde_json::json!({ "call_tree": tree.data })).unwrap();
+    assert_eq!(file.content, cli);
+    assert!(file.suggested_name.starts_with("agentlens-call-tree-"));
+
+    let err = api::export(&ctx, "call-tree", "csv", &claude(), &options).unwrap_err();
+    assert!(err.contains("cannot be exported as CSV"), "{err}");
+    let none = ExportOptions::default();
+    let err = api::export(&ctx, "call-tree", "json", &claude(), &none).unwrap_err();
+    assert!(err.contains("choose a session"), "{err}");
+    let gone = ExportOptions {
+        session: Some("gone".into()),
+        ..options
+    };
+    let err = api::export(&ctx, "call-tree", "json", &claude(), &gone).unwrap_err();
+    assert!(err.contains("not found"), "{err}");
 }
 
 #[test]

@@ -10,7 +10,7 @@ The sidebar lists the views in three groups, Data, Optimize and Analyze, followe
 | ---------- | ----------------------------------------------------------------------------- |
 | Sources    | which agents were found, where, and how many sessions and events were read    |
 | Timeline   | the context size of every request of one session                              |
-| Flow       | context growth, tool errors and retry loops, hooks and permission waits       |
+| Flow       | context growth, tool errors and retry loops, hooks, waits and agent calls     |
 | Skills     | uses and cost per skill, with a cost split chart                              |
 | Unused     | installed skills, agents and MCP servers nobody used, and their idle cost     |
 | Context    | what the clients add to every request, by owner or by project                 |
@@ -40,6 +40,16 @@ The [analyses](analyses.md) page explains what each one means.
 The Advice view opens with **Top tips**: one card per change that would save at least 0.5 % of the period's cost, in rank order. A card shows the headline, the saving (`~$` with its share of the cost, or the tokens when no prices are known), the confidence (measured, estimated or inferred, with a link to the glossary), the action and the targets with "+N more" when the list is cut. Where the client documents the syntax, a target lists ready steps (client, file and change) with a **Copy** button that puts the file and the change on the clipboard and shows "Copied" for two seconds; if the clipboard is refused, the text is shown selected instead. The application never writes the file itself. **See the finding** scrolls to the finding below. Findings under the threshold are counted in one line and stay listed below; without any tip the view says so.
 
 The Sources view shows the top tip in a card above the source cards (headline, saving and a link to the Advice view). It shows nothing when there is no tip, and stays silent when the tips fail; the error appears on the Advice view.
+
+### Flow: Calls
+
+The **Calls** tab of the Flow view shows which agent started which in the period: one row per relation, without a drawing. A row has the caller (**From**: the main agent or a role), the started role or forked skill (**To**), the number of runs and of sessions they occurred in, and the requests, tokens (input, cache read, cache write and output together) and cost of the started runs only. The rows come in the order of the command line, the most expensive first, and every column sorts. A `~` marks an estimate and `n/a` a cost without a known price. **Caller unknown** marks a relation whose client did not record who started the runs; they are listed under the main agent. **Export** on this tab writes the Flow analysis as JSON or the relations as CSV (the same columns as `agentlens flow --section calls --format csv`). A period without runs says "No agent runs in the period."
+
+### Flow: Call tree
+
+The **Call tree** tab of the Flow view shows one session as a collapsible tree: the main agent is the root and each run is below its caller. The picker lists the sessions of the period, newest first, and starts with the newest. A row of the main agent or of a run has its name (agent type or skill), model, requests, tokens (input, cache read, cache write and output together), cost and duration; the figures are its own, without those of the runs below it. A `~` marks an estimate and `n/a` a value the client does not record. Between the runs, rows show the skill loads, compactions and groups of tool calls with their name and count. **Caller unknown** marks a run whose client did not record who started it; it is listed under the main agent. A very large tree is thinned (neighboring tool calls and skill loads are merged), and the tab says so.
+
+At the start the root is open, nodes are open down to depth 2, and a node with more than 50 children is closed. Open and close a node with its arrow or with the right and left arrow keys; typing a name moves to its node. The view shows names, sizes, counts and durations only, no content of a session. **Export** on this tab writes the tree as JSON, as `agentlens flow --section calls --session <id> --format json` does. A session without runs says "No agent runs in this session."
 
 ### Resources
 

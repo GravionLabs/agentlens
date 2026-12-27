@@ -4,3 +4,6 @@
 mod privacy;
 mod process;
 mod server;
+
+#[path = "../../../agentlens-core/build_version.rs"]
+mod build_version;

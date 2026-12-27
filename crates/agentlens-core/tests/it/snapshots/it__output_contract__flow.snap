@@ -51,7 +51,7 @@ description: "A change here changes the CLI JSON, the MCP results and the applic
           "last_tokens": 20600,
           "peak_tokens": 20600,
           "compactions": [],
-          "window": 200000,
+          "window": 1000000,
           "window_basis": "documented",
           "near_limit": false,
           "files_written": 0,

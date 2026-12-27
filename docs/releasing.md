@@ -24,8 +24,8 @@ Repository secrets (Settings, Secrets and variables, Actions):
 | `APPLE_API_KEY` | the key id |
 | `APPLE_API_KEY_CONTENT` | the text of the `.p8` file; the workflow writes it to a temporary file and sets `APPLE_API_KEY_PATH` |
 
-`release.yml` passes them with `secrets: inherit`. No pull request workflow reads them: `ci.yml`, `app.yml` and
-`pages.yml` build without secrets and `release.yml` has no `pull_request` trigger.
+`release.yml` passes them with `secrets: inherit`. No pull request workflow reads them: `ci.yml`, `app.yml`,
+`windows-installer.yml` and `pages.yml` build without secrets and `release.yml` has no `pull_request` trigger.
 
 ### One certificate and one API key for the team
 
@@ -67,3 +67,18 @@ manager; the private key and the `.p8` cannot be downloaded again. This app need
 
 The Windows installer is not signed (see [#419](https://github.com/GravionLabs/agentlens/issues/419)), so SmartScreen
 warns on first start.
+
+### The test of the installer
+
+`windows-installer.yml` builds the setup and checks that installing and uninstalling it leaves the rest of the user
+`PATH` alone (#443, #463). It costs about six minutes of a Windows runner, so it runs only for:
+
+| When | Why |
+| --- | --- |
+| a release, before `release.yml` builds anything, also in a dry run | nothing is published when it fails |
+| a pull request that changes `src-tauri/windows/`, `scripts/stage-sidecars.ps1`, the part `bundle` of `tauri.conf.json` or `tauri.bundle.conf.json`, or the workflow | `scripts/app-changes.mjs` has the list |
+| the label `build:installers` on a pull request | once, for its present head; to repeat it, remove the label and set it again (triage role) |
+| `gh workflow run windows-installer.yml --ref <branch>`, or `app.yml` | by hand |
+
+The release pull request and a push to `release/**` do not run it. To know before the merge, set the label on the
+release pull request.

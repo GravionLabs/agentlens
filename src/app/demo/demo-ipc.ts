@@ -2,6 +2,7 @@ import { Ipc } from "../core/ipc";
 import type { Answer } from "../core/types";
 import { advice, context, skills, tips, unused } from "./skill-reports";
 import {
+  callTree,
   cliTools,
   compare,
   costData,
@@ -46,6 +47,7 @@ const COMMANDS: Record<string, (args: Args) => unknown> = {
   compare: () => answer(compare()),
   sessions: () => answer(sessions()),
   timeline: (a) => answer(timeline(a["source"], a["id"])),
+  call_tree: (a) => answer(callTree(a["source"], a["id"])),
   cli_tools_status: () => answer(cliTools()),
   cli_tools_install: () => answer(cliTools()),
   cli_tools_remove: () => answer(cliTools()),

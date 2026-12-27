@@ -23,7 +23,7 @@ The guide is a website at <https://gravionlabs.github.io/agentlens/> (with the a
 | [Getting started](docs/guide/getting-started.md)              | install, first commands, filters                                           |
 | [Sources](docs/guide/sources.md)                              | which agents are read, where their files are, what each one reports        |
 | [Measured and estimated](docs/guide/measured-and-estimated.md) | how to read a number                                                       |
-| [The analyses](docs/guide/analyses.md)                        | skills, context, unused, flow, cost, efficiency, compare, resources        |
+| [The analyses](docs/guide/analyses.md)                        | skills, advice, tips, context, unused, flow, cost, efficiency, compare, trend, resources, timeline |
 | [Reports and export](docs/guide/reports-and-export.md)        | JSON, CSV, the offline HTML report                                         |
 | [The desktop application](docs/guide/application.md)          | views, filters, export, updates                                            |
 | [The MCP server](docs/guide/mcp-server.md)                    | tools, and `agentlens mcp-setup` to register it in your agent              |
@@ -32,7 +32,7 @@ The guide is a website at <https://gravionlabs.github.io/agentlens/> (with the a
 
 ## Installation
 
-Download the archive for your platform (and the installer of the application) from the [latest release](https://github.com/GravionLabs/agentlens/releases/latest), unpack it and put `agentlens` and `agentlens-mcp` on your `PATH`. The [Download](docs/guide/download.md) page has direct links, how to verify them and what to know about the macOS and Windows installers (macOS is signed and notarized, Windows is not). To build from source: `cargo install --path crates/agentlens-cli` (and `--path crates/agentlens-mcp`).
+Download the archive for your platform (and the installer of the application) from the [latest release](https://github.com/GravionLabs/agentlens/releases/latest), unpack it and put `agentlens` and `agentlens-mcp` on your `PATH`. The [Download](docs/guide/download.md) page has direct links, how to verify them and what to know about the macOS and Windows installers (macOS is signed and notarized, Windows is not). To build from source: `cargo install --path crates/agentlens-cli` (and `--path crates/agentlens-mcp`). Such a build is not a release: `--version` reports `0.0.0-dev+<commit>`, or `0.0.0-dev` when git is not available while building.
 
 ## Agent skills
 
@@ -75,7 +75,7 @@ pnpm docs:dev                                               # the documentation 
 pnpm screenshots                                            # the pictures of the README and the site
 ```
 
-See [AGENTS.md](AGENTS.md) for the architecture and the working conventions, and [ROADMAP.md](ROADMAP.md) for the order of work and the releases.
+See [AGENTS.md](AGENTS.md) for the working conventions, and [ROADMAP.md](ROADMAP.md) for the order of work and the releases.
 
 ## License
 

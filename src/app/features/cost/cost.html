@@ -11,9 +11,9 @@
       price table. On commits and pull requests a <span class="est">~</span> means they were read
       from the session's <code>git commit</code> and <code>gh pr create</code> tool calls, so at
       least that many (<app-term id="delivered">delivered</app-term>). Cache writes are priced as
-      5-minute writes. <app-term id="premium">Premium requests</app-term> are a plan allowance, not
-      money. <app-term id="ai-credits">AI credits</app-term> are measured and shown apart from the
-      cost.
+      5-minute writes, except 1-hour writes that the client reports.
+      <app-term id="premium">Premium requests</app-term> are a plan allowance, not money.
+      <app-term id="ai-credits">AI credits</app-term> are measured and shown apart from the cost.
     </p>
   </app-page-header>
   <form class="controls" (submit)="apply($event)">
@@ -155,6 +155,9 @@
         , {{ credits(t.ai_credits) }} AI credits
       }
     </p>
+  }
+  @if (pricedAs().length > 0) {
+    <p class="muted">Priced as another version: {{ pricedAs().join(", ") }}.</p>
   }
   @if (unpriced().length > 0) {
     <p class="muted">

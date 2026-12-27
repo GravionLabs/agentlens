@@ -295,7 +295,7 @@ impl AgentLensServer {
     }
 
     #[tool(
-        description = "What the usage costs in USD, grouped by model, project, branch, issue or session (one row per session in `report.sessions`, with peak context and the subagent share of the cost), split into measured (`measured_usd`, reported by the client) and estimated (`estimated_usd`, tokens times a price table) cost, optionally compared with another model.",
+        description = "What the usage costs in USD, grouped by model, project, branch, issue or session (one row per session in `report.sessions`, with peak context and the subagent share of the cost), split into measured (`measured_usd`, reported by the client) and estimated (`estimated_usd`, tokens times a price table) cost, optionally compared with another model. A computed cost that used the price of another version of the model is named in `priced_as_models` (model, key and requests) and in `priced_as` of the rows, the total and the sessions.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     async fn cost(&self, Parameters(q): Parameters<CostQuery>) -> CallToolResult {
@@ -457,7 +457,7 @@ impl ServerHandler for AgentLensServer {
                 .enable_resources()
                 .build(),
         )
-        .with_server_info(Implementation::new("agentlens", env!("CARGO_PKG_VERSION")))
+        .with_server_info(Implementation::new("agentlens", agentlens_core::VERSION))
         .with_instructions(
             "Read-only analyses of the token use of coding agents (Claude Code, OpenCode, Copilot CLI, VS Code Copilot) from the session files on this machine. Every number says whether the client measured it or AgentLens estimated it. The resource agentlens://glossary explains the field names; the prompt tips names the few changes that save the most, the prompt optimize-skills runs a complete analysis of the skill setup."
                 .to_string(),

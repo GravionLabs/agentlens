@@ -1,12 +1,16 @@
 // @vitest-environment jsdom
 import { NO_ERRORS_SCHEMA } from "@angular/core";
-import { TestBed } from "@angular/core/testing";
+import { type ComponentFixture, TestBed } from "@angular/core/testing";
 import { BrowserTestingModule, platformBrowserTesting } from "@angular/platform-browser/testing";
 import { provideRouter } from "@angular/router";
 import {
   HxCell,
   HxColumnHeader,
   HxDataTable,
+  HxField,
+  HxSelect,
+  HxTree,
+  HxTreeNodeTemplate,
   HxTab,
   HxTabContent,
   HxTabList,
@@ -14,10 +18,14 @@ import {
   HxTabPanels,
   HxTabs,
 } from "@gravionlabs/helix-ui";
+import callTreeSample from "../../core/samples/call_tree.json";
+import { FiltersService } from "../../core/filters.service";
+import { StatusStub } from "../../ui/status.testing";
 import { HelpLinkStub } from "../../ui/help-link.testing";
 import { Ipc } from "../../core/ipc";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { tokenFormat } from "../../core/token-format.service";
+import { CallTreeView } from "./call-tree";
 import { errorRate, errorView, Flow } from "./flow";
 
 describe("flow", () => {
@@ -30,13 +38,23 @@ describe("flow", () => {
 
 let payload: unknown = null;
 
+const invoked: [string, Record<string, unknown> | undefined][] = [];
+let listedSessions: unknown[] = [];
+
 class FakeIpc extends Ipc {
-  override async invoke<T>(): Promise<T> {
-    return { schema_version: 2, data: payload, warnings: 0, errors: [] } as T;
+  override async invoke<T>(command: string, args?: Record<string, unknown>): Promise<T> {
+    invoked.push([command, args]);
+    let data = payload;
+    if (command === "sessions") data = listedSessions;
+    if (command === "call_tree") data = callTreeSample.data;
+    return { schema_version: 2, data, warnings: 0, errors: [] } as T;
   }
 }
 
 async function render() {
+  TestBed.overrideComponent(CallTreeView, {
+    set: { imports: [StatusStub, HxField, HxSelect, HxTree, HxTreeNodeTemplate] },
+  });
   TestBed.overrideComponent(Flow, {
     set: {
       imports: [
@@ -50,6 +68,7 @@ async function render() {
         HxTabPanel,
         HxTabContent,
         HelpLinkStub,
+        CallTreeView,
       ],
       schemas: [NO_ERRORS_SCHEMA],
     },
@@ -110,11 +129,46 @@ describe("Flow tables on helix", () => {
     loops: 0,
   });
 
+  const edge = (
+    from: string,
+    to: string,
+    values: Record<string, unknown>,
+    usdMeasured: number,
+    usdEstimated: number,
+  ) => ({
+    from,
+    to,
+    linked: true,
+    runs: 1,
+    sessions: 1,
+    requests: 0,
+    input: 0,
+    cache_read: 0,
+    cache_write: 0,
+    output: 0,
+    measured: true,
+    usd_measured: usdMeasured,
+    usd_estimated: usdEstimated,
+    unpriced_requests: 0,
+    ...values,
+  });
+  const openCalls = async () => {
+    const rendered = await render();
+    tabs(rendered.el)[3].click();
+    rendered.fixture.detectChanges();
+    return rendered;
+  };
+
   beforeAll(() => {
     TestBed.initTestEnvironment(BrowserTestingModule, platformBrowserTesting());
   });
   beforeEach(() => {
     tokenFormat.set("full");
+    invoked.length = 0;
+    listedSessions = [
+      { source: "claude-code", id: "newest", project: null, ended_at: null, requests: 1 },
+      { source: "opencode", id: "older", project: null, ended_at: null, requests: 2 },
+    ];
     payload = {
       growth: {
         sessions: [
@@ -125,6 +179,15 @@ describe("Flow tables on helix", () => {
       },
       errors: { tools: [tool("Bash", 4, 1), tool("Read", 0, 0), tool("Edit", 10, 5)], loops: [] },
       hooks: { hooks: [], permissions: [], unavailable: {} },
+      calls: {
+        nodes: [],
+        edges: [
+          edge("main", "Explore", { runs: 2, requests: 9, input: 1000, output: 500 }, 3, 0),
+          edge("main", "review", { runs: 5, input: 20, measured: false }, 0, 1.5),
+          edge("main", "lost", { linked: false, cache_read: 4, cache_write: 6 }, 0, 0),
+          edge("Explore", "unpriced", { unpriced_requests: 2 }, 0, 0),
+        ],
+      },
     };
     TestBed.configureTestingModule({
       providers: [{ provide: Ipc, useClass: FakeIpc }, provideRouter([])],
@@ -190,9 +253,13 @@ describe("Flow tables on helix", () => {
       "Context growth",
       "Tool errors",
       "Hooks and permissions",
+      "Calls",
+      "Call tree",
     ]);
     expect(tabs(el).map((t) => t.getAttribute("aria-selected"))).toEqual([
       "true",
+      "false",
+      "false",
       "false",
       "false",
     ]);
@@ -218,11 +285,11 @@ describe("Flow tables on helix", () => {
     expect(document.activeElement).toBe(tabs(el)[1]);
     expect(column(el, 1)).toEqual(["Edit", "Bash", "Read"]);
     press("End");
-    expect(selected()).toBe(2);
+    expect(selected()).toBe(4);
     press("Home");
     expect(selected()).toBe(0);
     press("ArrowLeft");
-    expect(selected()).toBe(2);
+    expect(selected()).toBe(4);
     el.remove();
   });
 
@@ -257,6 +324,111 @@ describe("Flow tables on helix", () => {
     const { el } = await render();
     expect(el.querySelector("hx-data-table tbody")!.textContent).toContain(
       "No sessions with requests.",
+    );
+  });
+
+  it("shows one row per relation in the order of the answer, with ~ and n/a", async () => {
+    const { el } = await openCalls();
+    // From, To, Runs, Sessions, Requests, Tokens, Cost
+    expect(column(el, 1)).toEqual(["Explore", "review", "lost", "unpriced"]);
+    expect(column(el, 2)).toEqual(["2", "5", "1", "1"]);
+    expect(column(el, 3)).toEqual(["1", "1", "1", "1"]);
+    expect(column(el, 4)).toEqual(["9", "0", "0", "0"]);
+    expect(column(el, 5)).toEqual(["1,500", "~20", "10", "0"]);
+    expect(column(el, 6)).toEqual(["$3.00", "~$1.50", "$0.00", "n/a"]);
+  });
+
+  it("marks a relation with an unknown caller with text and explains it", async () => {
+    const { el } = await openCalls();
+    expect(column(el, 0).map((c) => c.replace(/\s+/g, " "))).toEqual([
+      "main",
+      "main",
+      "main (caller unknown)",
+      "Explore",
+    ]);
+    expect(el.textContent).toContain("“Caller unknown” means");
+  });
+
+  it("sorts the calls by a header button and keeps n/a cost last", async () => {
+    const { fixture, el } = await openCalls();
+    headerButton(el, "Runs").click();
+    fixture.detectChanges();
+    expect(column(el, 2)).toEqual(["1", "1", "2", "5"]);
+    headerButton(el, "Cost").click();
+    fixture.detectChanges();
+    expect(column(el, 6)).toEqual(["$0.00", "~$1.50", "$3.00", "n/a"]);
+    headerButton(el, "Cost").click();
+    fixture.detectChanges();
+    expect(column(el, 6)).toEqual(["$3.00", "~$1.50", "$0.00", "n/a"]);
+  });
+
+  it("exports the relations from the calls tab as JSON and CSV", async () => {
+    const { el } = await openCalls();
+    // The stubbed header keeps its bindings as properties of the element.
+    const header = el.querySelector("app-page-header") as unknown as Record<string, unknown>;
+    expect(header["exportFormats"]).toEqual(["json", "csv"]);
+    expect(header["exportOptions"]).toEqual({ section: "calls" });
+  });
+
+  const settle = async (fixture: ComponentFixture<Flow>) => {
+    for (let i = 0; i < 3; i++) {
+      fixture.detectChanges();
+      await fixture.whenStable();
+    }
+    fixture.detectChanges();
+  };
+  // The stubbed header keeps its bindings as properties of the element.
+  const headerOf = (el: HTMLElement) =>
+    el.querySelector("app-page-header") as unknown as Record<string, unknown>;
+  const commands = () => invoked.map(([command]) => command);
+
+  it("loads the tree only while its tab is open and keeps the filters across tabs", async () => {
+    const { fixture, el } = await render();
+    expect(commands()).toEqual(["flow"]);
+    tabs(el)[4].click();
+    await settle(fixture);
+    expect(commands()).toEqual(["flow", "sessions", "call_tree"]);
+    const [, args] = invoked[2];
+    expect(args).toMatchObject({ source: "claude-code", id: "newest" });
+    expect(args!["filters"]).toEqual(invoked[0][1]!["filters"]);
+    expect(el.querySelector('[role="tree"]')).not.toBeNull();
+
+    tabs(el)[0].click();
+    await settle(fixture);
+    expect(el.querySelector("app-call-tree")).toBeNull();
+    TestBed.inject(FiltersService).sources.set(["claude-code"]);
+    await settle(fixture);
+    expect(commands().slice(3)).toEqual(["flow"]);
+  });
+
+  it("exports the tree of the shown session as JSON only", async () => {
+    const { fixture, el } = await render();
+    tabs(el)[4].click();
+    await settle(fixture);
+    expect(headerOf(el)["exportView"]).toBe("call-tree");
+    expect(headerOf(el)["exportFormats"]).toEqual(["json"]);
+    expect(headerOf(el)["exportOptions"]).toEqual({ source: "claude-code", session: "newest" });
+    tabs(el)[0].click();
+    await settle(fixture);
+    expect(headerOf(el)["exportView"]).toBe("flow");
+    expect(headerOf(el)["exportFormats"]).toEqual(["json", "csv"]);
+  });
+
+  it("offers no export of the tree without a session", async () => {
+    listedSessions = [];
+    const { fixture, el } = await render();
+    tabs(el)[4].click();
+    await settle(fixture);
+    expect(headerOf(el)["exportView"]).toBeUndefined();
+    expect(el.textContent).toContain("No sessions with requests for the selected filters.");
+    expect(commands()).not.toContain("call_tree");
+  });
+
+  it("says that a period without runs has no agent runs", async () => {
+    payload = { ...(payload as object), calls: { nodes: [], edges: [] } };
+    const { el } = await openCalls();
+    expect(el.querySelector("hx-data-table tbody")!.textContent).toContain(
+      "No agent runs in the period.",
     );
   });
 

@@ -323,7 +323,7 @@ fn write_events(home: &TempHome, id: &str, events: &[&str]) {
     lines.extend_from_slice(events);
     let path = home.path().join(format!("{STATE}/{id}/events.jsonl"));
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    std::fs::write(path, lines.join("\n")).unwrap();
+    std::fs::write(path, lines.join("\n") + "\n").unwrap();
 }
 
 #[test]
@@ -548,7 +548,7 @@ fn a_record_without_tokens_and_a_session_with_records_and_shutdown_count_once() 
     ];
     let path = home.path().join(format!("{STATE}/cp-4/events.jsonl"));
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    std::fs::write(path, events.join("\n")).unwrap();
+    std::fs::write(path, events.join("\n") + "\n").unwrap();
     let se = read_all(&home).remove(0);
     let u = usages(&se);
     assert_eq!(
@@ -573,7 +573,7 @@ fn malformed_usage_records_are_skipped_and_missing_fields_stay_unknown() {
     ];
     let path = home.path().join(format!("{STATE}/cp-5/events.jsonl"));
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    std::fs::write(path, events.join("\n")).unwrap();
+    std::fs::write(path, events.join("\n") + "\n").unwrap();
     let se = read_all(&home).remove(0);
     assert!(se.warnings.is_empty(), "{:?}", se.warnings);
     let u = usages(&se);
@@ -637,7 +637,7 @@ fn bash_session(id: &str, commands: &[&str]) -> String {
             n + 1
         ));
     }
-    lines.join("\n")
+    lines.join("\n") + "\n"
 }
 
 fn write_refs(home: &TempHome, rows: &str) {
@@ -852,7 +852,7 @@ fn file_session(id: &str, calls: &[(&str, &str)]) -> String {
             n + 1
         ));
     }
-    lines.join("\n")
+    lines.join("\n") + "\n"
 }
 
 fn write_session_files(home: &TempHome, rows: &str) {
@@ -1051,4 +1051,36 @@ fn fields_of_a_current_client_give_no_warning() {
         .find(|e| matches!(&e.kind, EventKind::ToolCall(c) if c.name == "view"))
         .expect("tool call");
     assert_eq!(tool.agent_id.as_deref(), Some("call-run"));
+}
+
+const PROMPT: &str = r#"{"type":"user.message","timestamp":"2026-07-15T04:00:00.000Z","data":{}}"#;
+
+#[test]
+fn a_half_written_last_line_is_left_out_without_a_warning() {
+    let home = TempHome::new();
+    home.write(
+        &format!("{STATE}/cut/events.jsonl"),
+        format!("{PROMPT}\n{PROMPT}\n{}", &PROMPT[..30]),
+    );
+    let se = session(&home, "cut");
+    assert_eq!(se.warnings, []);
+    assert_eq!(se.events.len(), 2);
+}
+
+#[test]
+fn a_line_with_invalid_utf8_or_json_is_skipped_and_the_rest_is_read() {
+    let home = TempHome::new();
+    let mut bytes = format!("{PROMPT}\n").into_bytes();
+    bytes.extend_from_slice(b"{\"type\":\"user.message\",\"x\":\"\xff\"}\n{broken\n");
+    bytes.extend_from_slice(format!("{PROMPT}\n").as_bytes());
+    let path = home.write(&format!("{STATE}/bad/events.jsonl"), bytes);
+    let se = session(&home, "bad");
+    assert_eq!(se.events.len(), 2);
+    let locations: Vec<_> = se.warnings.iter().map(|w| w.location.clone()).collect();
+    assert_eq!(
+        locations,
+        [2, 3].map(|n| Some(format!("{}:{n}", path.display())))
+    );
+    assert!(se.warnings[0].message.contains("UTF-8"));
+    assert!(se.warnings[1].message.contains("invalid JSON"));
 }

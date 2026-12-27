@@ -1,0 +1,4 @@
+@if (error) {
+  <p>{{ message() }}</p>
+  <button hx-button type="button" (click)="retry.emit()">Try again</button>
+}

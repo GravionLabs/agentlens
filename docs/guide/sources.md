@@ -1,6 +1,6 @@
 # Sources
 
-AgentLens reads the session files that the coding agents write themselves. It never writes to them (SQLite files are opened read-only), and a record it does not understand produces a warning and is skipped, never a failure.
+AgentLens reads the session files that the coding agents write themselves. It never writes to them (SQLite files are opened read-only), and a record it does not understand produces a warning and is skipped, never a failure. The JSON-lines files (Claude Code transcripts, Copilot CLI `events.jsonl`, OpenTelemetry exports and the samples of poimen) are read line by line: a last line without a newline, as a running session leaves it, is left out without a warning until it is complete, and a line that is not valid UTF-8 is skipped with a warning that names the file and the line.
 
 | Source ID        | Agent                      | Where it reads                                                                                                                                    |
 | ---------------- | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -16,6 +16,8 @@ AgentLens reads the session files that the coding agents write themselves. It ne
 The clients differ in what they record, and AgentLens shows the difference instead of filling gaps:
 
 - **Claude Code** reports tokens per request with the cache split, the static context the client adds to every request, tool calls with their outcome, subagents, compactions and the git branch. It is the only source that reports the static context, so `agentlens context` and the idle cost of `unused` depend on it.
+
+  A typed `/name` is a skill load only when it is a skill or a custom command. A built-in command of the client (`/model`, `/effort`, ...) is told by its name in a list checked against Claude Code 2.1.358. Any other name counts only when the client injects content for it (the `isMeta` message with the skill text) before an answer or the next message, so a built-in command newer than the list is no load. A skill or command for which the client writes no such message is not counted either, and neither is a skill of your own that shares the name of a built-in command. Each typed command is a turn of the user.
 
   What ties a Claude Code run to its caller is the `agent-<id>.meta.json` next to each subagent transcript. AgentLens reads only its `agentType`, `name` (the skill of a forked skill), `description`, `model`, `parentAgentId`, `spawnDepth`, `toolUseId` and `workflowPhase`, never the worktree path or a prompt. A run with `spawnDepth` 1 and no parent was called by the main session; an older meta file without those keys counts as depth 1 when the transcript sits directly in `subagents/`. A workflow run (`subagents/workflows/<run>/`) is a run of its own at depth 1, and its subagents are at depth 2 under it. A missing or unreadable meta file gives a warning and a run whose caller is unknown, never a guess.
 

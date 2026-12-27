@@ -31,6 +31,7 @@
     "src-tauri/windows",
     ".claude",
     ".agents",
-    ".worktrees"
+    ".worktrees",
+    "raycast"
   ]
 }

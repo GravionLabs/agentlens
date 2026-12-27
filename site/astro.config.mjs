@@ -20,6 +20,10 @@ const readme = readFileSync(new URL("../docs/guide/README.md", import.meta.url),
 const unchecked = new Set([`${prefix}/app/`, `${prefix}/`]);
 // The icon of the application is the logo and the favicon of the site; it is used from where it is.
 const icon = fileURLToPath(new URL("../src/favicon.svg", import.meta.url));
+// The picture of a shared link is the social preview of the repository, used from where it is;
+// crawlers take an absolute address only.
+const socialPreview = fileURLToPath(new URL("../.github/social-preview.png", import.meta.url));
+const SOCIAL_IMAGE = `https://gravionlabs.github.io${prefix}/social-preview.png`;
 
 /**
  * The home of the guide is written to `guide.html`, but its published address is `/guide/` (the folder
@@ -51,6 +55,15 @@ const favicon = {
   },
 };
 
+/** Puts the social preview into the built site as `social-preview.png`. */
+const socialImage = {
+  name: "agentlens-social-image",
+  hooks: {
+    "astro:build:done": ({ dir }) =>
+      copyFileSync(socialPreview, new URL("social-preview.png", dir)),
+  },
+};
+
 export default defineConfig({
   base,
   // Outside `site/`, which has no `package.json` of its own.
@@ -72,6 +85,11 @@ export default defineConfig({
       description:
         "See what your coding agents cost in tokens: skills, context, tools and instruction files, measured where the client reports it and estimated where it does not.",
       favicon: "/favicon.svg",
+      // Starlight writes `twitter:card` (`summary_large_image`) by itself, but names no picture.
+      head: [
+        { tag: "meta", attrs: { property: "og:image", content: SOCIAL_IMAGE } },
+        { tag: "meta", attrs: { name: "twitter:image", content: SOCIAL_IMAGE } },
+      ],
       customCss: ["./src/styles/screenshots.css"],
       social: [{ icon: "github", label: "GitHub", href: REPO_URL }],
       editLink: { baseUrl: `${REPO_URL}/edit/main/docs/` },
@@ -97,5 +115,6 @@ export default defineConfig({
       ],
     }),
     favicon,
+    socialImage,
   ],
 });

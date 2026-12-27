@@ -596,9 +596,36 @@ fn unused_days_are_counted_back_from_until_and_ignored_with_since() {
     );
 }
 
+/// [`home_with_context`] with a window of 200,000 tokens for its made-up model in the user file.
+fn home_with_context_and_window() -> TempDir {
+    let home = home_with_context();
+    user_prices(&home, r#"{"claude-test": {"context_window": 200000}}"#);
+    home
+}
+
+fn user_prices(home: &TempDir, text: &str) {
+    let file = home.path().join(".config/agentlens/prices.json");
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    fs::write(file, text).unwrap();
+}
+
+#[test]
+fn flow_goes_on_with_the_bundled_tables_when_the_price_file_is_broken() {
+    let home = home_with_context();
+    user_prices(&home, "{ nope");
+    for section in ["growth", "calls"] {
+        agentlens(&home)
+            .args(["flow", "--section", section])
+            .assert()
+            .success()
+            .stderr(predicate::str::contains("warning: cannot load prices"))
+            .stderr(predicate::str::contains("the bundled prices are used"));
+    }
+}
+
 #[test]
 fn flow_growth_reports_measured_context_sizes_and_compactions() {
-    let home = home_with_context();
+    let home = home_with_context_and_window();
     let v = json(agentlens(&home).args(["flow", "--section", "growth", "--format", "json"]));
     let g = &v["growth"]["sessions"][0];
     assert_eq!(g["requests"], 3);
@@ -617,7 +644,7 @@ fn flow_growth_reports_measured_context_sizes_and_compactions() {
 
 #[test]
 fn flow_csv_and_table_have_one_row_per_session() {
-    let home = home_with_context();
+    let home = home_with_context_and_window();
     let out = agentlens(&home)
         .args(["flow", "--section", "growth", "--format", "csv"])
         .assert()
@@ -812,6 +839,51 @@ fn cost_lists_models_without_a_price_instead_of_guessing() {
         .success()
         .stdout(predicate::str::contains("unpriced"))
         .stdout(predicate::str::contains("No price for: claude-test-1 (3)"));
+}
+
+#[test]
+fn cost_says_when_a_model_was_priced_as_another_version() {
+    // `claude-test-1` reads as version 1 of `claude-test`; an entry of its own is not marked.
+    let home = home_with_context();
+    let file = price_file(&home);
+    let line = "Priced as another version: claude-test-1 as claude-test (3 requests).";
+    let v = json(
+        agentlens(&home)
+            .args(["cost", "--format", "json", "--prices"])
+            .arg(&file),
+    );
+    assert_eq!(
+        v["priced_as_models"]["claude-test-1"],
+        serde_json::json!({"priced_as": "claude-test", "requests": 3})
+    );
+    assert_eq!(v["rows"][0]["priced_as"]["claude-test-1"], "claude-test");
+    assert_eq!(v["total"]["priced_as"]["claude-test-1"], "claude-test");
+    for by in ["model", "project", "branch", "issue", "session"] {
+        agentlens(&home)
+            .args(["cost", "--by", by, "--prices"])
+            .arg(&file)
+            .assert()
+            .success()
+            .stdout(predicate::str::contains(line))
+            // The one row of the grouping and the total.
+            .stdout(predicate::str::contains("~$0.00 (priced as claude-test)").count(2));
+    }
+    agentlens(&home)
+        .args(["cost", "--what-if", "claude-test", "--prices"])
+        .arg(&file)
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("(priced as claude-test)").count(4));
+
+    let exact = home.path().join("exact.json");
+    fs::write(&exact, r#"{"claude-test-1":{"input":1,"output":2}}"#).unwrap();
+    agentlens(&home)
+        .args(["cost", "--prices"])
+        .arg(&exact)
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("(priced as").not())
+        .stdout(predicate::str::contains("Priced as another version").not());
 }
 
 #[test]
@@ -2051,6 +2123,19 @@ fn rounded_applies_to_compare_flow_advise_and_context_text_only() {
         let with_flag = json(agentlens(&home).args([command, "--rounded", "--format", "json"]));
         assert_eq!(plain, with_flag, "{command}: JSON must not change");
     }
+}
+
+#[test]
+fn version_names_the_commit_of_a_source_build() {
+    // The version of `Cargo.toml`, with the commit while it is the placeholder; a released one as it is.
+    let workspace = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let version = crate::build_version::version(env!("CARGO_PKG_VERSION"), &workspace);
+    let home = tempfile::tempdir().unwrap();
+    agentlens(&home)
+        .arg("--version")
+        .assert()
+        .success()
+        .stdout(format!("agentlens {version}\n"));
 }
 
 #[test]

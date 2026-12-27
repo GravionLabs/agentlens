@@ -24,5 +24,6 @@ pub mod since;
 pub mod tokens;
 pub mod worktree;
 
-/// Version of this crate, for report metadata.
-pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+/// Version of AgentLens, for `--version` and report metadata: the released version, or for a source build the
+/// placeholder of `Cargo.toml` with the commit (`0.0.0-dev+<commit>`, see `build_version.rs`).
+pub const VERSION: &str = env!("AGENTLENS_VERSION");

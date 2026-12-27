@@ -18,7 +18,7 @@ async fn main() -> Result<()> {
     agentlens_core::cli_tools::embed_marker();
     match std::env::args().nth(1).as_deref() {
         Some("--version" | "-V") => {
-            println!("agentlens-mcp {}", env!("CARGO_PKG_VERSION"));
+            println!("agentlens-mcp {}", agentlens_core::VERSION);
             return Ok(());
         }
         Some("--help" | "-h") => {

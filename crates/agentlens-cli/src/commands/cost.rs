@@ -1,7 +1,10 @@
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use agentlens_core::adapter::{Registry, SessionFilter};
-use agentlens_core::analyzers::cost::{CostRow, Grouping, SessionCost, WhatIfReport};
+use agentlens_core::analyzers::cost::{
+    CostReport, CostRow, Grouping, PricedAs, SessionCost, WhatIfReport,
+};
 use agentlens_core::analyzers::cost_without::{self, WithoutReport};
 use agentlens_core::env::Env;
 use agentlens_core::export;
@@ -18,8 +21,42 @@ fn usd(v: f64) -> String {
     format!("${v:.2}")
 }
 
-/// `$1.50`, `~$1.50` for computed values, `$1.50 + ~$2.00` for a mix.
+/// `text` followed by the keys whose price stood in for another version, if any.
+fn marked(text: String, priced_as: &BTreeMap<String, String>) -> String {
+    if priced_as.is_empty() {
+        return text;
+    }
+    let keys: BTreeSet<&str> = priced_as.values().map(String::as_str).collect();
+    let keys: Vec<&str> = keys.into_iter().collect();
+    format!("{text} (priced as {})", keys.join(", "))
+}
+
+/// `Priced as another version: <model> as <key> (<n> requests)`, if any.
+fn print_priced_as(models: &BTreeMap<String, PricedAs>) {
+    if models.is_empty() {
+        return;
+    }
+    let list: Vec<String> = models
+        .iter()
+        .map(|(m, p)| {
+            let plural = if p.requests == 1 { "" } else { "s" };
+            format!(
+                "{m} as {} ({} request{plural})",
+                p.priced_as,
+                output::number(p.requests)
+            )
+        })
+        .collect();
+    println!("Priced as another version: {}.", list.join(", "));
+}
+
+/// `$1.50`, `~$1.50` for computed values, `$1.50 + ~$2.00` for a mix, marked where a price of
+/// another version was used.
 fn money(r: &CostRow) -> String {
+    marked(amount(r), &r.priced_as)
+}
+
+fn amount(r: &CostRow) -> String {
     match (r.measured_usd > 0.0, r.estimated_usd > 0.0) {
         (true, true) => format!("{} + ~{}", usd(r.measured_usd), usd(r.estimated_usd)),
         (false, true) => format!("~{}", usd(r.estimated_usd)),
@@ -65,16 +102,22 @@ pub struct Params<'a> {
     pub top: usize,
 }
 
-fn what_if_table(w: &WhatIfReport) -> Vec<Vec<String>> {
+/// The actual cost is marked like the rows of the report `r`.
+fn what_if_table(w: &WhatIfReport, r: &CostReport) -> Vec<Vec<String>> {
     w.rows
         .iter()
-        .chain(std::iter::once(&w.total))
-        .map(|x| {
+        .map(|x| (x, r.priced_as_models.get(&x.model).map(|p| &p.priced_as)))
+        .map(|(x, key)| {
+            let priced_as = key.map(|k| (x.model.clone(), k.clone()));
+            (x, priced_as.into_iter().collect::<BTreeMap<_, _>>())
+        })
+        .chain(std::iter::once((&w.total, r.total.priced_as.clone())))
+        .map(|(x, priced_as)| {
             let diff = x.what_if_usd - x.actual_usd;
             vec![
                 x.model.clone(),
                 output::number(x.requests),
-                format!("~{}", usd(x.actual_usd)),
+                marked(format!("~{}", usd(x.actual_usd)), &priced_as),
                 format!("~{}", usd(x.what_if_usd)),
                 format!("{}{}", if diff < 0.0 { "-" } else { "+" }, usd(diff.abs())),
                 if x.actual_usd > 0.0 {
@@ -146,6 +189,10 @@ const WHAT_IF_HEADER: [&str; 7] = [
 ];
 
 fn session_money(s: &SessionCost) -> String {
+    marked(session_amount(s), &s.priced_as)
+}
+
+fn session_amount(s: &SessionCost) -> String {
     if !s.cost_known() {
         return if s.requests == 0 { "n/a" } else { "unpriced" }.into();
     }
@@ -178,11 +225,7 @@ fn duration(ms: Option<u64>) -> String {
     }
 }
 
-fn session_table(
-    r: &agentlens_core::analyzers::cost::CostReport,
-    top: usize,
-    display: output::Display,
-) {
+fn session_table(r: &CostReport, top: usize, display: output::Display) {
     let shown = if top == 0 {
         r.sessions.len()
     } else {
@@ -263,6 +306,7 @@ fn session_table(
         money(&r.total),
         r.sessions.len()
     );
+    print_priced_as(&r.priced_as_models);
     if !r.unpriced_models.is_empty() {
         let list: Vec<String> = r
             .unpriced_models
@@ -354,7 +398,7 @@ pub fn run(
             session_table(r, top, display);
             if let Some(w) = &run.what_if {
                 println!("\nWhat if everything ran on {}?", w.target);
-                println!("{}", output::table(&WHAT_IF_HEADER, what_if_table(w), 1));
+                println!("{}", output::table(&WHAT_IF_HEADER, what_if_table(w, r), 1));
             }
             print_without(&run.without, display);
         }
@@ -408,7 +452,7 @@ pub fn run(
             }
             println!("{}", output::table(&header, rows, 1));
             println!(
-                "Cost without `~` was reported by the client; `~` was computed from the price table (ADR 0002). Cache writes are priced as 5-minute cache writes."
+                "Cost without `~` was reported by the client; `~` was computed from the price table (ADR 0002). Cache writes are priced as 5-minute writes, except 1-hour writes that the client reports."
             );
             if with_outcome {
                 println!(
@@ -420,6 +464,7 @@ pub fn run(
                     );
                 }
             }
+            print_priced_as(&r.priced_as_models);
             if !r.unpriced_models.is_empty() {
                 let list: Vec<String> = r
                     .unpriced_models
@@ -434,7 +479,7 @@ pub fn run(
             }
             if let Some(w) = &run.what_if {
                 println!("\nWhat if everything ran on {}?", w.target);
-                println!("{}", output::table(&WHAT_IF_HEADER, what_if_table(w), 1));
+                println!("{}", output::table(&WHAT_IF_HEADER, what_if_table(w, r), 1));
                 println!(
                     "Same tokens, priced with the prices of {}. `excluded` requests have no actual price and are left out of both sides.",
                     w.target

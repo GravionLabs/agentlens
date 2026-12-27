@@ -215,7 +215,7 @@ export const GLOSSARY: GlossaryEntry[] = [
     term: "Cost",
     group: "Cost",
     short: "Money as reported by the client, or computed from the price table (~).",
-    long: "Reported cost is shown as is. Otherwise the tokens are priced with the price table. Cache writes are priced as 5-minute writes. Add prices for unknown models to ~/.config/agentlens/prices.json.",
+    long: "Reported cost is shown as is. Otherwise the tokens are priced with the price table. Cache writes are priced as 5-minute writes, except the part a client reports as written with the 1-hour lifetime (Claude Code), which is priced at the 1-hour price where the price table has one. Add prices for unknown models to ~/.config/agentlens/prices.json.",
   },
   {
     id: "delivered",
@@ -335,7 +335,7 @@ export const GLOSSARY: GlossaryEntry[] = [
     term: "Near limit",
     group: "Flow",
     short: "At least 90% of the model's context window.",
-    long: "Of the model's documented window, or, if the window does not fit the data, of the largest size at which that model was compacted.",
+    long: "Of the model's context window: the documented window of the model (from the vendor's model overview), or the context_window that ~/.config/agentlens/prices.json gives for it. Without such a window, or if it does not fit the data, of the largest size at which that model was compacted; a model with neither is never flagged.",
   },
   {
     id: "compaction",

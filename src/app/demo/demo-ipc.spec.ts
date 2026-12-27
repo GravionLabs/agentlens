@@ -4,10 +4,12 @@ import angular from "../../../angular.json";
 import type {
   AdviceReport,
   Answer,
+  CallTree,
   CompareReport,
   ContextReport,
   CostData,
   EfficiencyReport,
+  FlowData,
   SessionSummary,
   SkillsData,
   SourceOverview,
@@ -73,6 +75,13 @@ describe("DemoIpc", () => {
     expect((await data<TipsReport>("tips", { limit: 1 })).tips).toHaveLength(1);
   });
 
+  it("lists the calls by cost, as the analysis does", async () => {
+    const { calls } = await data<FlowData>("flow");
+    const costs = calls.edges.map((e) => e.usd_measured + e.usd_estimated);
+    expect(costs.length).toBeGreaterThan(1);
+    expect(costs).toEqual([...costs].sort((a, b) => b - a));
+  });
+
   it("agrees on the requests in the sessions, the cost and the comparison", async () => {
     const sum = (values: number[]) => values.reduce((a, b) => a + b, 0);
     const sessions = await data<SessionSummary[]>("sessions");
@@ -96,6 +105,22 @@ describe("DemoIpc", () => {
     expect(t.points.length).toBeGreaterThan(0);
     expect(t.markers.map((m) => m.kind.type)).toContain("compaction");
     await expect(data("timeline", { source: "claude-code", id: "nope" })).rejects.toThrow(
+      "not found",
+    );
+  });
+
+  it("builds the call tree of every listed session from its own figures", async () => {
+    let runs = 0;
+    for (const s of await data<SessionSummary[]>("sessions")) {
+      const tree = await data<CallTree>("call_tree", { source: s.source, id: s.id });
+      expect([tree.source, tree.session]).toEqual([s.source, s.id]);
+      // The root holds the main agent's requests, the ones of the session list.
+      expect(tree.root.requests).toBe(s.requests);
+      runs += tree.root.children.filter((c) => c.agent_id !== null).length;
+    }
+    const { calls } = await data<FlowData>("flow");
+    expect(runs).toBe(calls.edges.reduce((sum, e) => sum + e.runs, 0));
+    await expect(data("call_tree", { source: "claude-code", id: "nope" })).rejects.toThrow(
       "not found",
     );
   });

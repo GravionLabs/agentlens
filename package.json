@@ -1,6 +1,6 @@
 {
   "name": "agentlens",
-  "version": "0.4.0",
+  "version": "0.0.0-dev",
   "private": true,
   "packageManager": "pnpm@12.22.0",
   "scripts": {

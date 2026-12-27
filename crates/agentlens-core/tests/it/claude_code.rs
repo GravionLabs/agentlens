@@ -424,6 +424,34 @@ fn a_typed_skill_command_is_a_user_invocation_with_the_content_the_client_inject
 }
 
 #[test]
+fn a_typed_command_without_injected_content_is_no_skill_load() {
+    let home = TempHome::new();
+    home.copy_fixture(
+        "claude_code/typed_new_builtin.jsonl",
+        &format!("{SLUG}/typed_new_builtin.jsonl"),
+    );
+    let se = read_all(&home).remove(0);
+    let loads: Vec<_> = se
+        .events
+        .iter()
+        .filter_map(|e| match &e.kind {
+            EventKind::SkillInvoked(s) => Some((s.name.as_str(), s.content_bytes)),
+            _ => None,
+        })
+        .collect();
+    // The commands the list does not know are answered by the client, by the model or not at all;
+    // the injected text that follows later belongs to none of them. `/insights` is listed, so its
+    // prompt is no load.
+    assert_eq!(loads, [("my-command", Some(15))]);
+    let turns = se
+        .events
+        .iter()
+        .filter(|e| matches!(e.kind, EventKind::UserTurn))
+        .count();
+    assert_eq!(turns, 8, "seven typed commands and one prompt");
+}
+
+#[test]
 fn workflow_subagents_are_counted_with_their_meta() {
     let home = TempHome::new();
     home.copy_fixture(
@@ -958,7 +986,7 @@ fn commits_and_pull_requests_come_from_shell_calls_that_did_not_fail() {
         bash_result("c6", false),
         bash_call("c7", "echo $(git commit -m 'chore: nested')"),
     ];
-    home.write(&format!("{SLUG}/s9.jsonl"), lines.join("\n"));
+    home.write(&format!("{SLUG}/s9.jsonl"), lines.join("\n") + "\n");
     let se = read_all(&home).remove(0);
     assert_eq!(
         delivered(&se),
@@ -1045,7 +1073,7 @@ fn edits_writes_and_reads_are_files_touched_one_event_per_call() {
             serde_json::json!({"command": "sed -i s/a/b/ MARKER.rs"}),
         ),
     ];
-    home.write(&format!("{SLUG}/s10.jsonl"), lines.join("\n"));
+    home.write(&format!("{SLUG}/s10.jsonl"), lines.join("\n") + "\n");
     let se = read_all(&home).remove(0);
     let got = touched(&se);
     assert_eq!(
@@ -1227,4 +1255,33 @@ fn records_and_fields_of_a_current_client_give_no_warning() {
     assert_eq!(r.len(), 1);
     assert_eq!(r[0].depth, Some(1));
     assert_eq!(r[0].tool_use.as_deref(), Some("toolu_01"));
+}
+
+#[test]
+fn a_half_written_last_line_is_left_out_without_a_warning() {
+    let home = TempHome::new();
+    let line = r#"{"type":"user","timestamp":"2026-10-01T10:00:00Z","message":{"role":"user","content":"hi"}}"#;
+    home.write(
+        &format!("{SLUG}/cut.jsonl"),
+        format!("{line}\n{line}\n{}", &line[..40]),
+    );
+    let se = read_all(&home).remove(0);
+    assert_eq!(se.warnings, []);
+    assert_eq!(se.events.len(), 2);
+}
+
+#[test]
+fn a_line_with_invalid_utf8_or_json_is_skipped_and_the_rest_is_read() {
+    let home = TempHome::new();
+    let line = r#"{"type":"user","timestamp":"2026-10-01T10:00:00Z","message":{"role":"user","content":"hi"}}"#;
+    let mut bytes = format!("{line}\n").into_bytes();
+    bytes.extend_from_slice(b"{\"type\":\"user\",\"x\":\"\xff\"}\n{broken\n");
+    bytes.extend_from_slice(format!("{line}\n").as_bytes());
+    home.write(&format!("{SLUG}/bad.jsonl"), bytes);
+    let se = read_all(&home).remove(0);
+    assert_eq!(se.events.len(), 2);
+    let locations: Vec<_> = se.warnings.iter().map(|w| w.location.as_deref()).collect();
+    assert_eq!(locations, [Some("bad.jsonl:2"), Some("bad.jsonl:3")]);
+    assert!(se.warnings[0].message.contains("UTF-8"));
+    assert!(se.warnings[1].message.contains("invalid JSON"));
 }

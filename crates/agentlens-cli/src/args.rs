@@ -8,7 +8,7 @@ use jiff::Timestamp;
 #[derive(Parser, Debug)]
 #[command(
     name = "agentlens",
-    version,
+    version = agentlens_core::VERSION,
     about = "Analyze the local sessions of coding agents"
 )]
 pub struct Cli {

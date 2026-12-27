@@ -1,6 +1,7 @@
 import { PageHeader } from "../../ui/page-header";
-import { ChangeDetectionStrategy, Component, computed, signal } from "@angular/core";
+import { ChangeDetectionStrategy, Component, computed, inject, signal } from "@angular/core";
 import { answerOf, analysis } from "../../core/analysis";
+import type { ExportFormat } from "../../core/export.service";
 import {
   bound,
   exactTokens,
@@ -11,12 +12,15 @@ import {
   shortPath,
   sourceLabel,
   tokens,
+  usd,
 } from "../../core/format";
-import type { FlowData, SessionGrowth, ToolErrors } from "../../core/types";
+import type { CallEdge, FlowData, SessionGrowth, ToolErrors } from "../../core/types";
 import { HelpLink, termTitle } from "../../ui/help-link";
 import { nullsLast } from "../../ui/sort";
 import { Status } from "../../ui/status";
 import { Term } from "../../ui/term";
+import { CallTreeView } from "./call-tree";
+import { CallTreeSession } from "./call-tree-session";
 import {
   HxCell,
   HxColumnHeader,
@@ -30,13 +34,18 @@ import {
   type HxColumn,
 } from "@gravionlabs/helix-ui";
 
-type Tab = "growth" | "errors" | "hooks";
+type Tab = "growth" | "errors" | "hooks" | "calls" | "tree";
 
 const TABS: { id: Tab; label: string }[] = [
   { id: "growth", label: "Context growth" },
   { id: "errors", label: "Tool errors" },
   { id: "hooks", label: "Hooks and permissions" },
+  { id: "calls", label: "Calls" },
+  { id: "tree", label: "Call tree" },
 ];
+
+const FLOW_FORMATS: ExportFormat[] = ["json", "csv"];
+const TREE_FORMATS: ExportFormat[] = ["json"];
 
 /** An error row with its sortable rate next to it. */
 export interface ErrorView extends ToolErrors {
@@ -54,6 +63,24 @@ export interface GrowthView extends SessionGrowth {
 
 export function growthView(g: SessionGrowth): GrowthView {
   return { ...g, compactionCount: g.compactions.length };
+}
+
+/** A relation of the call graph with its token total and its cost as sortable values. */
+export interface CallView extends CallEdge {
+  total_tokens: number;
+  /** `null` without any price: n/a, as on the command line. */
+  cost: number | null;
+  estimated: boolean;
+}
+
+export function callView(e: CallEdge): CallView {
+  const cost = e.usd_measured + e.usd_estimated;
+  return {
+    ...e,
+    total_tokens: e.input + e.cache_read + e.cache_write + e.output,
+    cost: e.unpriced_requests > 0 && cost === 0 ? null : cost,
+    estimated: e.usd_estimated > 0,
+  };
 }
 
 export function errorRate(t: ToolErrors): number | null {
@@ -76,8 +103,10 @@ export function errorRate(t: ToolErrors): number | null {
     HxTabContent,
     HelpLink,
     Term,
+    CallTreeView,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  providers: [CallTreeSession],
   templateUrl: "./flow.html",
   styles: `
     .est {
@@ -104,6 +133,21 @@ export class Flow {
   protected readonly answer = computed(() => answerOf(this.res));
   protected readonly tab = signal<Tab>("growth");
   protected readonly tabs = TABS;
+  private readonly treeSession = inject(CallTreeSession);
+
+  /** The tree exports the shown session as JSON; the other tabs their table as JSON or CSV. */
+  protected readonly exported = computed(() => {
+    if (this.tab() !== "tree") {
+      return { view: "flow", formats: FLOW_FORMATS, options: { section: this.tab() } };
+    }
+    const shown = this.treeSession.shown();
+    return {
+      // Without a session there is nothing to export: no menu.
+      view: shown ? "call-tree" : undefined,
+      formats: TREE_FORMATS,
+      options: shown ? { source: shown.source, session: shown.id } : undefined,
+    };
+  });
 
   /** `hx-tabs` reports a plain string; only one of the offered tabs sets the signal. */
   protected selectTab(value: string | null): void {
@@ -121,6 +165,7 @@ export class Flow {
   protected readonly tokens = tokens;
   protected readonly tip = exactTokens;
   protected readonly files = bound;
+  protected readonly usd = usd;
 
   protected readonly growth = computed(() =>
     (answerOf(this.res)?.data.growth.sessions ?? []).map(growthView),
@@ -131,6 +176,10 @@ export class Flow {
   protected readonly loops = computed(() => answerOf(this.res)?.data.errors.loops ?? []);
   protected readonly hooks = computed(() => answerOf(this.res)?.data.hooks.hooks ?? []);
   protected readonly permissions = computed(() => answerOf(this.res)?.data.hooks.permissions ?? []);
+  /** In the order of the answer (by cost, then runs), which is the order of the command line. */
+  protected readonly calls = computed(() =>
+    (answerOf(this.res)?.data.calls.edges ?? []).map(callView),
+  );
   protected readonly unavailable = computed(() =>
     Object.entries(answerOf(this.res)?.data.hooks.unavailable ?? {}).map(
       ([s, n]) =>
@@ -205,6 +254,16 @@ export class Flow {
     { field: "input", header: "Input", sortable: true },
     { field: "calls", header: "Calls", align: "right", sortable: true },
     { field: "errors", header: "Errors", align: "right", sortable: true },
+  ];
+
+  protected readonly callColumns: HxColumn[] = [
+    { field: "from", header: "From", sortable: true },
+    { field: "to", header: "To", sortable: true },
+    { field: "runs", header: "Runs", align: "right", sortable: true },
+    { field: "sessions", header: "Sessions", align: "right", sortable: true },
+    { field: "requests", header: "Requests", align: "right", sortable: true },
+    { field: "total_tokens", header: "Tokens", align: "right", sortable: true },
+    { field: "cost", header: "Cost", align: "right", sortable: true },
   ];
 
   protected readonly hookColumns: HxColumn[] = [

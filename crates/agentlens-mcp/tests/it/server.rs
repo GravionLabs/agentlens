@@ -171,6 +171,47 @@ fn lists_one_read_only_tool_per_analysis() {
     }
 }
 
+/// The names in backticks between `start` and the next `)` of `text`.
+fn listed<'a>(text: &'a str, start: &str) -> Vec<&'a str> {
+    let (_, list) = text.split_once(start).expect(start);
+    let (list, _) = list.split_once(')').expect("the end of the list");
+    let mut names: Vec<&str> = list.split(", ").map(|n| n.trim_matches('`')).collect();
+    names.sort_unstable();
+    names
+}
+
+#[test]
+fn the_compatibility_page_names_every_tool_prompt_and_resource() {
+    const PAGE: &str = include_str!("../../../../docs/guide/compatibility.md");
+    let row = PAGE
+        .lines()
+        .find(|line| line.starts_with("| **MCP**"))
+        .expect("the MCP row");
+    let home = tempfile::tempdir().unwrap();
+    let mut client = Client::start(home.path());
+    for (method, key, start) in [
+        ("tools/list", "tools", "the tools ("),
+        ("prompts/list", "prompts", "the prompts ("),
+    ] {
+        let list = client.request(method, json!({}));
+        let mut served: Vec<&str> = list["result"][key]
+            .as_array()
+            .expect(key)
+            .iter()
+            .map(|item| item["name"].as_str().unwrap())
+            .collect();
+        served.sort_unstable();
+        assert_eq!(listed(row, start), served, "{key}");
+    }
+    let list = client.request("resources/list", json!({}));
+    let resources = list["result"]["resources"].as_array().expect("resources");
+    assert!(!resources.is_empty());
+    for resource in resources {
+        let uri = resource["uri"].as_str().unwrap();
+        assert!(row.contains(&format!("`{uri}`")), "{uri} is not named");
+    }
+}
+
 #[test]
 fn a_tool_returns_what_the_application_shows() {
     let home = home();
@@ -391,6 +432,25 @@ fn the_binary_answers_version_and_help() {
     }
 }
 
+/// The version of `Cargo.toml`, with the commit while it is the placeholder; a released one as it is.
+fn expected_version() -> String {
+    let workspace = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    crate::build_version::version(env!("CARGO_PKG_VERSION"), &workspace)
+}
+
+#[test]
+fn version_names_the_commit_of_a_source_build() {
+    let home = tempfile::tempdir().unwrap();
+    let out = agentlens_mcp(home.path())
+        .arg("--version")
+        .output()
+        .unwrap();
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout),
+        format!("agentlens-mcp {}\n", expected_version())
+    );
+}
+
 #[test]
 fn the_binary_carries_the_marker_of_the_command_line_tools() {
     // The desktop application recognizes an old copy in ~/.local/bin by it (without running it).
@@ -410,6 +470,11 @@ fn announces_tools_prompts_and_resources() {
             "capabilities": {},
             "clientInfo": {"name": "test", "version": "0"}
         }),
+    );
+    assert_eq!(
+        init["result"]["serverInfo"]["version"],
+        expected_version(),
+        "{init}"
     );
     let caps = &init["result"]["capabilities"];
     assert!(caps["tools"].is_object(), "{init}");
