@@ -18,10 +18,12 @@ anyhow = "1"
 assert_cmd = "2"
 clap = { version = "4", features = ["derive"] }
 comfy-table = "8"
+criterion = { version = "0.8", default-features = false, features = ["cargo_bench_support"] }
 csv = "1"
 insta = { version = "1", features = ["json"] }
 jiff = { version = "0.2", features = ["serde"] }
 predicates = "3"
+proptest = { version = "1", default-features = false, features = ["std"] }
 rusqlite = { version = "0.37", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }

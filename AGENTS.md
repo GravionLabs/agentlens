@@ -58,6 +58,8 @@ cargo test --workspace --exclude agentlens-app
 
 Integration tests are one binary per crate: `tests/it/main.rs` declares one `mod` per topic, so a new test is a module there, not a new file directly under `tests/`; run one topic with `cargo test --test it <module>::`. A test starts a binary through the crate's `tests/it/process.rs`.
 
+The scan benchmark (scan and `cost` over generated Claude Code homes of 100 and 2,000 sessions, in sessions and megabytes per second) is not part of `cargo test`; run it with `cargo bench -p agentlens-core --bench scan`. The property tests of the Claude Code and Copilot CLI line parsers are part of `cargo test` (`cargo test -p agentlens-core --test it adapter_properties::`).
+
 For the application: `pnpm lint && pnpm format:check && pnpm test && pnpm build` and `cargo test -p agentlens-app`. Run `scripts/stage-sidecars.sh` (`.ps1` on Windows) once before `cargo test -p agentlens-app` or `pnpm tauri build`: tauri-build needs the staged `externalBin` files in `src-tauri/binaries`.
 
 ## Issue and PR conventions
