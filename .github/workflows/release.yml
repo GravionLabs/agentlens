@@ -20,7 +20,16 @@ permissions:
   contents: read
 
 jobs:
+  # The Windows installer is tested once per release, here and not on the release pull request: that one gets a push with
+  # every merge into release/next, and each would build the installer again. Nothing is built or published when it fails.
+  windows-installer:
+    name: windows installer
+    permissions:
+      contents: read
+    uses: ./.github/workflows/windows-installer.yml # zizmor: ignore[self-repository] actionlint 1.7 does not know $/ yet
+
   release:
+    needs: windows-installer
     uses: GravionLabs/ci/.github/workflows/tauri-app.yml@v1
     permissions:
       contents: write

@@ -1,7 +1,8 @@
 name: App
 
 # Checks for the desktop application. On pull requests the `changes` job decides
-# from the diff whether the frontend, the Tauri crate or this workflow changed;
+# from the diff whether the frontend, the Tauri crate or this workflow changed
+# (scripts/app-changes.mjs), and whether the Windows installer did;
 # the `app` job always runs last and is the single check to require on a branch
 # (it is green when the checks passed or were skipped for lack of app changes).
 # The rulesets `main` and `release` (`release/**`) require it.
@@ -34,39 +35,10 @@ jobs:
       - id: diff
         env:
           EVENT: ${{ github.event_name }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          BEFORE_SHA: ${{ github.event.before }}
-        run: |
-          # The Windows installer test runs on manual dispatch and when the installer files change.
-          win_pattern='^src-tauri/(windows/.*|tauri\.conf\.json|tauri\.bundle\.conf\.json)$'
-          if [ "$EVENT" = "workflow_dispatch" ]; then
-            echo "app=true" >> "$GITHUB_OUTPUT"
-            echo "windows=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          if [ "$EVENT" = "push" ]; then
-            echo "app=true" >> "$GITHUB_OUTPUT"
-            if git diff --name-only "$BEFORE_SHA" HEAD 2>/dev/null | grep -Eq "$win_pattern"; then
-              echo "windows=true" >> "$GITHUB_OUTPUT"
-            else
-              echo "windows=false" >> "$GITHUB_OUTPUT"
-            fi
-            exit 0
-          fi
-          if grep -Eq "$win_pattern" <(git diff --name-only "$BASE_SHA" HEAD); then
-            echo "windows=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "windows=false" >> "$GITHUB_OUTPUT"
-          fi
-          # Same list as the former `paths` filter.
-          pattern='^(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|angular\.json|tsconfig[^/]*\.json|eslint\.config\.mjs|stylelint\.config\.mjs|scripts/lint/.*|\.oxlintrc\.json|\.oxfmtrc\.json|vitest\.[^/]*|src/.*|src-tauri/.*|crates/agentlens-core/.*|\.github/workflows/app\.yml)$'
-          git diff --name-only "$BASE_SHA" HEAD > changed.txt
-          cat changed.txt
-          if grep -Eq "$pattern" changed.txt; then
-            echo "app=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "app=false" >> "$GITHUB_OUTPUT"
-          fi
+          HEAD_REF: ${{ github.head_ref }}
+        # bash has pipefail: a failed script fails the job, and with it `app`.
+        shell: bash
+        run: node scripts/app-changes.mjs | tee -a "$GITHUB_OUTPUT"
 
   frontend:
     needs: changes
@@ -117,32 +89,12 @@ jobs:
         env:
           AGENTLENS_REQUIRE_MAKENSIS: '1'
 
-  # Installs and uninstalls the NSIS setup against a synthetic user PATH: install
-  # leaves it unchanged, uninstall removes only the AgentLens entry (#443, #463).
+  # A pull request that changes the installer, or a run by hand.
   windows:
+    name: windows
     needs: changes
     if: needs.changes.outputs.windows == 'true'
-    name: windows installer (user PATH)
-    runs-on: windows-latest
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with:
-          node-version-file: .nvmrc
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: scripts/stage-sidecars.ps1
-        shell: pwsh
-      - run: pnpm tauri build --bundles nsis
-      - name: Test install and uninstall against synthetic PATH values
-        shell: pwsh
-        run: |
-          $setup = Get-ChildItem src-tauri/target/release/bundle/nsis/*-setup.exe, target/release/bundle/nsis/*-setup.exe -ErrorAction SilentlyContinue | Select-Object -First 1
-          if (-not $setup) { throw 'no setup .exe found' }
-          src-tauri/windows/test-path.ps1 -Installer $setup.FullName
-          exit $LASTEXITCODE
+    uses: ./.github/workflows/windows-installer.yml # zizmor: ignore[self-repository] actionlint 1.7 does not know $/ yet
 
   # The one check to require: green when frontend and tauri passed or were
   # skipped because no app files changed; red when any of them (or `changes`)

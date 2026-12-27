@@ -1,0 +1,51 @@
+name: Windows installer
+
+# Builds the NSIS setup, then installs and uninstalls it against a synthetic user PATH: install leaves it unchanged,
+# uninstall removes only the AgentLens entry (#443, #463). It takes about six minutes on Windows, so it runs only for
+# (docs/releasing.md, "The test of the installer"):
+#   - a release: release.yml calls it before it builds anything
+#   - a pull request that changes the installer: app.yml calls it
+#   - the label `build:installers` on a pull request, once for the present head; a later push does not repeat it
+#   - a run by hand
+# The event of a label is handled here and not in app.yml: there it would report the required check `app` anew.
+on:
+  workflow_call:
+  workflow_dispatch:
+  pull_request:
+    types: [labeled]
+
+concurrency:
+  # In a called run `github.workflow` is the name of the caller. The name of the label (empty for any other event) keeps
+  # the event of one label from the run of another.
+  group: windows-installer-${{ github.workflow }}-${{ github.ref }}-${{ github.event.label.name }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    name: windows installer (user PATH)
+    if: github.event.action != 'labeled' || github.event.label.name == 'build:installers'
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: scripts/stage-sidecars.ps1
+        shell: pwsh
+      - run: pnpm tauri build --bundles nsis
+      - name: Test install and uninstall against synthetic PATH values
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem src-tauri/target/release/bundle/nsis/*-setup.exe, target/release/bundle/nsis/*-setup.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $setup) { throw 'no setup .exe found' }
+          src-tauri/windows/test-path.ps1 -Installer $setup.FullName
+          exit $LASTEXITCODE
