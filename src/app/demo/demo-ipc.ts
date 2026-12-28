@@ -2,6 +2,7 @@ import { Ipc } from "../core/ipc";
 import type { Answer } from "../core/types";
 import { advice, context, skills, tips, unused } from "./skill-reports";
 import {
+  budgetData,
   callTree,
   cliTools,
   compare,
@@ -41,6 +42,7 @@ const COMMANDS: Record<string, (args: Args) => unknown> = {
   context: () => answer(context()),
   unused: () => answer(unused()),
   flow: () => answer(flow()),
+  budget: () => answer(budgetData()),
   cost: (a) => answer(costData(a["by"], a["whatIf"], a["without"])),
   efficiency: (a) => answer(efficiency(a["by"])),
   resources: (a) => answer(resources(a["by"])),

@@ -1,0 +1,49 @@
+{
+  "schema_version": 2,
+  "data": {
+    "budgets": [
+      {
+        "name": "all agents",
+        "per": "month",
+        "amount_usd": 0.001,
+        "source": null,
+        "project": null,
+        "warn_at_percent": 80.0,
+        "since": "2026-10-01T00:00:00Z",
+        "until": "2026-11-01T00:00:00Z",
+        "requests": 3,
+        "measured_usd": 0.0,
+        "estimated_usd": 0.007582500000000001,
+        "used_percent": 758.2500000000001,
+        "projected_usd": 0.01678982142857143,
+        "state": "exceeded",
+        "unpriced_requests": 0,
+        "unpriced_models": {},
+        "premium_requests": 0.0,
+        "ai_credits": 0.0
+      },
+      {
+        "name": "week copilot-cli",
+        "per": "week",
+        "amount_usd": 25.0,
+        "source": "copilot-cli",
+        "project": null,
+        "warn_at_percent": 80.0,
+        "since": "2026-10-12T00:00:00Z",
+        "until": "2026-10-19T00:00:00Z",
+        "requests": 0,
+        "measured_usd": 0.0,
+        "estimated_usd": 0.0,
+        "used_percent": 0.0,
+        "projected_usd": 0.0,
+        "state": "ok",
+        "unpriced_requests": 0,
+        "unpriced_models": {},
+        "premium_requests": 0.0,
+        "ai_credits": 0.0
+      }
+    ]
+  },
+  "warnings": 0,
+  "errors": []
+}

@@ -1,5 +1,7 @@
 // The demo reports about sessions, tokens and money, all derived from `data.ts`.
 import type {
+  BudgetReport,
+  BudgetUse,
   CliTools,
   CallEdge,
   CallNode,
@@ -434,6 +436,61 @@ function demoDays(): string[] {
 function dayRows(): CostRow[] {
   const groups = new Map(grouped(COST_KEYS["day"]));
   return demoDays().map((day) => costRow(day, groups.get(day) ?? [], false));
+}
+
+/** The budgets the demo's `budgets.json` would have: their windows hold the demo's "now". */
+const BUDGETS = [
+  {
+    name: "all agents",
+    per: "week",
+    amount_usd: 40,
+    project: null,
+    since: "2026-09-28T00:00:00Z",
+    until: "2026-10-05T00:00:00Z",
+  },
+  {
+    name: "webshop",
+    per: "month",
+    amount_usd: 2,
+    project: `${HOME}/projects/webshop`,
+    since: "2026-10-01T00:00:00Z",
+    until: "2026-11-01T00:00:00Z",
+  },
+] as const;
+
+const WARN_AT_PERCENT = 80;
+
+export function budgetData(): BudgetReport {
+  const now = Date.parse(DEMO_NOW);
+  return {
+    budgets: BUDGETS.map((b): BudgetUse => {
+      const own = SESSIONS.filter(
+        (s) =>
+          Date.parse(s.startedAt) >= Date.parse(b.since) &&
+          (b.project === null || s.project === b.project),
+      );
+      const row = costRow(b.name, own, false);
+      const used = row.measured_usd + row.estimated_usd;
+      const percent = (used * 100) / b.amount_usd;
+      const elapsed = (now - Date.parse(b.since)) / (Date.parse(b.until) - Date.parse(b.since));
+      return {
+        ...b,
+        source: null,
+        warn_at_percent: WARN_AT_PERCENT,
+        requests: row.requests,
+        measured_usd: row.measured_usd,
+        estimated_usd: row.estimated_usd,
+        used_percent: percent,
+        // As the core: no projection before 5 % of the window have passed.
+        projected_usd: elapsed >= 0.05 ? used / elapsed : null,
+        state: percent >= 100 ? "exceeded" : percent >= WARN_AT_PERCENT ? "warning" : "ok",
+        unpriced_requests: 0,
+        unpriced_models: {},
+        premium_requests: row.premium_requests,
+        ai_credits: row.ai_credits,
+      };
+    }),
+  };
 }
 
 export function costData(by: unknown, target: unknown, without: unknown): CostData {

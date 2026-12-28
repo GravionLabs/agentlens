@@ -1,5 +1,6 @@
 import { PageHeader } from "../../ui/page-header";
 import { Term } from "../../ui/term";
+import { Budgets } from "./budgets";
 import {
   ChangeDetectionStrategy,
   Component,
@@ -269,6 +270,7 @@ function amount(r: CostRow): string {
   imports: [
     PageHeader,
     Term,
+    Budgets,
     Status,
     TrendCards,
     StackedBars,

@@ -4,6 +4,7 @@ import angular from "../../../angular.json";
 import type {
   AdviceReport,
   Answer,
+  BudgetReport,
   CallTree,
   CompareReport,
   ContextReport,
@@ -35,6 +36,7 @@ const VIEW_COMMANDS = [
   "unused",
   "flow",
   "cost",
+  "budget",
   "efficiency",
   "trend",
   "compare",
@@ -142,6 +144,25 @@ describe("DemoIpc", () => {
     expect(cost.what_if!.total.what_if_usd).toBeLessThan(cost.what_if!.total.actual_usd);
     expect(cost.without!.rows.map((r) => r.item)).toEqual(["playwright"]);
     expect(cost.without!.warnings).toEqual(["`skill:gone` matched nothing installed"]);
+  });
+
+  it("has one budget that holds and one that is exceeded, from the demo sessions", async () => {
+    const { budgets } = await data<BudgetReport>("budget");
+    expect(budgets.map((b) => [b.name, b.state])).toEqual([
+      ["all agents", "ok"],
+      ["webshop", "exceeded"],
+    ]);
+    // The week from Monday 2026-09-28 holds the days of the cost report from then on.
+    const { report } = await data<CostData>("cost", { by: "day" });
+    const week = report.rows.filter((r) => r.key >= "2026-09-28");
+    expect(budgets[0].requests).toBe(week.reduce((n, r) => n + r.requests, 0));
+    expect(budgets[0].measured_usd + budgets[0].estimated_usd).toBeCloseTo(
+      week.reduce((n, r) => n + r.measured_usd + r.estimated_usd, 0),
+      9,
+    );
+    // Too early in the month for a projection, not in the week.
+    expect(budgets[0].projected_usd).toBeGreaterThan(0);
+    expect(budgets[1].projected_usd).toBeNull();
   });
 
   it("lists every day in order for the grouping by day, one without requests as zeros", async () => {

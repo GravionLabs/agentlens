@@ -870,3 +870,35 @@ export interface CliTools {
   /** Why the whole call did nothing (for example a temporary location of the application). */
   error: string | null;
 }
+
+/** `unknown`: the window has requests and none of them has a price. */
+export type BudgetState = "ok" | "warning" | "exceeded" | "unknown";
+
+/** One budget of `budgets.json` and what its current window `[since, until)` has used of it. */
+export interface BudgetUse {
+  name: string;
+  per: "day" | "week" | "month";
+  amount_usd: number;
+  source: SourceId | null;
+  project: string | null;
+  warn_at_percent: number;
+  since: string;
+  until: string;
+  requests: number;
+  measured_usd: number;
+  estimated_usd: number;
+  /** An estimate as soon as `estimated_usd` is above 0; null if the cost is unknown. */
+  used_percent: number | null;
+  /** Always an estimate; null if the cost is unknown or the window has only just started. */
+  projected_usd: number | null;
+  state: BudgetState;
+  unpriced_requests: number;
+  unpriced_models: Record<string, number>;
+  premium_requests: number;
+  ai_credits: number;
+}
+
+export interface BudgetReport {
+  /** In the order of the file. */
+  budgets: BudgetUse[];
+}

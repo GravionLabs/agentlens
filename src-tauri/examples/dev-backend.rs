@@ -65,6 +65,7 @@ fn handle(ctx: &Context, command: &str, args: &Value) -> Result<String, String> 
                 &without,
             ))
         }
+        "budget" => json(api::budget(ctx, filters.tz.as_deref())),
         "efficiency" => json(api::efficiency(ctx, &filters, &text("by"))),
         "compare" => json(api::compare(ctx, &filters)),
         "resources" => json(api::resources(ctx, &filters, &text("by"), DEFAULT_TOP)),

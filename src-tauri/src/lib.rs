@@ -108,6 +108,16 @@ async fn cost(
     .await
 }
 
+/// The use of each budget of `budgets.json` in its current window. A budget defines its own window and
+/// selection, so of the filters only the time zone counts.
+#[tauri::command]
+async fn budget(
+    ctx: Shared<'_>,
+    filters: Filters,
+) -> Result<Answer<agentlens_core::analyzers::budget::BudgetReport>, String> {
+    blocking(&ctx, move |c| api::budget(c, filters.tz.as_deref())).await
+}
+
 /// Peak memory and CPU time grouped by `by`, and the commands with the highest use.
 #[tauri::command]
 async fn resources(
@@ -256,6 +266,7 @@ pub fn run() {
             unused,
             flow,
             cost,
+            budget,
             efficiency,
             resources,
             trend,
