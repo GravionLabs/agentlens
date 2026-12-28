@@ -1,0 +1,119 @@
+---
+source: crates/agentlens-core/tests/it/output_contract.rs
+description: "A new analysis (compatible). A change here changes every client of it: see the top of tests/it/output_contract.rs."
+---
+{
+  "schema_version": 2,
+  "data": {
+    "at": "2026-10-03T12:01:00Z",
+    "since": "2026-10-03T10:31:00Z",
+    "sessions": [
+      {
+        "source": "claude-code",
+        "id": "main",
+        "project": "/work/demo",
+        "worktree": null,
+        "branch": "feat/demo",
+        "model": "claude-opus-4-8",
+        "started_at": "2026-10-03T12:00:00Z",
+        "last_event_at": "2026-10-03T12:00:10Z",
+        "requests": 3,
+        "input": 30,
+        "output": 21,
+        "cache_read": 300,
+        "cache_write": 600,
+        "measured_usd": 0.0,
+        "estimated_usd": 0.009510000000000001,
+        "unpriced_requests": 0,
+        "ai_credits": 0.0,
+        "context_tokens": 310,
+        "context_window": 200000,
+        "context_share": 0.00155,
+        "running_subagents": {
+          "count": 1,
+          "measured": false
+        }
+      },
+      {
+        "source": "claude-code",
+        "id": "near_limit",
+        "project": "/work/demo",
+        "worktree": null,
+        "branch": "feat/hygiene",
+        "model": "claude-test-1",
+        "started_at": "2026-10-03T12:00:00Z",
+        "last_event_at": "2026-10-03T12:00:03Z",
+        "requests": 3,
+        "input": 1500,
+        "output": 150,
+        "cache_read": 270000,
+        "cache_write": 28500,
+        "measured_usd": 0.0,
+        "estimated_usd": 0.0,
+        "unpriced_requests": 3,
+        "ai_credits": 0.0,
+        "context_tokens": 190000,
+        "context_window": 200000,
+        "context_share": 0.95,
+        "running_subagents": {
+          "count": 0,
+          "measured": false
+        }
+      },
+      {
+        "source": "claude-code",
+        "id": "two_compactions",
+        "project": "/work/demo",
+        "worktree": null,
+        "branch": "feat/hygiene",
+        "model": "claude-test-1",
+        "started_at": "2026-10-03T11:00:10Z",
+        "last_event_at": "2026-10-03T11:00:21Z",
+        "requests": 6,
+        "input": 2000,
+        "output": 300,
+        "cache_read": 12000,
+        "cache_write": 5500,
+        "measured_usd": 0.0,
+        "estimated_usd": 0.0,
+        "unpriced_requests": 6,
+        "ai_credits": 0.0,
+        "context_tokens": 4000,
+        "context_window": 200000,
+        "context_share": 0.02,
+        "running_subagents": {
+          "count": 0,
+          "measured": false
+        }
+      },
+      {
+        "source": "copilot-cli",
+        "id": "cp-1",
+        "project": "/work/demo",
+        "worktree": null,
+        "branch": "main",
+        "model": null,
+        "started_at": "2026-10-03T11:00:00Z",
+        "last_event_at": "2026-10-03T11:00:09Z",
+        "requests": 0,
+        "input": 0,
+        "output": 0,
+        "cache_read": 0,
+        "cache_write": 0,
+        "measured_usd": 0.0,
+        "estimated_usd": 0.0,
+        "unpriced_requests": 0,
+        "ai_credits": 0.0,
+        "context_tokens": null,
+        "context_window": null,
+        "context_share": null,
+        "running_subagents": {
+          "count": 1,
+          "measured": true
+        }
+      }
+    ]
+  },
+  "warnings": 2,
+  "errors": []
+}

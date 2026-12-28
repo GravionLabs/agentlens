@@ -20,6 +20,7 @@ use crate::analyzers::cost::{CostReport, Grouping, WhatIfReport};
 use crate::analyzers::cost_without::{self, WithoutReport};
 use crate::analyzers::efficiency::{CacheBy, EfficiencyReport};
 use crate::analyzers::flow::{ErrorReport, GrowthReport, HooksReport};
+use crate::analyzers::live::{self, LiveReport};
 use crate::analyzers::resources::{self, ResourceReport};
 use crate::analyzers::skills::SkillReport;
 use crate::analyzers::timeline::{SessionSummary, Timeline};
@@ -129,26 +130,37 @@ impl Filters {
             &tz,
             (names.0, names.1),
         )?;
-        let mut sources = Vec::new();
-        for id in &self.sources {
-            sources.push(Source::from_id(id).ok_or_else(|| format!("unknown source `{id}`"))?);
-        }
+        let (filter, sources) = self.without_period()?;
         Ok(Selection {
             filter: SessionFilter {
                 since,
                 until,
-                project: self.project.clone().filter(|p| !p.as_os_str().is_empty()),
-                session: self
-                    .session
-                    .iter()
-                    .filter(|s| !s.trim().is_empty())
-                    .cloned()
-                    .collect(),
+                ..filter
             },
             sources,
             tz,
             warning,
         })
+    }
+
+    /// The project and the session ids as a filter without a period, and the sources.
+    fn without_period(&self) -> Result<(SessionFilter, Vec<Source>), String> {
+        let mut sources = Vec::new();
+        for id in &self.sources {
+            sources.push(Source::from_id(id).ok_or_else(|| format!("unknown source `{id}`"))?);
+        }
+        let filter = SessionFilter {
+            since: None,
+            until: None,
+            project: self.project.clone().filter(|p| !p.as_os_str().is_empty()),
+            session: self
+                .session
+                .iter()
+                .filter(|s| !s.trim().is_empty())
+                .cloned()
+                .collect(),
+        };
+        Ok((filter, sources))
     }
 }
 
@@ -782,6 +794,30 @@ pub fn sessions(ctx: &Context, f: &Filters) -> Result<Answer<Vec<SessionSummary>
     let (list, mut errors) = pipeline::session_list(&ctx.registry, &ctx.env, &filter, &only);
     errors.extend(warning);
     answer(list, 0, errors)
+}
+
+/// The sessions whose last recorded event lies in the last `minutes` minutes (1 to 1440), the most
+/// recent first, with their figures so far. The files are read at the moment of the call: the cache of
+/// the registry is neither used nor filled. Of the filters only `sources`, `project` and `session`
+/// apply. A price file that cannot be read gives the bundled prices and an error in the answer.
+pub fn live(ctx: &Context, f: &Filters, minutes: u32) -> Result<Answer<LiveReport>, String> {
+    live_at(ctx, f, minutes, Timestamp::now())
+}
+
+/// [`live`] for the minutes before `now`.
+pub fn live_at(
+    ctx: &Context,
+    f: &Filters,
+    minutes: u32,
+    now: Timestamp,
+) -> Result<Answer<LiveReport>, String> {
+    let since = live::window_start(minutes, now)?;
+    let (filter, only) = f.without_period()?;
+    let (prices, price_warning) = prices::load_or_bundled(&ctx.env, None);
+    let run = pipeline::live_run(&ctx.registry, &ctx.env, filter, &only, &prices, since, now);
+    let mut errors = run.errors;
+    errors.extend(price_warning);
+    answer(run.report, run.warnings, errors)
 }
 
 pub fn timeline(

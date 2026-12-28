@@ -9,6 +9,7 @@ mod claude_code;
 mod copilot_cli;
 mod generated_home;
 mod inventory;
+mod live;
 mod opencode;
 mod otel;
 mod output_contract;
