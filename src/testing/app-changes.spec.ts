@@ -1,9 +1,17 @@
 import { execFileSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { lastGreen } from "../../scripts/app-changes.mjs";
+import { hasWindowsCode, lastGreen } from "../../scripts/app-changes.mjs";
 
 /** The `changes` job of app.yml decides with scripts/app-changes.mjs which jobs a run needs (#766, #767). */
 const root = resolve(__dirname, "../..");
@@ -81,6 +89,7 @@ describe("the jobs of a pull request", () => {
     expect(of({ version: "1.1.0", app: {}, bundle: { active: true } })).toEqual({
       app: "true",
       windows: "false",
+      windows_code: "false",
     });
     expect(ofPullRequest({ [BUNDLE]: JSON.stringify({ bundle: {} }) })["windows"]).toBe("true");
     expect(ofPullRequest({ [BUNDLE]: `${BASE[BUNDLE]}\n` })["windows"]).toBe("false");
@@ -90,7 +99,11 @@ describe("the jobs of a pull request", () => {
     "build no installer for the release pull request (%s)",
     (branch) => {
       const files = { "src-tauri/windows/hooks.nsh": "x" };
-      expect(ofPullRequest(files, branch)).toEqual({ app: "true", windows: "false" });
+      expect(ofPullRequest(files, branch)).toEqual({
+        app: "true",
+        windows: "false",
+        windows_code: "false",
+      });
     },
   );
 
@@ -104,7 +117,76 @@ describe("the jobs of a pull request", () => {
     ["raycast/src/agentlens.ts", "false"],
     ["crates/agentlens-cli/src/main.rs", "false"],
   ])("test the app for %s: %s", (file, app) => {
-    expect(ofPullRequest({ [file]: "x" })).toEqual({ app, windows: "false" });
+    expect(ofPullRequest({ [file]: "x" })).toEqual({
+      app,
+      windows: "false",
+      windows_code: "false",
+    });
+  });
+});
+
+describe("the Windows check of a pull request (#717)", () => {
+  const FILE = "crates/agentlens-core/src/cli_tools/user_path.rs";
+  const WINDOWS = "#[cfg(windows)]\nmod registry;\n";
+
+  it.each([
+    [FILE, WINDOWS],
+    ["crates/agentlens-cli/src/commands/mcp_setup.rs", "const B: bool = cfg!(windows);"],
+    ["crates/agentlens-mcp/tests/it/server.rs", '#[cfg(target_os = "windows")]\nfn t() {}'],
+    ["crates/agentlens-core/Cargo.toml", "[target.'cfg(windows)'.dependencies]\n"],
+  ])("runs for %s", (file, text) => {
+    expect(ofPullRequest({ [file]: text })["windows_code"]).toBe("true");
+  });
+
+  it.each([
+    ["crates/agentlens-core/src/lib.rs", "#[cfg(unix)]\nfn f() {}"],
+    ["docs/windows.md", WINDOWS],
+    ["src-tauri/windows/hooks.nsh", "x"],
+  ])("does not run for %s", (file, text) => {
+    expect(ofPullRequest({ [file]: text })["windows_code"]).toBe("false");
+  });
+
+  it("runs when the Windows-only code is removed, or its file, also for a release", () => {
+    for (const change of ["edit", "delete"]) {
+      const { git, commit, run } = repository();
+      commit({ [FILE]: WINDOWS });
+      git("checkout", "-qb", "topic");
+      if (change === "delete") git("rm", "-q", FILE);
+      commit(change === "edit" ? { [FILE]: "fn f() {}\n" } : {});
+      git("checkout", "-q", "next");
+      git("merge", "-q", "--no-ff", "-m", "merge", "topic");
+      const jobs = run({ EVENT: "pull_request", HEAD_REF: "release/next" });
+      expect(jobs["windows_code"]).toBe("true");
+    }
+  });
+
+  it("knows the conditions that hold on Windows", () => {
+    for (const text of [
+      "#[cfg(not(unix))]",
+      '#[cfg(any(\n    target_os = "macos",\n    windows\n))]',
+      "#[cfg_attr(windows, ignore)]",
+    ]) {
+      expect(hasWindowsCode(text), text).toBe(true);
+    }
+    for (const text of [
+      '#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]',
+      "#[cfg(unix)]\nfn windows() {}",
+      "let windows = 2;",
+    ]) {
+      expect(hasWindowsCode(text), text).toBe(false);
+    }
+  });
+
+  it("needs no application crate: it has no Windows-only code", () => {
+    const files = ["src-tauri/src", "src-tauri/tests"].flatMap((dir) =>
+      readdirSync(join(root, dir), { recursive: true, encoding: "utf8" })
+        .filter((file) => file.endsWith(".rs"))
+        .map((file) => join(dir, file)),
+    );
+    expect(files).not.toEqual([]);
+    for (const file of [...files, "src-tauri/build.rs", "src-tauri/Cargo.toml"]) {
+      expect(hasWindowsCode(readFileSync(join(root, file), "utf8")), file).toBe(false);
+    }
   });
 });
 
@@ -139,7 +221,11 @@ describe("the jobs of a push to release/next (#767)", () => {
     const tested = repo.commit({ "docs/a.md": "1" });
     repo.commit({ "src/app/app.ts": "changed, its run was cancelled" });
     repo.commit({ "docs/a.md": "2" });
-    expect(push(repo, [green(tested)])).toEqual({ app: "true", windows: "false" });
+    expect(push(repo, [green(tested)])).toEqual({
+      app: "true",
+      windows: "false",
+      windows_code: "false",
+    });
   });
 
   it("leave the app out when only other files changed since the last green commit", () => {
@@ -148,7 +234,11 @@ describe("the jobs of a push to release/next (#767)", () => {
     const tested = repo.commit({ "docs/a.md": "1" });
     repo.commit({ "docs/a.md": "2" });
     repo.commit({ "raycast/src/agentlens.ts": "1", "src-tauri-notes.md": "1" });
-    expect(push(repo, [green(tested)])).toEqual({ app: "false", windows: "false" });
+    expect(push(repo, [green(tested)])).toEqual({
+      app: "false",
+      windows: "false",
+      windows_code: "false",
+    });
   });
 
   it("test the app when it was moved away", () => {
@@ -191,10 +281,12 @@ describe("the jobs of the other events", () => {
     expect(run({ EVENT: "workflow_dispatch", REF: "refs/heads/release/next" })).toEqual({
       app: "true",
       windows: "true",
+      windows_code: "true",
     });
     expect(run({ EVENT: "push", REF: "refs/heads/main" })).toEqual({
       app: "true",
       windows: "false",
+      windows_code: "false",
     });
   });
 });
@@ -204,6 +296,14 @@ describe("the workflows", () => {
     expect(workflow("app.yml")).toMatch(
       /^ {8}shell: bash\n {8}run: node scripts\/app-changes\.mjs \| tee/m,
     );
+  });
+
+  it("report the Windows check through the required check app", () => {
+    const app = workflow("app.yml");
+    expect(app).toMatch(
+      /^ {2}windows-code:\n(?: {4}.*\n)*? {4}if: .*outputs\.windows_code == 'true'\n/m,
+    );
+    expect(app).toMatch(/^ {2}app:\n(?: {4}.*\n)*? {4}needs: \[.*\bwindows-code\]\n/m);
   });
 
   it("handle the label outside of app.yml, which reports the required check", () => {

@@ -6,7 +6,7 @@ AgentLens reads the session files of coding agents: client files ─► adapter 
 
 ## Commands
 
-Run what covers your change; CI runs the rest.
+Run what covers your change; CI runs the rest. A pull request that changes Windows-only code (a Rust file or `Cargo.toml` with a condition on `windows`) is also checked on Windows; the rule is in `scripts/app-changes.mjs`.
 
 ```sh
 cargo fmt --all --check
