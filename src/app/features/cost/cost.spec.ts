@@ -18,6 +18,7 @@ import { tokenFormat } from "../../core/token-format.service";
 import type { CostRow, SessionCost } from "../../core/types";
 import type { CostData, WithoutReport } from "../../core/types";
 import { WithoutService } from "../../core/without.service";
+import type { BarRow } from "../../ui/stacked-bars";
 import {
   Cost,
   money,
@@ -656,6 +657,109 @@ describe("Cost table on helix", () => {
     expect(marked).toHaveLength(1);
     expect(marked[0]).toContain("s-open");
     expect(view.el.textContent).toContain("belong to the period in which it ends");
+  });
+
+  const dayRows = [
+    row({
+      key: "2026-10-01",
+      requests: 2,
+      input: 11,
+      cache_read: 22,
+      cache_write: 33,
+      output: 44,
+      measured_usd: 0.25,
+      estimated_usd: 0.5,
+    }),
+    row({ key: "2026-10-02", requests: 0 }),
+    row({ key: "2026-10-03", requests: 1, estimated_usd: 2, ai_credits: 1.5, premium_requests: 3 }),
+    row({ key: "(no date)", requests: 1, unpriced_requests: 1 }),
+  ];
+
+  it("asks for the days and draws one bar per day, in the order of the report", async () => {
+    rows = dayRows;
+    const view = await render();
+    expect(view.el.querySelector("app-stacked-bars")).toBeNull();
+    await groupBy(view, "Day");
+    expect(lastArgs["by"]).toBe("day");
+    expect(view.el.querySelector("app-stacked-bars")).not.toBeNull();
+    const bars = (view.fixture.componentInstance as unknown as { dayBars(): BarRow[] }).dayBars();
+    expect(
+      bars.map((b) => [b.label, b.total, b.segments.map((s) => [s.value, s.estimated])]),
+    ).toEqual([
+      [
+        "2026-10-01",
+        "$0.25 + ~$0.50",
+        [
+          [0.25, false],
+          [0.5, true],
+        ],
+      ],
+      [
+        "2026-10-02",
+        "$0.00",
+        [
+          [0, false],
+          [0, true],
+        ],
+      ],
+      [
+        "2026-10-03",
+        "~$2.00",
+        [
+          [0, false],
+          [2, true],
+        ],
+      ],
+      [
+        "(no date)",
+        "unpriced",
+        [
+          [0, false],
+          [0, true],
+        ],
+      ],
+    ]);
+  });
+
+  it("lists the day rows below the bars with the tokens per class and no outcomes", async () => {
+    rows = dayRows;
+    const view = await render();
+    await groupBy(view, "Day");
+    const bars = view.el.querySelector("app-stacked-bars")!;
+    const table = view.el.querySelector("hx-data-table")!;
+    expect(bars.compareDocumentPosition(table) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const header = [...table.querySelectorAll("thead th")].map((c) => c.textContent!.trim());
+    expect(header).toEqual([
+      "Day",
+      "Requests",
+      "Input",
+      "Cache read",
+      "Cache write",
+      "Output",
+      "Cost",
+      "Premium requests",
+      "AI credits",
+    ]);
+    expect(firstColumn(view.el)).toEqual(["2026-10-01", "2026-10-02", "2026-10-03", "(no date)"]);
+    const first = [...table.querySelectorAll("tbody tr td")].slice(0, 7);
+    expect(first.map((c) => c.textContent!.trim())).toEqual([
+      "2026-10-01",
+      "2",
+      "11",
+      "22",
+      "33",
+      "44",
+      "$0.25 + ~$0.50",
+    ]);
+    expect(view.el.querySelector(".total")!.textContent).not.toContain("commits");
+  });
+
+  it("goes back to the order by cost and drops the bars after the grouping by day", async () => {
+    const view = await render();
+    await groupBy(view, "Day");
+    await groupBy(view, "Model");
+    expect(view.el.querySelector("app-stacked-bars")).toBeNull();
+    expect(firstColumn(view.el)).toEqual(["model-b", "model-a", "model-c"]);
   });
 
   it("has no outcome columns when grouped by model", async () => {
