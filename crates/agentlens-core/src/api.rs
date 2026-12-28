@@ -12,6 +12,7 @@ use std::time::Duration;
 use crate::adapter::{Registry, SessionFilter};
 use crate::adapters::default_registry;
 use crate::analyzers::advice::AdviceReport;
+use crate::analyzers::budget::BudgetReport;
 use crate::analyzers::calls::CallTree;
 use crate::analyzers::compare::CompareReport;
 use crate::analyzers::context::ContextReport;
@@ -25,6 +26,7 @@ use crate::analyzers::timeline::{SessionSummary, Timeline};
 use crate::analyzers::tips::{self, TipCheck, TipsReport, WindowTips};
 use crate::analyzers::trend::{self, TrendReport, Windows};
 use crate::analyzers::unused::UnusedReport;
+use crate::budgets;
 use crate::cli_tools::{self, CliTools};
 use crate::env::Env;
 use crate::export::{self, csv as csv_export};
@@ -655,6 +657,31 @@ pub fn cost(
     let mut errors = run.errors;
     errors.extend(warning);
     answer(data, run.warnings, errors)
+}
+
+/// How much of each budget of the user file ([`budgets::user_file`]) the current day, week or month has
+/// used. `tz` is the IANA name of the zone the windows start in; empty means the zone of the system.
+pub fn budget(ctx: &Context, tz: Option<&str>) -> Result<Answer<BudgetReport>, String> {
+    budget_at(ctx, tz, Timestamp::now())
+}
+
+/// [`budget`] for the windows at `now`.
+pub fn budget_at(
+    ctx: &Context,
+    tz: Option<&str>,
+    now: Timestamp,
+) -> Result<Answer<BudgetReport>, String> {
+    let Zone { tz, warning } = zone::resolve(tz, "tz")?;
+    let budgets = budgets::load(&ctx.env).map_err(|e| format!("cannot load budgets: {e}"))?;
+    if budgets.is_empty() {
+        // Neither a price file nor the zone matters to a user without a budget.
+        return answer(BudgetReport::default(), 0, Vec::new());
+    }
+    let prices = load_prices(ctx)?;
+    let run = pipeline::budget_run(&ctx.registry, &ctx.env, &budgets, &prices, &tz, now)?;
+    let mut errors = run.errors;
+    errors.extend(warning);
+    answer(run.report, run.warnings, errors)
 }
 
 /// Peak memory and CPU time of the sessions the resource samples of poimen are tied to, grouped by

@@ -8,6 +8,7 @@ use jiff::{Timestamp, tz::TimeZone};
 use crate::adapter::{Detection, Period, Registry, SessionFilter};
 use crate::adapters::poimen;
 use crate::analyzers::advice::{self, AdviceReport};
+use crate::analyzers::budget::{self, BudgetReport};
 use crate::analyzers::compare::{self, CompareReport};
 use crate::analyzers::context::{self, ContextReport};
 use crate::analyzers::cost::{self, CostReport, Grouping, WhatIfReport};
@@ -18,6 +19,7 @@ use crate::analyzers::resources::{self, ResourceReport};
 use crate::analyzers::skills::{self, SkillReport};
 use crate::analyzers::timeline::{self, SessionSummary, Timeline};
 use crate::analyzers::unused::{self, UnusedReport};
+use crate::budgets::Budget;
 use crate::catalog;
 use crate::env::Env;
 use crate::instructions;
@@ -472,6 +474,51 @@ pub fn cost_run(
         without,
         errors,
     }
+}
+
+#[derive(Debug, Clone)]
+pub struct BudgetRun {
+    pub report: BudgetReport,
+    pub warnings: u64,
+    pub errors: Vec<String>,
+}
+
+/// Reads the sessions once, from the earliest start of the windows `budgets` have at `now`, and says
+/// what each window has used. Without a budget nothing is read.
+pub fn budget_run(
+    registry: &Registry,
+    env: &Env,
+    budgets: &[Budget],
+    prices: &crate::prices::PriceTable,
+    tz: &TimeZone,
+    now: Timestamp,
+) -> Result<BudgetRun, String> {
+    let windows = budgets
+        .iter()
+        .map(|b| budget::Window::at(b.per, now, tz))
+        .collect::<Result<Vec<_>, _>>()?;
+    let Some(since) = windows.iter().map(|w| w.since).min() else {
+        return Ok(BudgetRun {
+            report: BudgetReport::default(),
+            warnings: 0,
+            errors: Vec::new(),
+        });
+    };
+    let filter = SessionFilter {
+        since: Some(since),
+        ..SessionFilter::default()
+    };
+    let (sessions, errors) = read_sessions(registry, env, &filter, &[]);
+    let uses = budgets
+        .iter()
+        .zip(&windows)
+        .map(|(b, w)| budget::analyze(b, w, &sessions, prices, tz, now))
+        .collect();
+    Ok(BudgetRun {
+        report: BudgetReport { budgets: uses },
+        warnings: sessions.iter().map(|s| s.warnings.len() as u64).sum(),
+        errors,
+    })
 }
 
 #[derive(Debug, Clone)]
