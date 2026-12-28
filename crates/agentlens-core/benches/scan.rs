@@ -54,6 +54,7 @@ fn scan(c: &mut Criterion) {
                 Grouping::Model,
                 None,
                 &[],
+                &jiff::tz::TimeZone::UTC,
             );
             assert!(run.errors.is_empty() && !run.report.rows.is_empty());
         });

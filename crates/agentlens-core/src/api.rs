@@ -608,7 +608,7 @@ pub struct CostData {
     pub without: Option<WithoutReport>,
 }
 
-/// `by` is `model`, `project`, `branch`, `issue` or `session`; `what_if` is a model id prefix;
+/// `by` is `model`, `project`, `branch`, `issue`, `session` or `day`; `what_if` is a model id prefix;
 /// `without` lists `KIND:NAME` items whose listing is priced out of the requests.
 pub fn cost(
     ctx: &Context,
@@ -623,12 +623,13 @@ pub fn cost(
         "branch" => Grouping::Branch,
         "issue" => Grouping::Issue,
         "session" => Grouping::Session,
+        "day" => Grouping::Day,
         other => return Err(format!("unknown grouping `{other}`")),
     };
     let Selection {
         filter,
         sources: only,
-        tz: _,
+        tz,
         warning,
     } = f.resolve(Timestamp::now())?;
     let prices = load_prices(ctx)?;
@@ -649,6 +650,7 @@ pub fn cost(
         group,
         what_if,
         &without,
+        &tz,
     );
     let data = CostData {
         report: run.report,

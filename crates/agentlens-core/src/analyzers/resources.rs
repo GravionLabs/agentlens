@@ -147,7 +147,8 @@ struct Command<'a> {
 pub const DEFAULT_TOP: usize = 25;
 
 /// Groups the samples of `sessions` by `group` and lists the `top` commands (0 lists all). Samples
-/// of other sessions are left out. A grouping by model has no meaning here and yields no rows.
+/// of other sessions are left out. A grouping by model or day has no meaning
+/// here and yields no rows.
 pub fn analyze(
     sessions: &[SessionEvents],
     samples: &[ResourceSample],

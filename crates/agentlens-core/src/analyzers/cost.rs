@@ -10,12 +10,15 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
-use jiff::Timestamp;
+use jiff::civil::Date;
+use jiff::tz::TimeZone;
+use jiff::{SignedDuration, Timestamp};
 use serde::{Deserialize, Serialize};
 
 use crate::adapter::Period;
 use crate::model::{DeliveredKind, EventKind, SessionEvents, Source};
 use crate::prices::{PriceTable, RequestCost};
+use crate::zone;
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct CostRow {
@@ -40,8 +43,8 @@ pub struct CostRow {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub issue_source: Option<IssueSource>,
     /// Commits of the sessions of the row that end in the period ([`session_outcome`], summed);
-    /// `None` when none of them comes from a source that records them, and always for the grouping by
-    /// model.
+    /// `None` when none of them comes from a source that records them, and always for the groupings
+    /// by model and by day.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub commits: Option<u64>,
     /// Pull requests of the sessions of the row; `None` as `commits`.
@@ -218,7 +221,8 @@ impl CostRow {
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct CostReport {
-    /// Sorted by total cost, largest first; unpriced-only rows last.
+    /// Sorted by total cost, largest first; unpriced-only rows last. Grouped by day: one row per day,
+    /// oldest first, with [`NO_DATE`] last.
     pub rows: Vec<CostRow>,
     pub total: CostRow,
     /// Models with unpriced requests and how many.
@@ -229,6 +233,20 @@ pub struct CostReport {
     /// One row per session; only filled when grouped by session.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sessions: Vec<SessionCost>,
+    /// How the requests without a time of their own were counted; only grouped by day.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub undated: Option<Undated>,
+}
+
+/// The requests of the period that have no timestamp of their own.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Undated {
+    /// Requests counted on the day of their session (its end, or its start).
+    pub requests_dated_by_session: u64,
+    /// Sessions without any time that have such requests.
+    pub sessions_without_time: u64,
+    /// Their requests: in the [`NO_DATE`] row.
+    pub requests_without_date: u64,
 }
 
 /// The price another version's model was computed with.
@@ -375,8 +393,11 @@ pub enum Grouping {
     Branch,
     Issue,
     Session,
+    /// The day of each request, in the zone of the analysis. No property of a session.
+    Day,
 }
 
+pub const NO_DATE: &str = "(no date)";
 pub const NO_PROJECT: &str = "(no project)";
 pub const NO_BRANCH: &str = "(no branch)";
 pub const UNASSIGNED: &str = "(unassigned)";
@@ -438,10 +459,11 @@ pub fn issue_number(branch: &str) -> Option<u32> {
     None
 }
 
-/// The key of the row a session belongs to; `None` when grouped by model.
+/// The key of the row a session belongs to; `None` when grouped by model or day, where each request
+/// has its own.
 pub(crate) fn group_key(se: &SessionEvents, group: Grouping) -> Option<String> {
     match group {
-        Grouping::Model => None,
+        Grouping::Model | Grouping::Day => None,
         Grouping::Project => Some(
             se.session
                 .project_dir
@@ -469,20 +491,44 @@ pub fn by_model(sessions: &[SessionEvents], prices: &PriceTable) -> CostReport {
     analyze(sessions, &Period::default(), prices, Grouping::Model)
 }
 
-/// Cost of the requests in `period`, grouped by model, project, branch, issue or session. `sessions`
-/// are whole: the figures of a session that ends in the period need its earlier requests too.
+/// Cost of the requests in `period`, grouped by model, project, branch, issue, session or day.
+/// `sessions` are whole: the figures of a session that ends in the period need its earlier requests
+/// too. Days are those of UTC ([`analyze_in`] takes a zone).
 pub fn analyze(
     sessions: &[SessionEvents],
     period: &Period,
     prices: &PriceTable,
     group: Grouping,
 ) -> CostReport {
+    analyze_in(
+        sessions,
+        period,
+        prices,
+        group,
+        &TimeZone::UTC,
+        Timestamp::now(),
+    )
+}
+
+/// [`analyze`] with the days of the grouping by day counted in `tz`. A period without `until` has
+/// its last day at `now`.
+pub fn analyze_in(
+    sessions: &[SessionEvents],
+    period: &Period,
+    prices: &PriceTable,
+    group: Grouping,
+    tz: &TimeZone,
+    now: Timestamp,
+) -> CostReport {
     let mut rows: BTreeMap<String, CostRow> = BTreeMap::new();
     let mut unpriced: BTreeMap<String, u64> = BTreeMap::new();
     let mut priced_as: BTreeMap<String, PricedAs> = BTreeMap::new();
     let mut per_session: Vec<SessionCost> = Vec::new();
     let mut outcomes: BTreeMap<String, OutcomeSum> = BTreeMap::new();
+    let mut undated = Undated::default();
     for se in sessions {
+        let session_time = se.session.ended_at.or(se.session.started_at);
+        let mut without_date = 0;
         let ended = period.ends_in(&se.session);
         let mut whole = WholeCost::default();
         let mut sc = (group == Grouping::Session).then(|| session_cost(se, ended));
@@ -520,7 +566,13 @@ pub fn analyze(
             if !counted && ended_key.is_none() {
                 continue;
             }
-            let row_key = key.clone().unwrap_or_else(|| model.clone());
+            let row_key = match group {
+                Grouping::Day => {
+                    e.at.or(session_time)
+                        .map_or_else(|| NO_DATE.into(), |at| zone::day(at, tz))
+                }
+                _ => key.clone().unwrap_or_else(|| model.clone()),
+            };
             let row = rows
                 .entry(row_key)
                 .or_insert_with_key(|key| CostRow::new(key));
@@ -529,6 +581,12 @@ pub fn analyze(
                 continue;
             }
             row.requests += 1;
+            if e.at.is_none() {
+                match session_time {
+                    Some(_) => undated.requests_dated_by_session += 1,
+                    None => without_date += 1,
+                }
+            }
             row.input += u.input;
             row.output += u.output;
             row.cache_read += u.cache_read;
@@ -588,6 +646,8 @@ pub fn analyze(
                 }
             }
         }
+        undated.requests_without_date += without_date;
+        undated.sessions_without_time += u64::from(without_date > 0);
         // A session delivers once, whatever models it used: the grouping by model has no outcome.
         if let Some(key) = key.filter(|k| ended && rows.contains_key(k)) {
             outcomes
@@ -624,20 +684,62 @@ pub fn analyze(
         }
     }
     total_outcome.apply(&mut total);
-    let mut rows: Vec<CostRow> = rows.into_values().collect();
-    rows.sort_by(|a, b| {
-        b.total_usd()
-            .partial_cmp(&a.total_usd())
-            .unwrap_or(std::cmp::Ordering::Equal)
-            .then_with(|| a.key.cmp(&b.key))
-    });
+    let rows = if group == Grouping::Day {
+        in_day_order(rows, period, tz, now)
+    } else {
+        let mut rows: Vec<CostRow> = rows.into_values().collect();
+        rows.sort_by(|a, b| {
+            b.total_usd()
+                .partial_cmp(&a.total_usd())
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then_with(|| a.key.cmp(&b.key))
+        });
+        rows
+    };
     CostReport {
         rows,
         total,
         unpriced_models: unpriced,
         priced_as_models: priced_as,
         sessions: per_session,
+        undated: (group == Grouping::Day).then_some(undated),
     }
+}
+
+/// The day rows, oldest first, with a row of zeros for every day of the period without a request:
+/// from `since` (else the first day with a request) to the last instant before `until` (else `now`).
+/// Without a request there is no row. [`NO_DATE`] comes last.
+fn in_day_order(
+    mut rows: BTreeMap<String, CostRow>,
+    period: &Period,
+    tz: &TimeZone,
+    now: Timestamp,
+) -> Vec<CostRow> {
+    if rows.is_empty() {
+        return Vec::new();
+    }
+    let no_date = rows.remove(NO_DATE);
+    let date = |at: Timestamp| zone::day(at, tz).parse::<Date>().ok();
+    let first = period.since.and_then(date).or_else(|| {
+        let key = rows.keys().next()?;
+        key.parse().ok()
+    });
+    // `until` is exclusive: a period that ends at midnight does not have the day that starts there.
+    let last = period
+        .until
+        .map_or(Some(now), |until| {
+            until.checked_sub(SignedDuration::from_nanos(1)).ok()
+        })
+        .and_then(date);
+    if let (Some(mut day), Some(last)) = (first, last) {
+        while day <= last {
+            let key = day.to_string();
+            rows.entry(key).or_insert_with_key(|key| CostRow::new(key));
+            let Ok(next) = day.tomorrow() else { break };
+            day = next;
+        }
+    }
+    rows.into_values().chain(no_date).collect()
 }
 
 fn session_cost(se: &SessionEvents, ended_in_period: bool) -> SessionCost {
@@ -1630,5 +1732,159 @@ mod tests {
         let p = row(&r, "/p");
         assert_eq!((p.requests, p.total_usd()), (0, 0.0));
         assert_eq!((p.commits, p.usd_per_commit), (Some(2), Some(3.0)));
+    }
+
+    /// A session with one request of $1.00 per time in `at`, ending at `ended`.
+    fn requests_at(id: &str, at: &[Option<&str>], ended: Option<&str>) -> SessionEvents {
+        let mut se = SessionEvents::new(Session::new(id, Source::ClaudeCode));
+        se.session.ended_at = ended.map(time);
+        for t in at {
+            se.push(
+                t.map(time),
+                usage(Some("claude-sonnet-5-5"), 10, 5, Some(1.0)),
+            );
+        }
+        se
+    }
+
+    fn days(sessions: &[SessionEvents], p: &Period, zone: &str, now: &str) -> CostReport {
+        analyze_in(
+            sessions,
+            p,
+            &PriceTable::bundled(),
+            Grouping::Day,
+            &TimeZone::get(zone).unwrap(),
+            time(now),
+        )
+    }
+
+    fn requests_by_key(r: &CostReport) -> Vec<(&str, u64)> {
+        r.rows
+            .iter()
+            .map(|x| (x.key.as_str(), x.requests))
+            .collect()
+    }
+
+    const NOW: &str = "2026-10-05T12:00:00Z";
+
+    #[test]
+    fn a_request_counts_on_its_own_day_and_the_days_between_are_zeros_oldest_first() {
+        // The session ends two days after its first request.
+        let se = requests_at(
+            "s",
+            &[Some("2026-10-01T10:00:00Z"), Some("2026-10-03T10:00:00Z")],
+            Some("2026-10-03T10:00:00Z"),
+        );
+        let r = days(&[se], &Period::default(), "UTC", NOW);
+        assert_eq!(
+            requests_by_key(&r),
+            [
+                ("2026-10-01", 1),
+                ("2026-10-02", 0),
+                ("2026-10-03", 1),
+                ("2026-10-04", 0),
+                ("2026-10-05", 0),
+            ],
+            "from the first request to now"
+        );
+        assert_eq!(r.rows[1], CostRow::new("2026-10-02"));
+        assert_eq!(r.undated, Some(Undated::default()));
+        assert_eq!((r.total.requests, r.total.commits), (2, None));
+    }
+
+    #[test]
+    fn the_days_go_from_since_to_the_last_instant_before_until() {
+        let se = requests_at("s", &[Some("2026-10-03T10:00:00Z")], None);
+        let p = period(Some("2026-10-02T00:00:00Z"), Some("2026-10-05T00:00:00Z"));
+        let r = days(&[se], &p, "UTC", NOW);
+        assert_eq!(
+            requests_by_key(&r),
+            [("2026-10-02", 0), ("2026-10-03", 1), ("2026-10-04", 0)]
+        );
+    }
+
+    #[test]
+    fn a_period_without_a_request_has_no_rows() {
+        let se = requests_at("s", &[Some("2026-10-01T10:00:00Z")], None);
+        let p = period(Some("2026-10-02T00:00:00Z"), None);
+        let r = days(&[se], &p, "UTC", NOW);
+        assert_eq!(r.rows, []);
+        assert_eq!(days(&[], &p, "UTC", NOW).rows, []);
+    }
+
+    #[test]
+    fn the_day_is_the_day_of_the_zone() {
+        let se = requests_at("s", &[Some("2026-09-30T22:30:00Z")], None);
+        let r = days(
+            &[se],
+            &Period::default(),
+            "Europe/Zurich",
+            "2026-10-01T12:00:00Z",
+        );
+        assert_eq!(requests_by_key(&r), [("2026-10-01", 1)]);
+    }
+
+    #[test]
+    fn requests_without_a_time_are_counted_and_said() {
+        let sessions = [
+            requests_at(
+                "dated",
+                &[None, Some("2026-10-01T10:00:00Z")],
+                Some("2026-10-02T10:00:00Z"),
+            ),
+            requests_at("timeless", &[None, None], None),
+        ];
+        let p = period(None, Some("2026-10-03T00:00:00Z"));
+        let r = days(&sessions, &p, "UTC", NOW);
+        assert_eq!(
+            requests_by_key(&r),
+            [("2026-10-01", 1), ("2026-10-02", 1), (NO_DATE, 2)],
+            "without a date comes last"
+        );
+        assert_eq!(
+            r.undated,
+            Some(Undated {
+                requests_dated_by_session: 1,
+                sessions_without_time: 1,
+                requests_without_date: 2,
+            })
+        );
+    }
+
+    #[test]
+    fn the_days_add_up_to_the_total_of_the_other_groupings() {
+        let mut unpriced = requests_at("u", &[None], Some("2026-10-02T08:00:00Z"));
+        unpriced.push(
+            Some(time("2026-10-01T08:00:00Z")),
+            usage(Some("mystery"), 7, 3, None),
+        );
+        let sessions = [two_days(), unpriced, requests_at("t", &[None], None)];
+        for p in [Period::default(), period(None, Some(SPLIT))] {
+            let day = days(&sessions, &p, "UTC", NOW);
+            let mut sum = CostRow::new("total");
+            for row in &day.rows {
+                sum.add(row);
+            }
+            for group in [
+                Grouping::Model,
+                Grouping::Project,
+                Grouping::Branch,
+                Grouping::Issue,
+                Grouping::Session,
+            ] {
+                let t = analyze(&sessions, &p, &PriceTable::bundled(), group).total;
+                assert_eq!(
+                    (sum.requests, sum.input, sum.output),
+                    (t.requests, t.input, t.output),
+                    "{group:?}"
+                );
+                assert_eq!(
+                    (sum.cache_read, sum.cache_write, sum.unpriced_requests),
+                    (t.cache_read, t.cache_write, t.unpriced_requests)
+                );
+                assert!((sum.measured_usd - t.measured_usd).abs() < 1e-9);
+                assert!((sum.estimated_usd - t.estimated_usd).abs() < 1e-9);
+            }
+        }
     }
 }

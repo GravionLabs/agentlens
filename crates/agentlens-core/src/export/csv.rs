@@ -331,10 +331,10 @@ fn credits(v: f64) -> String {
 }
 
 /// `cost`: one row per group; `label` names the first column (`model`, `project`, ...). Every
-/// grouping but `model` has the commits, pull requests and the cost per result; an unknown value is
+/// grouping but `model` and `day` has the commits, pull requests and the cost per result; an unknown value is
 /// an empty field, never 0.
 pub fn cost(rows: &[CostRow], label: &str) -> Result<String, CsvError> {
-    let with_outcome = label != "model";
+    let with_outcome = !matches!(label, "model" | "day");
     let mut header = vec![
         label,
         "requests",
