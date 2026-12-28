@@ -4,6 +4,7 @@
 mod adapter_properties;
 mod agent_docs;
 mod agent_runs;
+mod budget;
 mod claude_code;
 mod copilot_cli;
 mod generated_home;

@@ -691,3 +691,36 @@ fn the_resources_analysis_keeps_its_shape() {
     }
     assert!(api::resources(&ctx, &all(), "model", 10).is_err());
 }
+
+#[test]
+fn the_json_of_the_budgets_keeps_its_shape() {
+    let (home, ctx) = setup();
+    // On 2026-10-04 one session used the priced model; the model of the others has no price, nor has
+    // the one of the Copilot CLI session, moved into the month here.
+    let copilot = ".copilot/session-state/cp-1/events.jsonl";
+    let events = std::fs::read_to_string(home.path().join(copilot)).unwrap();
+    home.write(copilot, events.replace("2026-07-15", "2026-10-01"));
+    home.write(
+        ".config/agentlens/prices.json",
+        r#"{"claude-opus-4-8": {"input": 10, "output": 10, "cache_write": 10, "cache_read": 10}}"#,
+    );
+    home.write(
+        ".config/agentlens/budgets.json",
+        r#"{"budgets": [
+            {"amount_usd": 200, "per": "month"},
+            {"name": "demo", "amount_usd": 0.8, "per": "day", "source": "claude-code", "project": "/work/demo", "warn_at_percent": 70},
+            {"amount_usd": 0.5, "per": "week"},
+            {"amount_usd": 10, "per": "month", "source": "copilot-cli"}
+        ]}"#,
+    );
+    let now = "2026-10-04T12:00:00Z".parse().unwrap();
+    let answer = api::budget_at(&ctx, Some("UTC"), now).unwrap();
+    let states: Vec<&str> = answer.data.budgets.iter().map(|b| b.state.id()).collect();
+    assert_eq!(states, ["ok", "warning", "exceeded", "unknown"]);
+    insta::with_settings!({
+        description => "A new analysis (compatible). A change here changes every client of it: see the top of tests/it/output_contract.rs.",
+        omit_expression => true,
+    }, {
+        insta::assert_snapshot!("budget", text(&home, &answer));
+    });
+}

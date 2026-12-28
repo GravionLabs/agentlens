@@ -5,6 +5,7 @@ pub mod adapter;
 pub mod adapters;
 pub mod analyzers;
 pub mod api;
+pub mod budgets;
 pub mod catalog;
 pub mod cli_tools;
 pub mod commit;

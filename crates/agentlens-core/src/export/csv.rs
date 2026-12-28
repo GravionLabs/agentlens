@@ -8,6 +8,7 @@ use std::fmt;
 use std::path::PathBuf;
 
 use crate::analyzers::advice::AdviceReport;
+use crate::analyzers::budget::BudgetReport;
 use crate::analyzers::compare::SourceStats;
 use crate::analyzers::context::ContextRow;
 use crate::analyzers::cost::{CostRow, SessionCost, WhatIfReport};
@@ -396,6 +397,68 @@ pub fn cost(rows: &[CostRow], label: &str) -> Result<String, CsvError> {
                 ]);
             }
             cells
+        })
+        .collect();
+    write(&header, body)
+}
+
+/// `budget`: one row per budget, in the order of the file. A missing value is an empty field, never 0:
+/// also the cost when no request of the window has a price. `unpriced_models` lists `MODEL=REQUESTS`.
+pub fn budget(report: &BudgetReport) -> Result<String, CsvError> {
+    let header = [
+        "name",
+        "per",
+        "amount_usd",
+        "source",
+        "project",
+        "warn_at_percent",
+        "since",
+        "until",
+        "requests",
+        "measured_usd",
+        "estimated_usd",
+        "used_percent",
+        "projected_usd",
+        "state",
+        "unpriced_requests",
+        "unpriced_models",
+        "premium_requests",
+        "ai_credits",
+    ];
+    let body = report
+        .budgets
+        .iter()
+        .map(|b| {
+            let number = |v: Option<f64>| v.map(|v| format!("{v:.6}")).unwrap_or_default();
+            let known = |v: f64| number(b.cost_known().then_some(v));
+            let unpriced: Vec<String> = b
+                .unpriced_models
+                .iter()
+                .map(|(model, requests)| format!("{model}={requests}"))
+                .collect();
+            vec![
+                b.name.clone(),
+                b.per.id().to_owned(),
+                format!("{:.6}", b.amount_usd),
+                b.source.map(|s| s.id().to_owned()).unwrap_or_default(),
+                b.project
+                    .as_ref()
+                    .map(|p| p.display().to_string())
+                    .unwrap_or_default(),
+                b.warn_at_percent.to_string(),
+                b.since.to_string(),
+                b.until.to_string(),
+                b.requests.to_string(),
+                known(b.measured_usd),
+                known(b.estimated_usd),
+                number(b.used_percent),
+                number(b.projected_usd),
+                b.state.id().to_owned(),
+                b.unpriced_requests.to_string(),
+                unpriced.join(";"),
+                b.premium_requests.to_string(),
+                credits(b.ai_credits),
+            ]
         })
         .collect();
     write(&header, body)
@@ -953,6 +1016,60 @@ pub fn trend(report: &TrendReport) -> Result<String, CsvError> {
 mod tests {
     use super::*;
     use crate::analyzers::resources::{PeakKind, SampleRange};
+
+    #[test]
+    fn a_missing_value_of_a_budget_is_an_empty_field_and_never_zero() {
+        use crate::analyzers::budget::{BudgetState, BudgetUse};
+        use crate::budgets::BudgetPer;
+        use crate::model::Source;
+
+        let known = BudgetUse {
+            name: "webshop".into(),
+            per: BudgetPer::Day,
+            amount_usd: 10.0,
+            source: Some(Source::ClaudeCode),
+            project: Some("/work/webshop".into()),
+            warn_at_percent: 70.0,
+            since: "2026-10-02T00:00:00Z".parse().unwrap(),
+            until: "2026-10-03T00:00:00Z".parse().unwrap(),
+            requests: 4,
+            measured_usd: 0.0,
+            estimated_usd: 7.5,
+            used_percent: Some(75.0),
+            projected_usd: Some(15.0),
+            state: BudgetState::Warning,
+            unpriced_requests: 0,
+            unpriced_models: Default::default(),
+            premium_requests: 1.5,
+            ai_credits: 2.0,
+        };
+        let unknown = BudgetUse {
+            name: "day".into(),
+            source: None,
+            project: None,
+            estimated_usd: 0.0,
+            used_percent: None,
+            projected_usd: None,
+            state: BudgetState::Unknown,
+            unpriced_requests: 4,
+            unpriced_models: [("a".into(), 3), ("b".into(), 1)].into(),
+            premium_requests: 0.0,
+            ai_credits: 0.0,
+            ..known.clone()
+        };
+        let text = budget(&BudgetReport {
+            budgets: vec![known, unknown],
+        })
+        .unwrap();
+        assert_eq!(
+            text.lines().collect::<Vec<_>>(),
+            [
+                "name,per,amount_usd,source,project,warn_at_percent,since,until,requests,measured_usd,estimated_usd,used_percent,projected_usd,state,unpriced_requests,unpriced_models,premium_requests,ai_credits",
+                "webshop,day,10.000000,claude-code,/work/webshop,70,2026-10-02T00:00:00Z,2026-10-03T00:00:00Z,4,0.000000,7.500000,75.000000,15.000000,warning,0,,1.5,2.000000",
+                "day,day,10.000000,,,70,2026-10-02T00:00:00Z,2026-10-03T00:00:00Z,4,,,,,unknown,4,a=3;b=1,0,",
+            ]
+        );
+    }
 
     #[test]
     fn resources_without_data_are_empty_cells_and_never_zero() {
