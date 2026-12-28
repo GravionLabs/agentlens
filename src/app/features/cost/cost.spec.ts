@@ -681,6 +681,11 @@ describe("Cost table on helix", () => {
     expect(view.el.querySelector("app-stacked-bars")).toBeNull();
     await groupBy(view, "Day");
     expect(lastArgs["by"]).toBe("day");
+    // The export menu of the header gets the grouping, so JSON and CSV carry the day rows.
+    const header = view.el.querySelector("app-page-header") as unknown as {
+      exportOptions: { by: string };
+    };
+    expect(header.exportOptions.by).toBe("day");
     expect(view.el.querySelector("app-stacked-bars")).not.toBeNull();
     const bars = (view.fixture.componentInstance as unknown as { dayBars(): BarRow[] }).dayBars();
     expect(
