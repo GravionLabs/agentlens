@@ -178,6 +178,10 @@ fn read_all(store: &Store, filter: &SessionFilter) -> Result<Vec<SessionEvents>,
 
     let mut out = Vec::new();
     for root in roots {
+        // A child session belongs to its root, so the filter is compared with the root's id.
+        if !filter.session.is_empty() && !filter.session.contains(&root.id) {
+            continue;
+        }
         let kids = children.remove(&root.id).unwrap_or_default();
         let last = kids
             .iter()
@@ -189,7 +193,7 @@ fn read_all(store: &Store, filter: &SessionFilter) -> Result<Vec<SessionEvents>,
         {
             continue;
         }
-        let mut se = SessionEvents::new(session_of(root));
+        let mut se = SessionEvents::new(session_of(root, store.model(root)));
         read_session(store, root, None, &mut se);
         for kid in kids {
             let link = RunLink::of(kid, &by_id);
@@ -255,6 +259,18 @@ struct Raw {
 }
 
 impl Store<'_> {
+    /// The model of a session. The legacy session file has none, so it is the one of the first
+    /// assistant message, read only for a session that is selected.
+    fn model(&self, row: &SessionRow) -> Option<String> {
+        match self {
+            Store::Db(..) => row.model.clone(),
+            Store::Files(root) => file_messages(root, &row.id)
+                .iter()
+                .filter(|m| str_of(&m.data, "role") == Some("assistant"))
+                .find_map(|m| str_of(&m.data, "modelID").map(str::to_owned)),
+        }
+    }
+
     fn session_rows(&self) -> Result<Vec<SessionRow>, AdapterError> {
         match self {
             Store::Db(conn, path) => db_session_rows(conn, path),
@@ -392,8 +408,7 @@ fn i64_at(v: &Value, path: &[&str]) -> Option<i64> {
         .and_then(Value::as_i64)
 }
 
-/// `storage/session/<project>/<session>.json`; the model is the one of the
-/// first assistant message, because the legacy session file has none.
+/// `storage/session/<project>/<session>.json`; it has no model, see [`Store::model`].
 fn file_session_rows(root: &Path) -> Vec<SessionRow> {
     let Ok(projects) = std::fs::read_dir(root.join("session")) else {
         return Vec::new();
@@ -411,14 +426,10 @@ fn file_session_rows(root: &Path) -> Vec<SessionRow> {
             let Some(id) = str_of(&v, "id").map(str::to_owned) else {
                 continue;
             };
-            let model = file_messages(root, &id)
-                .iter()
-                .filter(|m| str_of(&m.data, "role") == Some("assistant"))
-                .find_map(|m| str_of(&m.data, "modelID").map(str::to_owned));
             rows.push(SessionRow {
                 parent: str_of(&v, "parentID").map(str::to_owned),
                 directory: str_of(&v, "directory").map(str::to_owned),
-                model,
+                model: None,
                 created: i64_at(&v, &["time", "created"]).and_then(millis),
                 updated: i64_at(&v, &["time", "updated"]).and_then(millis),
                 id,
@@ -489,14 +500,14 @@ fn root_of(row: &SessionRow, by_id: &HashMap<&str, &SessionRow>) -> Option<Strin
     None
 }
 
-fn session_of(row: &SessionRow) -> Session {
+fn session_of(row: &SessionRow, model: Option<String>) -> Session {
     let mut s = Session::new(row.id.clone(), Source::OpenCode);
     s.project_dir = row
         .directory
         .clone()
         .filter(|d| !d.is_empty())
         .map(PathBuf::from);
-    s.model = row.model.clone();
+    s.model = model;
     s.started_at = row.created;
     s.ended_at = row.updated;
     s
@@ -584,7 +595,7 @@ fn read_session(store: &Store, row: &SessionRow, run: Option<RunLink>, se: &mut 
                         .and_then(|m| str_of(&m.data, "agent").map(str::to_owned)),
                     name: None,
                     description: None,
-                    model: row.model.clone(),
+                    model: store.model(row),
                     depth: link.depth,
                     started_at,
                     ended_at: row.updated,

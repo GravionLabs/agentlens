@@ -1084,3 +1084,23 @@ fn a_line_with_invalid_utf8_or_json_is_skipped_and_the_rest_is_read() {
     assert!(se.warnings[0].message.contains("UTF-8"));
     assert!(se.warnings[1].message.contains("invalid JSON"));
 }
+
+#[test]
+fn a_session_id_opens_only_its_folder_and_gives_the_session_of_a_full_read() {
+    let h = home(true);
+    h.write(&format!("{STATE}/cp-bad/events.jsonl"), "not json\n");
+    let env = h.env();
+    assert!(!session(&h, "cp-bad").warnings.is_empty());
+
+    for id in ["cp-1", "cp-2"] {
+        let filter = SessionFilter {
+            session: vec![id.into()],
+            ..SessionFilter::default()
+        };
+        let one: Vec<_> = CopilotCliAdapter
+            .sessions(&env, &filter)
+            .map(|r| r.unwrap())
+            .collect();
+        assert_eq!(one, [session(&h, id)]);
+    }
+}
