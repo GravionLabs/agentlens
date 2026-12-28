@@ -18,6 +18,7 @@ const BUILT = [
   "404.html",
   "guide/analyses.html",
   "guide/application.html",
+  "guide/budgets.html",
   "guide/compatibility.html",
   "guide/download.html",
   "guide/exact-tokens.html",

@@ -127,7 +127,7 @@ impl Drop for Client {
     }
 }
 
-const TOOLS: [&str; 15] = [
+const TOOLS: [&str; 16] = [
     "sources",
     "skills",
     "advice",
@@ -136,6 +136,7 @@ const TOOLS: [&str; 15] = [
     "unused",
     "flow",
     "cost",
+    "budget",
     "efficiency",
     "compare",
     "resources",
@@ -241,6 +242,30 @@ fn a_tool_returns_what_the_application_shows() {
         list.iter()
             .any(|s| s["source"] == "claude-code" && s["found"] == true)
     );
+}
+
+#[test]
+fn the_budget_tool_returns_the_use_of_each_budget() {
+    let home = home();
+    let mut client = Client::start(home.path());
+    let empty = client.call("budget", json!({}));
+    assert_eq!(empty["isError"], false, "{empty}");
+    assert_eq!(empty["structuredContent"]["data"], json!({"budgets": []}));
+
+    let config = home.path().join(".config/agentlens");
+    fs::create_dir_all(&config).unwrap();
+    let file = config.join("budgets.json");
+    fs::write(&file, r#"{"budgets": [{"amount_usd": 5, "per": "month"}]}"#).unwrap();
+    let result = client.call("budget", json!({"tz": "Pacific/Kiritimati"}));
+    assert_eq!(result["isError"], false, "{result}");
+    let budget = &result["structuredContent"]["data"]["budgets"][0];
+    assert_eq!(budget["name"], "month", "{result}");
+    assert_eq!(budget["amount_usd"], 5.0);
+    assert!(budget["since"].as_str().unwrap().ends_with("T10:00:00Z"));
+
+    fs::write(&file, "{").unwrap();
+    let broken = client.call("budget", json!({}));
+    assert_eq!(broken["isError"], true, "{broken}");
 }
 
 #[test]
