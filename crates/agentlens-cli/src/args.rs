@@ -165,6 +165,12 @@ pub enum Command {
         #[arg(long, default_value_t = agentlens_core::analyzers::resources::DEFAULT_TOP)]
         top: usize,
     },
+    /// Print one line for the current session: cost, tokens and context, for a status line or a prompt
+    ///
+    /// The session is that of --session, else the most recently active one of the current directory
+    /// (or of --project) in the last 24 hours, or since --since. Without one nothing is printed.
+    /// --until is ignored.
+    Status,
     /// Show how much of each budget of `budgets.json` the current day, week or month has used
     ///
     /// The budgets define the window and the selection: --since, --until, --source, --project and

@@ -1,7 +1,7 @@
 //! Ready-made runs over a registry: what the CLI and the reports call.
 
 use std::collections::BTreeSet;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use jiff::{Timestamp, tz::TimeZone};
 
@@ -15,7 +15,7 @@ use crate::analyzers::cost::{self, CostReport, Grouping, WhatIfReport};
 use crate::analyzers::cost_without::{self, ItemSpec, WithoutReport};
 use crate::analyzers::efficiency::{self, CacheBy, EfficiencyReport};
 use crate::analyzers::flow::{self, ErrorReport, GrowthReport, HooksReport};
-use crate::analyzers::live::{self, LiveReport};
+use crate::analyzers::live::{self, LiveReport, LiveSession};
 use crate::analyzers::resources::{self, ResourceReport};
 use crate::analyzers::skills::{self, SkillReport};
 use crate::analyzers::timeline::{self, SessionSummary, Timeline};
@@ -699,6 +699,123 @@ pub fn live_run(
         report: live::analyze(&sessions, prices, since, now),
         errors,
     }
+}
+
+/// How far `status` looks back without a start, in minutes: the first window with a session ends the
+/// search, which gives the same session as the longest one and usually reads only what runs.
+const STATUS_WINDOWS: [u32; 3] = [15, 120, 1_440];
+
+/// Which session `status` is about.
+#[derive(Debug)]
+pub enum StatusOf<'a> {
+    /// The session with this id, whatever its directory or age.
+    Session(&'a str),
+    /// The most recently active session of `directory`, with activity since `since` (default: the
+    /// last 24 hours).
+    Directory {
+        directory: &'a Path,
+        since: Option<Timestamp>,
+    },
+}
+
+#[derive(Debug, Clone)]
+pub struct StatusRun {
+    pub session: Option<LiveSession>,
+    pub warnings: u64,
+    pub errors: Vec<String>,
+}
+
+/// Reads the sessions past the cache of the registry and says how the one `of` names is at `now`. An
+/// id that several sources have is an error.
+pub fn status_run(
+    registry: &Registry,
+    env: &Env,
+    of: StatusOf<'_>,
+    only: &[Source],
+    prices: &crate::prices::PriceTable,
+    now: Timestamp,
+) -> Result<StatusRun, String> {
+    let read = |filter: SessionFilter| {
+        let (mut sessions, errors) = collect(registry.sessions_uncached(env, &filter, only));
+        // An export holds the sessions of several sources.
+        sessions.retain(|se| only.is_empty() || only.contains(&se.session.source));
+        let warnings = sessions.iter().map(|s| s.warnings.len() as u64).sum();
+        (sessions, warnings, errors)
+    };
+    match of {
+        StatusOf::Session(id) => {
+            let (sessions, warnings, errors) = read(SessionFilter {
+                session: vec![id.to_owned()],
+                ..SessionFilter::default()
+            });
+            let sources: BTreeSet<Source> = sessions.iter().map(|s| s.session.source).collect();
+            if sources.len() > 1 {
+                let ids: Vec<&str> = sources.iter().map(|s| s.id()).collect();
+                return Err(format!(
+                    "session `{id}` is in several sources ({}): choose one of them as the source",
+                    ids.join(", ")
+                ));
+            }
+            Ok(StatusRun {
+                session: live::current(&sessions, prices, Timestamp::MIN, now, |_| true),
+                warnings,
+                errors,
+            })
+        }
+        StatusOf::Directory { directory, since } => {
+            let directories = directories_of(directory);
+            let starts = match since {
+                Some(since) => vec![since],
+                None => STATUS_WINDOWS
+                    .iter()
+                    .map(|minutes| live::window_start(*minutes, now))
+                    .collect::<Result<_, _>>()?,
+            };
+            let mut run = StatusRun {
+                session: None,
+                warnings: 0,
+                errors: Vec::new(),
+            };
+            for since in starts {
+                let (sessions, warnings, errors) = read(SessionFilter {
+                    since: Some(since),
+                    ..SessionFilter::default()
+                });
+                let session = live::current(&sessions, prices, since, now, |s| {
+                    live::ran_in(s, &directories, canonical)
+                });
+                run = StatusRun {
+                    session,
+                    warnings,
+                    errors,
+                };
+                if run.session.is_some() {
+                    break;
+                }
+            }
+            Ok(run)
+        }
+    }
+}
+
+/// The path with links resolved; a directory that is gone stays as it is written.
+fn canonical(dir: &Path) -> PathBuf {
+    dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf())
+}
+
+/// The directories whose sessions belong to `directory`: itself and those above it up to the root of
+/// its git working tree, or only itself outside one. A linked worktree is a working tree of its own.
+fn directories_of(directory: &Path) -> Vec<PathBuf> {
+    let directory = canonical(&std::path::absolute(directory).unwrap_or_else(|_| directory.into()));
+    let above = directory
+        .ancestors()
+        .position(|dir| dir.join(".git").exists())
+        .unwrap_or(0);
+    directory
+        .ancestors()
+        .take(above + 1)
+        .map(Path::to_path_buf)
+        .collect()
 }
 
 /// The sessions of the selection, most recent first, for a session picker.

@@ -5,7 +5,7 @@
 //! events, the prices and that instant: this module never asks the clock.
 
 use std::cmp::Reverse;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use jiff::tz::TimeZone;
 use jiff::{SignedDuration, Timestamp};
@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use crate::adapter::Period;
 use crate::analyzers::cost::{self, Grouping};
 use crate::analyzers::flow;
-use crate::model::{EventKind, SessionEvents, Source};
+use crate::model::{EventKind, Session, SessionEvents, Source};
 use crate::prices::PriceTable;
 
 /// The longest window: one day.
@@ -129,6 +129,41 @@ pub fn analyze(
         since,
         sessions: live,
     }
+}
+
+/// The most recently active session with an event at or after `since` that `belongs` accepts, as it is
+/// at `now`; of two with the same last event the first in the order of [`analyze`].
+pub fn current(
+    sessions: &[SessionEvents],
+    prices: &PriceTable,
+    since: Timestamp,
+    now: Timestamp,
+    belongs: impl Fn(&Session) -> bool,
+) -> Option<LiveSession> {
+    let mut candidates: Vec<(Timestamp, &SessionEvents)> = sessions
+        .iter()
+        .filter_map(|se| Some((last_event(se).filter(|at| *at >= since)?, se)))
+        .filter(|(_, se)| belongs(&se.session))
+        .collect();
+    candidates.sort_by_key(|(last, se)| (Reverse(*last), se.session.source, &se.session.id));
+    // Only the chosen session is priced.
+    candidates
+        .into_iter()
+        .find_map(|(last, se)| live_session(se, last, prices, now))
+}
+
+/// `true` if the session ran in one of `directories`: in its worktree, or in its project when it has
+/// none. `canonical` gives a directory of a session the form `directories` have.
+pub fn ran_in(
+    session: &Session,
+    directories: &[PathBuf],
+    canonical: impl Fn(&Path) -> PathBuf,
+) -> bool {
+    session
+        .worktree_dir
+        .as_deref()
+        .or(session.project_dir.as_deref())
+        .is_some_and(|dir| directories.contains(&canonical(dir)))
 }
 
 /// The latest time the session has. Its recorded end can be later than its last event, when the client
@@ -286,7 +321,7 @@ struct Run<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::{Session, Usage};
+    use crate::model::Usage;
 
     const NOW: &str = "2026-10-01T12:00:00Z";
 
@@ -577,5 +612,46 @@ mod tests {
         }
         let none = one(Source::ClaudeCode, vec![]).running_subagents.unwrap();
         assert_eq!(none.count, 0);
+    }
+
+    #[test]
+    fn the_current_session_is_the_most_recent_one_that_belongs() {
+        let sessions = [
+            session("older", Source::ClaudeCode, ago(300)),
+            session("newest-elsewhere", Source::ClaudeCode, ago(1)),
+            session("tie-b", Source::ClaudeCode, ago(60)),
+            session("tie-a", Source::ClaudeCode, ago(60)),
+        ];
+        let pick = |since, belongs: fn(&Session) -> bool| {
+            current(&sessions, &prices(), since, ts(NOW), belongs).map(|s| s.id)
+        };
+        let here = |s: &Session| s.id != "newest-elsewhere";
+        assert_eq!(pick(ago(600), here).as_deref(), Some("tie-a"));
+        assert_eq!(pick(ago(59), here), None);
+        assert_eq!(pick(ago(600), |_| false), None);
+    }
+
+    #[test]
+    fn a_session_ran_in_its_worktree_or_else_in_its_project() {
+        let directories = [PathBuf::from("/work/demo/src"), "/work/demo".into()];
+        let ran = |project: Option<&str>, worktree: Option<&str>| {
+            let mut s = Session::new("s", Source::ClaudeCode);
+            s.project_dir = project.map(Into::into);
+            s.worktree_dir = worktree.map(Into::into);
+            // `/link` stands for a symbolic link to `/work`.
+            ran_in(&s, &directories, |dir| match dir.strip_prefix("/link") {
+                Ok(rest) => Path::new("/work").join(rest),
+                Err(_) => dir.to_path_buf(),
+            })
+        };
+        assert!(ran(Some("/work/demo"), None));
+        assert!(ran(Some("/link/demo/src"), None));
+        // Below the directory, above the root, and without any directory.
+        assert!(!ran(Some("/work/demo/src/deeper"), None));
+        assert!(!ran(Some("/work"), None));
+        assert!(!ran(None, None));
+        // A linked worktree: the project is the main repository, the session did not run there.
+        assert!(!ran(Some("/work/demo"), Some("/work/wt")));
+        assert!(ran(Some("/work/other"), Some("/work/demo")));
     }
 }

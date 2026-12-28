@@ -127,7 +127,7 @@ impl Drop for Client {
     }
 }
 
-const TOOLS: [&str; 16] = [
+const TOOLS: [&str; 17] = [
     "sources",
     "skills",
     "advice",
@@ -144,6 +144,7 @@ const TOOLS: [&str; 16] = [
     "sessions",
     "timeline",
     "call_tree",
+    "status",
 ];
 
 #[test]
@@ -266,6 +267,34 @@ fn the_budget_tool_returns_the_use_of_each_budget() {
     fs::write(&file, "{").unwrap();
     let broken = client.call("budget", json!({}));
     assert_eq!(broken["isError"], true, "{broken}");
+}
+
+#[test]
+fn the_status_tool_answers_what_the_current_session_costs() {
+    let dir = tempfile::tempdir().unwrap();
+    let projects = dir.path().join(".claude/projects/-work-demo");
+    fs::create_dir_all(&projects).unwrap();
+    let work = dir.path().join("work");
+    fs::create_dir_all(&work).unwrap();
+    let line = json!({"sessionId": "now", "cwd": work, "type": "assistant",
+        "timestamp": jiff::Timestamp::now().to_string(), "requestId": "r",
+        "message": {"id": "m", "role": "assistant", "model": "made-up", "content": [],
+            "usage": {"input_tokens": 7, "output_tokens": 0}}});
+    fs::write(projects.join("now.jsonl"), format!("{line}\n")).unwrap();
+    // The server runs in the directory of the test, which is no directory of the session.
+    let mut client = Client::start(dir.path());
+    let mut data = |arguments: Value| {
+        let result = client.call("status", arguments);
+        assert_eq!(result["isError"], false, "{result}");
+        result["structuredContent"]["data"].clone()
+    };
+    assert_eq!(data(json!({})), Value::Null);
+    assert_eq!(data(json!({"directory": work}))["input"], 7);
+    assert_eq!(data(json!({"session": "now", "source": ""}))["id"], "now");
+    assert_eq!(
+        data(json!({"session": "now", "source": "opencode"})),
+        Value::Null
+    );
 }
 
 #[test]
@@ -458,7 +487,8 @@ fn every_tool_answers_on_fixture_sessions() {
     let mut client = Client::start(home.path());
     for tool in TOOLS
         .iter()
-        .filter(|t| !["timeline", "call_tree"].contains(t))
+        // `status` answers null without a current session: it has its own test.
+        .filter(|t| !["timeline", "call_tree", "status"].contains(t))
     {
         let result = client.call(tool, json!({"sources": ["claude-code"]}));
         assert_eq!(result["isError"], false, "{tool}: {result}");
