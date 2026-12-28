@@ -322,6 +322,16 @@ fn until_closes_the_period() {
     let none = cost(json!({"until": "2026-10-02"}));
     assert!(none["rows"].as_array().unwrap().is_empty(), "{none}");
     assert_ne!(none["total"], all["total"]);
+    let days =
+        cost(json!({"by": "day", "tz": "UTC", "since": "2026-10-01", "until": "2026-10-04"}));
+    let keys: Vec<&str> = days["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["key"].as_str().unwrap())
+        .collect();
+    assert_eq!(keys, ["2026-10-01", "2026-10-02", "2026-10-03"], "{days}");
+    assert_eq!(days["total"]["requests"], all["total"]["requests"]);
 }
 
 #[test]

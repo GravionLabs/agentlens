@@ -13,7 +13,7 @@
 | `context`              | static context: tool listings, MCP instructions, instruction files, agent and skill listings     |
 | `unused`               | installed skills, agents and MCP servers nobody used, and what they cost while idle               |
 | `flow`                 | context growth and compactions, tool errors and retry loops, hooks and permission waits           |
-| `cost`                 | USD per model, project, branch, issue or session, measured and estimated apart; `what_if` compares a model, `without` (`skill:NAME`, `agent:NAME`, `mcp-server:NAME`) estimates what removing items saves |
+| `cost`                 | USD per model, project, branch, issue, session or day (`by`; `day`: one row per day of the zone `tz`, oldest first, [as `cost --by day`](analyses.md#cost)), measured and estimated apart; `what_if` compares a model, `without` (`skill:NAME`, `agent:NAME`, `mcp-server:NAME`) estimates what removing items saves |
 | `efficiency`           | prompt cache hit rate and the subagents' share                                                    |
 | `compare`              | the agents side by side over the same sessions                                                    |
 | `resources`            | peak memory and CPU time per session, project, branch or issue (`by`, default `session`) from the resource samples of poimen, and the commands with the highest peak memory (`top`, default 25, 0: all), as [`agentlens resources`](analyses.md#resources); a value without data is `null`, and `sessions_with_data` of 0 means that no resource data was found |

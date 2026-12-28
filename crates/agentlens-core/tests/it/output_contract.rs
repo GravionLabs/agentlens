@@ -222,6 +222,26 @@ fn the_json_of_every_analysis_keeps_its_shape() {
             &api::cost(&ctx, &all(), "project", None, &[]).unwrap(),
         ),
     );
+    // Fixed bounds, so that the days do not depend on today's date.
+    snap(
+        "cost_by_day",
+        text(
+            &home,
+            &api::cost(
+                &ctx,
+                &Filters {
+                    since: Some("2026-10-01".into()),
+                    until: Some("2026-10-04".into()),
+                    tz: Some("UTC".into()),
+                    ..Filters::default()
+                },
+                "day",
+                None,
+                &[],
+            )
+            .unwrap(),
+        ),
+    );
     snap(
         "cost_what_if",
         text(

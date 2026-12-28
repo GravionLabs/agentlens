@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
-use jiff::tz::TimeZone;
+use jiff::{Timestamp, tz::TimeZone};
 
 use crate::adapter::{Detection, Registry, SessionFilter};
 use crate::adapters::poimen;
@@ -416,6 +416,7 @@ pub fn cost_run(
     group: Grouping,
     what_if: Option<&str>,
     without: &[ItemSpec],
+    tz: &TimeZone,
 ) -> CostRun {
     let mut sessions: Vec<SessionEvents> = Vec::new();
     let mut errors = Vec::new();
@@ -452,7 +453,7 @@ pub fn cost_run(
     });
     CostRun {
         warnings,
-        report: cost::analyze(&sessions, &period, prices, group),
+        report: cost::analyze_in(&sessions, &period, prices, group, tz, Timestamp::now()),
         what_if: what_if.map(|m| cost::what_if(&sessions, &period, prices, m)),
         without,
         errors,

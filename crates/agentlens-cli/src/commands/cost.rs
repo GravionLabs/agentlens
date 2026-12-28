@@ -4,7 +4,7 @@ use std::path::Path;
 
 use agentlens_core::adapter::{Registry, SessionFilter};
 use agentlens_core::analyzers::cost::{
-    CostReport, CostRow, Grouping, PricedAs, SessionCost, WhatIfReport,
+    CostReport, CostRow, Grouping, NO_DATE, PricedAs, SessionCost, Undated, WhatIfReport,
 };
 use agentlens_core::analyzers::cost_without::{self, WithoutReport};
 use agentlens_core::env::Env;
@@ -51,6 +51,23 @@ fn print_priced_as(models: &BTreeMap<String, PricedAs>) {
     println!("Priced as another version: {}.", list.join(", "));
 }
 
+/// Where the requests without a timestamp went, if there are any.
+fn print_undated(u: &Undated) {
+    if u.requests_dated_by_session > 0 {
+        println!(
+            "Requests without a timestamp, counted on the day of their session: {}.",
+            output::number(u.requests_dated_by_session)
+        );
+    }
+    if u.requests_without_date > 0 {
+        println!(
+            "Requests of sessions without any time, in the `{NO_DATE}` row: {} (sessions: {}).",
+            output::number(u.requests_without_date),
+            output::number(u.sessions_without_time)
+        );
+    }
+}
+
 /// `$1.50`, `~$1.50` for computed values, `$1.50 + ~$2.00` for a mix, marked where a price of
 /// another version was used.
 fn money(r: &CostRow) -> String {
@@ -76,7 +93,7 @@ fn per_result(v: Option<f64>, estimated: bool) -> String {
     }
 }
 
-/// The four outcome cells of a row of a grouping other than by model.
+/// The four outcome cells of a row of a grouping other than by model or day.
 fn outcome_cells(r: &CostRow) -> Vec<String> {
     let measured = r.outcome_measured == Some(true);
     let estimated = r.outcome_estimated();
@@ -96,7 +113,8 @@ fn share(r: &CostRow, total: f64) -> String {
 }
 
 pub struct Params<'a> {
-    /// The zone the start times of the session table are shown in.
+    /// The zone the days of `--by day` are counted in and the start times of the session table are
+    /// shown in.
     pub tz: &'a TimeZone,
     pub price_file: Option<&'a Path>,
     pub by: CostBy,
@@ -392,6 +410,7 @@ pub fn run(
         CostBy::Branch => (Grouping::Branch, "branch"),
         CostBy::Issue => (Grouping::Issue, "issue"),
         CostBy::Session => (Grouping::Session, "session"),
+        CostBy::Day => (Grouping::Day, "day"),
     };
     let table = prices::load(env, price_file).map_err(|e| anyhow!("cannot load prices: {e}"))?;
     if let Some(model) = what_if
@@ -401,7 +420,7 @@ pub fn run(
     }
     let without = cost_without::parse_items(without).map_err(|e| anyhow!(e))?;
     let run = cost_run(
-        registry, env, filter, only, roles, &table, group, what_if, &without,
+        registry, env, filter, only, roles, &table, group, what_if, &without, tz,
     );
     let r = &run.report;
 
@@ -439,8 +458,8 @@ pub fn run(
         Format::Table => {
             let total = r.total.total_usd();
             let with_credits = r.total.ai_credits > 0.0;
-            // A session delivers once however many models it used: no outcome by model.
-            let with_outcome = group != Grouping::Model;
+            // A session delivers once however many models it used or days it ran: no outcome.
+            let with_outcome = !matches!(group, Grouping::Model | Grouping::Day);
             let cells = |x: &CostRow, key: String, share: String| {
                 let mut cells = vec![
                     key,
@@ -497,6 +516,9 @@ pub fn run(
                         "The counts leave out sessions of sources without commit data (VS Code Copilot, OpenTelemetry)."
                     );
                 }
+            }
+            if let Some(u) = &r.undated {
+                print_undated(u);
             }
             print_priced_as(&r.priced_as_models);
             if !r.unpriced_models.is_empty() {

@@ -842,6 +842,53 @@ fn cost_lists_models_without_a_price_instead_of_guessing() {
 }
 
 #[test]
+fn cost_by_day_has_a_row_per_day_oldest_first_without_outcome_columns() {
+    let home = home_with_context();
+    let args = [
+        "cost",
+        "--by",
+        "day",
+        "--tz",
+        "UTC",
+        "--since",
+        "2026-09-30",
+        "--until",
+        "2026-10-03",
+    ];
+    let v = json(agentlens(&home).args(args).args(["--format", "json"]));
+    let rows = v["rows"].as_array().unwrap();
+    let days: Vec<(&str, u64)> = rows
+        .iter()
+        .map(|r| (r["key"].as_str().unwrap(), r["requests"].as_u64().unwrap()))
+        .collect();
+    assert_eq!(
+        days,
+        [("2026-09-30", 0), ("2026-10-01", 0), ("2026-10-02", 3)]
+    );
+
+    let out = agentlens(&home)
+        .args(args)
+        .args(["--format", "csv"])
+        .assert()
+        .success();
+    let csv = String::from_utf8(out.get_output().stdout.clone()).unwrap();
+    let lines: Vec<&str> = csv.lines().collect();
+    assert_eq!(
+        lines[0],
+        "day,requests,input_tokens,output_tokens,cache_read_tokens,cache_write_tokens,measured_usd,estimated_usd,unpriced_requests,premium_requests,ai_credits"
+    );
+    assert!(lines[1].starts_with("2026-09-30,0,0,0,0,0,0.000000,0.000000,0,0,"));
+    assert!(lines[3].starts_with("2026-10-02,3,"), "{csv}");
+    assert_eq!(lines.len(), 4);
+
+    agentlens(&home).args(args).assert().success().stdout(
+        predicate::str::contains("2026-10-02")
+            .and(predicate::str::contains("per commit").not())
+            .and(predicate::str::contains("pull requests").not()),
+    );
+}
+
+#[test]
 fn cost_says_when_a_model_was_priced_as_another_version() {
     // `claude-test-1` reads as version 1 of `claude-test`; an entry of its own is not marked.
     let home = home_with_context();

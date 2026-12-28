@@ -96,7 +96,7 @@ impl RoleQuery {
 pub struct CostQuery {
     #[serde(flatten)]
     pub query: Query,
-    /// Grouping: `model` (default), `project`, `branch`, `issue` or `session`.
+    /// Grouping: `model` (default), `project`, `branch`, `issue`, `session` or `day`.
     pub by: Option<String>,
     /// A model id prefix: what the usage would have cost with that model.
     pub what_if: Option<String>,
@@ -299,7 +299,7 @@ impl AgentLensServer {
     }
 
     #[tool(
-        description = "What the usage costs in USD, grouped by model, project, branch, issue or session (one row per session in `report.sessions`, with peak context and the subagent share of the cost), split into measured (`measured_usd`, reported by the client) and estimated (`estimated_usd`, tokens times a price table) cost, optionally compared with another model. A computed cost that used the price of another version of the model is named in `priced_as_models` (model, key and requests) and in `priced_as` of the rows, the total and the sessions. A period counts the requests made in it. A session with `ended_in_period` = false reaches beyond the period: its duration, peak context, commits, pull requests and cost per result are those of the whole session, not of the period. Commits and pull requests of the other groupings are those of the sessions that end in the period.",
+        description = "What the usage costs in USD, grouped by model, project, branch, issue, session (one row per session in `report.sessions`, with peak context and the subagent share of the cost) or day (`by: \"day\"`: one row per day of the zone `tz`, oldest first, days without requests as zeros, a `(no date)` row last for requests of sessions without any time; `report.undated` counts the requests without a timestamp), split into measured (`measured_usd`, reported by the client) and estimated (`estimated_usd`, tokens times a price table) cost, optionally compared with another model. A computed cost that used the price of another version of the model is named in `priced_as_models` (model, key and requests) and in `priced_as` of the rows, the total and the sessions. A period counts the requests made in it. A session with `ended_in_period` = false reaches beyond the period: its duration, peak context, commits, pull requests and cost per result are those of the whole session, not of the period. Commits and pull requests of the groupings by project, branch and issue are those of the sessions that end in the period; model and day have none.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     async fn cost(&self, Parameters(q): Parameters<CostQuery>) -> CallToolResult {
