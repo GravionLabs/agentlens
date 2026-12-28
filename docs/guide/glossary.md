@@ -134,7 +134,7 @@ What a session delivered: its commits and pull requests. Copilot CLI records the
 
 ### Cost per commit
 
-The cost of the row (measured plus estimated) divided by the commits its sessions delivered, and the same per pull request. n/a when there is no commit or no request has a price, never 0. A tilde marks it when a part of the cost is estimated or a count was read from tool calls (a lower bound, so the cost per result is an upper bound). A squash merge and a commit made outside the session are not seen. Shown for the groupings by project, branch, issue and session, not by model. In a row that mixes in VS Code Copilot or OpenTelemetry sessions, the counts leave those sessions out and the cost does not.
+The whole cost of the row's sessions that end in the period (measured plus estimated) divided by the commits they delivered, and the same per pull request. n/a when there is no commit or no request has a price, never 0. A tilde marks it when a part of the cost is estimated or a count was read from tool calls (a lower bound, so the cost per result is an upper bound). A squash merge and a commit made outside the session are not seen. Shown for the groupings by project, branch, issue and session, not by model. In a row that mixes in VS Code Copilot or OpenTelemetry sessions, the counts leave those sessions out and the cost does not.
 
 ### Premium requests
 

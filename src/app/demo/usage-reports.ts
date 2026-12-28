@@ -291,6 +291,7 @@ function costRow(key: string, rows: readonly DemoSession[], outcome: boolean): C
     outcome_partial: recorded.length > 0 && recorded.length < rows.length,
     usd_per_commit: commits ? usd / commits : null,
     usd_per_pull_request: pull_requests ? usd / pull_requests : null,
+    outcome_cost_estimated: recorded.some((s) => !s.costMeasured),
   };
 }
 
@@ -323,6 +324,8 @@ function sessionCost(s: DemoSession): SessionCost {
     outcome_measured: commits !== null,
     usd_per_commit: commits ? s.usd / commits : null,
     usd_per_pull_request: pull_requests ? s.usd / pull_requests : null,
+    outcome_cost_estimated: !s.costMeasured,
+    ended_in_period: true,
   };
 }
 

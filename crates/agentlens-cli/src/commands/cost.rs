@@ -228,6 +228,15 @@ fn duration(ms: Option<u64>) -> String {
     }
 }
 
+/// `cell` of a session-level figure, `n/a` when the session does not end in the period.
+fn whole_session(s: &SessionCost, cell: String) -> String {
+    if s.ended_in_period {
+        cell
+    } else {
+        "n/a".into()
+    }
+}
+
 fn session_table(r: &CostReport, top: usize, tz: &TimeZone, display: output::Display) {
     let shown = if top == 0 {
         r.sessions.len()
@@ -235,6 +244,7 @@ fn session_table(r: &CostReport, top: usize, tz: &TimeZone, display: output::Dis
         top.min(r.sessions.len())
     };
     let with_credits = r.sessions.iter().any(|s| s.ai_credits > 0.0);
+    let with_unended = r.sessions.iter().any(|s| !s.ended_in_period);
     let rows: Vec<Vec<String>> = r
         .sessions
         .iter()
@@ -256,10 +266,10 @@ fn session_table(r: &CostReport, top: usize, tz: &TimeZone, display: output::Dis
                     .unwrap_or_else(|| "n/a".into()),
                 s.issue.clone().unwrap_or_default(),
                 s.models.join(", "),
-                duration(s.duration_ms),
+                whole_session(s, duration(s.duration_ms)),
                 output::number(s.requests),
                 output::number(s.main_requests),
-                display.count(s.peak_context),
+                whole_session(s, display.count(s.peak_context)),
                 display.count(s.input),
                 display.count(s.cache_read),
                 display.count(s.cache_write),
@@ -272,10 +282,18 @@ fn session_table(r: &CostReport, top: usize, tz: &TimeZone, display: output::Dis
             if with_credits {
                 row.push(credits(s.ai_credits));
             }
-            row.push(output::bound(s.commits, s.outcome_measured));
-            row.push(output::bound(s.pull_requests, s.outcome_measured));
-            row.push(per_result(s.usd_per_commit, s.outcome_estimated()));
-            row.push(per_result(s.usd_per_pull_request, s.outcome_estimated()));
+            let estimated = s.outcome_estimated();
+            for cell in [
+                output::bound(s.commits, s.outcome_measured),
+                output::bound(s.pull_requests, s.outcome_measured),
+                per_result(s.usd_per_commit, estimated),
+                per_result(s.usd_per_pull_request, estimated),
+            ] {
+                row.push(whole_session(s, cell));
+            }
+            if with_unended {
+                row.push(if s.ended_in_period { "yes" } else { "no" }.into());
+            }
             row
         })
         .collect();
@@ -301,6 +319,9 @@ fn session_table(r: &CostReport, top: usize, tz: &TimeZone, display: output::Dis
         header.push("AI credits");
     }
     header.extend(["commits", "pull requests", "per commit", "per pull request"]);
+    if with_unended {
+        header.push("ended in period");
+    }
     println!("{}", output::table(&header, rows, 6));
     if shown < r.sessions.len() {
         println!(
@@ -309,10 +330,15 @@ fn session_table(r: &CostReport, top: usize, tz: &TimeZone, display: output::Dis
         );
     }
     println!(
-        "Total {} over {} sessions. Cost without `~` was reported by the client; `~` was computed from the price table (ADR 0002). `n/a` means the cost is unknown, not zero. Commits and pull requests are what the session delivered; `~` means they were read from its `git commit` and `gh pr create` tool calls, so at least that many. The cost per commit and per pull request is the cost of the session divided by the count; `n/a` without a commit or without a price.",
+        "Total {} over {} sessions. Cost without `~` was reported by the client; `~` was computed from the price table (ADR 0002). `n/a` means the cost is unknown, not zero. Commits and pull requests are what the session delivered; `~` means they were read from its `git commit` and `gh pr create` tool calls, so at least that many. The cost per commit and per pull request is the cost of the whole session divided by the count; `n/a` without a commit or without a price.",
         money(&r.total),
         r.sessions.len()
     );
+    if with_unended {
+        println!(
+            "Requests, tokens and cost are those of the period. A session that did not end in the period (`no` in the last column) has no duration, peak context, commits and pull requests here: they belong to the period in which it ends."
+        );
+    }
     print_priced_as(&r.priced_as_models);
     if !r.unpriced_models.is_empty() {
         let list: Vec<String> = r
@@ -464,7 +490,7 @@ pub fn run(
             );
             if with_outcome {
                 println!(
-                    "Commits and pull requests are what the sessions delivered; `~` means a part was read from `git commit` and `gh pr create` tool calls (at least that many) or the cost is estimated. `n/a` means unknown, not zero: no commit, no price, or a source that does not record them."
+                    "Commits and pull requests are what the sessions that ended in the period delivered, and the cost per result is the whole cost of these sessions divided by the count; `~` means a part was read from `git commit` and `gh pr create` tool calls (at least that many) or the cost is estimated. `n/a` means unknown, not zero: no commit, no price, no session that ended in the period, or a source that does not record them."
                 );
                 if r.rows.iter().chain([&r.total]).any(|x| x.outcome_partial) {
                     println!(

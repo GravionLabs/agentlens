@@ -54,6 +54,8 @@ export interface CostView {
   perPullRequestText?: string;
   /** The cost per result is an estimate: shown with the estimate colour. */
   outcomeEstimated?: boolean;
+  /** Only a session: `false` marks one whose session-level figures are not of the period. */
+  endedInPeriod?: boolean;
 }
 
 /** The cost per result: `n/a` without a value, `~$2.00` when a part is estimated. */
@@ -66,7 +68,10 @@ export function outcomeText(count: number | null, measured: boolean): string {
   return bound(count, measured);
 }
 
-/** A session row of the cost report in the shape of the table. */
+/**
+ * A session row of the cost report in the shape of the table. What the session delivered is n/a when
+ * it does not end in the period.
+ */
 export function sessionView(s: SessionCost): CostView {
   const base = costView({
     key: s.session,
@@ -82,25 +87,31 @@ export function sessionView(s: SessionCost): CostView {
     ai_credits: s.ai_credits,
     priced_as: s.priced_as,
   });
-  const estimated = s.estimated_usd > 0 || !s.outcome_measured;
+  const estimated = s.outcome_cost_estimated === true || !s.outcome_measured;
+  const whole = (v: number | null | undefined) => (s.ended_in_period ? (v ?? null) : null);
+  const commits = whole(s.commits);
+  const pullRequests = whole(s.pull_requests);
+  const perCommit = whole(s.usd_per_commit);
+  const perPullRequest = whole(s.usd_per_pull_request);
   return {
     ...base,
-    commits: s.commits,
-    commitsText: outcomeText(s.commits, s.outcome_measured),
-    pullRequests: s.pull_requests,
-    pullRequestsText: outcomeText(s.pull_requests, s.outcome_measured),
-    perCommit: s.usd_per_commit ?? null,
-    perCommitText: perResultText(s.usd_per_commit, estimated),
-    perPullRequest: s.usd_per_pull_request ?? null,
-    perPullRequestText: perResultText(s.usd_per_pull_request, estimated),
+    commits,
+    commitsText: outcomeText(commits, s.outcome_measured),
+    pullRequests,
+    pullRequestsText: outcomeText(pullRequests, s.outcome_measured),
+    perCommit,
+    perCommitText: perResultText(perCommit, estimated),
+    perPullRequest,
+    perPullRequestText: perResultText(perPullRequest, estimated),
     outcomeEstimated: estimated,
+    endedInPeriod: s.ended_in_period,
   };
 }
 
 /** A row of a grouping by project, branch or issue with its outcome columns. */
 export function outcomeView(r: CostRow): CostView {
   const measured = r.outcome_measured === true;
-  const estimated = r.estimated_usd > 0 || !measured;
+  const estimated = r.outcome_cost_estimated === true || !measured;
   return {
     ...costView(r),
     commits: r.commits ?? null,
@@ -389,6 +400,10 @@ export class Cost {
       this.by() !== "session" &&
       (this.rows().some((r) => r.outcome_partial) ||
         this.answer()?.data.report.total.outcome_partial === true),
+  );
+
+  protected readonly hasUnended = computed(() =>
+    this.views().some((v) => v.endedInPeriod === false),
   );
 
   protected readonly columns = computed<HxColumn[]>(() => [
