@@ -101,6 +101,11 @@ impl Adapter for CopilotCliAdapter {
         };
         let mut files: Vec<(String, PathBuf)> = entries
             .filter_map(Result::ok)
+            // The folder is named after the session, so a session filter needs no parsing.
+            .filter(|e| {
+                filter.session.is_empty()
+                    || filter.session.iter().any(|id| e.file_name() == id.as_str())
+            })
             .filter_map(|e| {
                 let events = e.path().join("events.jsonl");
                 events
