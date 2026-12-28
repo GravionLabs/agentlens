@@ -27,6 +27,7 @@ const BUILT = [
   "guide/mcp-server.html",
   "guide/measured-and-estimated.html",
   "guide/privacy.html",
+  "guide/raycast.html",
   "guide/reports-and-export.html",
   "guide/sources.html",
   "index.html",
