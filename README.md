@@ -27,6 +27,7 @@ The guide is a website at <https://gravionlabs.github.io/agentlens/> (with the a
 | [Reports and export](docs/guide/reports-and-export.md)        | JSON, CSV, the offline HTML report                                         |
 | [The desktop application](docs/guide/application.md)          | views, filters, export, updates                                            |
 | [The MCP server](docs/guide/mcp-server.md)                    | tools, and `agentlens mcp-setup` to register it in your agent              |
+| [The Raycast extension](docs/guide/raycast.md)                | the cost in the menu bar, sessions by cost, skill usage (local import)     |
 | [Exact token counts](docs/guide/exact-tokens.md)              | the opt-in `--exact` mode                                                  |
 | [Glossary](docs/guide/glossary.md)                            | overhead, baseline, carry and the other terms                              |
 

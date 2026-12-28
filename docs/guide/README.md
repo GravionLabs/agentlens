@@ -18,3 +18,4 @@ The pages are listed in reading order; the list is also the sidebar of the site.
 12. [Glossary](glossary.md): the terms in one place, the same entries as the application.
 13. [Importing OpenTelemetry data](../telemetry.md): exports of Claude Code, Copilot CLI and VS Code Copilot.
 14. [Updating the application](../updater.md): how the update check and the installation work.
+15. [The Raycast extension](raycast.md): the menu bar cost, sessions by cost and skill usage in Raycast, on macOS and Windows.

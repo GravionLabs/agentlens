@@ -5,6 +5,15 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [Unreleased]
+
+### Documentation
+- **raycast**: Guide page for the Raycast extension, its README and changelog
+
+### Features
+- **raycast**: The Raycast extension in `raycast/`: cost in the menu bar, sessions by cost and skill usage (local import)
+
+
 ## [0.21.0] — 2026-12-25
 
 ### Documentation
