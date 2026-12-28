@@ -165,6 +165,16 @@ pub enum Command {
         #[arg(long, default_value_t = agentlens_core::analyzers::resources::DEFAULT_TOP)]
         top: usize,
     },
+    /// Show how much of each budget of `budgets.json` the current day, week or month has used
+    ///
+    /// The budgets define the window and the selection: --since, --until, --source, --project and
+    /// --session are ignored.
+    Budget {
+        /// Tell the state by the exit status: 3 when a budget is exceeded, 4 when none is and one is
+        /// in warning, else 0
+        #[arg(long)]
+        check: bool,
+    },
     /// List installed skills, agents and MCP servers that were not used
     Unused {
         /// Length of the period to look at (ignored if --since is given; counted back from --until if set)

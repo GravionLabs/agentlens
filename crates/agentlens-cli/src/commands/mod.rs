@@ -1,4 +1,5 @@
 mod advise;
+mod budget;
 mod compare;
 mod context;
 mod cost;
@@ -15,20 +16,35 @@ mod tips;
 mod trend;
 mod unused;
 
+use std::process::ExitCode;
+
 use agentlens_core::adapters::registry_with_otel;
+use agentlens_core::api::Filters;
 use agentlens_core::env::Env;
 use anyhow::{Context, Result, bail};
 
 use crate::args::{Cli, Command, Format};
 
-pub fn run(cli: Cli) -> Result<()> {
+pub fn run(cli: Cli) -> Result<ExitCode> {
     if cli.envelope && cli.format != Format::Json {
         bail!("--envelope needs --format json");
     }
     let env =
         Env::from_system().context("cannot determine the home directory (HOME or USERPROFILE)")?;
     let registry = registry_with_otel(cli.otel.clone());
-    let mut filters = cli.filters();
+    let display = crate::output::Display {
+        format: cli.format,
+        rounded: cli.rounded,
+        envelope: cli.envelope,
+    };
+    // A budget has its own window and selection: a wrong `--since` is no error there, it is ignored.
+    let mut filters = match cli.command {
+        Command::Budget { .. } => Filters {
+            tz: cli.tz.clone(),
+            ..Filters::default()
+        },
+        _ => cli.filters(),
+    };
     let selection = filters
         .resolve_named(jiff::Timestamp::now(), ("--since", "--until", "--tz"))
         .map_err(anyhow::Error::msg)?;
@@ -38,14 +54,14 @@ pub fn run(cli: Cli) -> Result<()> {
         // Said once: the analyses that resolve the filters again are told the zone.
         filters.tz = Some("UTC".into());
     }
-    let display = crate::output::Display {
-        format: cli.format,
-        rounded: cli.rounded,
-        envelope: cli.envelope,
-    };
     let counter = counter::Counter::new(&env, cli.exact, cli.exact_model.as_deref())?;
     let est = counter.estimator();
+    let mut status = ExitCode::SUCCESS;
     let result = match cli.command {
+        Command::Budget { check } => {
+            let ctx = agentlens_core::api::Context { env, registry };
+            budget::run(&ctx, &cli, filters.tz.as_deref(), check, display).map(|code| status = code)
+        }
         Command::ImportOtel { file } => import_otel::run(&env, &file, display),
         Command::McpSetup {
             clients,
@@ -149,5 +165,5 @@ pub fn run(cli: Cli) -> Result<()> {
         }
     };
     counter.finish();
-    result
+    result.map(|()| status)
 }

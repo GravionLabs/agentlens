@@ -1,7 +1,7 @@
 //! The MCP server of AgentLens: the analyses of `agentlens-core` as read-only tools.
 //!
 //! One tool per analysis. Each takes the filter of the CLI (period, sources, project) and the options
-//! of its view, and returns what the application shows: the report types of the core as structured
+//! of its view (`budget` only the time zone), and returns what the application shows: the report types of the core as structured
 //! JSON with the `measured` flags and the warnings of reading the sessions. The tools only read; they
 //! never write, delete or call out. Prompts and file contents are not part of any report.
 
@@ -121,6 +121,13 @@ pub struct ResourcesQuery {
     pub by: Option<String>,
     /// How many commands to list, by peak memory. Default: 25; 0: all.
     pub top: Option<usize>,
+}
+
+/// The budgets: only the zone, because the budgets define the window and the selection.
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+pub struct BudgetQuery {
+    /// IANA time zone name (`Europe/Zurich`) the windows start in. Empty: the zone of the system.
+    pub tz: Option<String>,
 }
 
 /// The efficiency analysis: the filter and the grouping of the cache table.
@@ -312,6 +319,14 @@ impl AgentLensServer {
         let without = q.without;
         self.run(move |c| api::cost(c, &f, &by, what_if.as_deref(), &without))
             .await
+    }
+
+    #[tool(
+        description = "How much of each budget of the user's `budgets.json` the current day, week or month has used, and so how much is left: per budget `amount_usd`, the window `since` and `until`, `measured_usd` (reported by the client) and `estimated_usd` (tokens times a price table), and `used_percent`. `state` is `ok` (below `warn_at_percent`), `warning` (at or above it, below the amount), `exceeded` (at or above the amount) or `unknown` (the window has requests and none has a price: the cost is not known, not zero). `projected_usd` is the cost at the end of the window if it goes on as so far, always an estimate, null when the cost is unknown or less than 5 % of the window has passed. `unpriced_requests` and `unpriced_models` (model and requests) are requests without a price: they are not in the cost, so the real use is higher. `premium_requests` and `ai_credits` are units of their own and not part of the cost. The cost is a list price, not the bill of a subscription. No budget: an empty list.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn budget(&self, Parameters(q): Parameters<BudgetQuery>) -> CallToolResult {
+        self.run(move |c| api::budget(c, q.tz.as_deref())).await
     }
 
     #[tool(

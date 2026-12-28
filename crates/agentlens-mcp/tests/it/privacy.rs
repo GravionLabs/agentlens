@@ -84,6 +84,15 @@ fn no_tool_returns_what_was_written_in_a_session() {
             "memory_kind":"pss","cpu_percent":40}]});
     fs::write(state.join("resources.jsonl"), format!("{sample}\n")).unwrap();
 
+    // A budget, so that the `budget` tool reads the session and does not answer with an empty list.
+    let config = dir.path().join(".config/agentlens");
+    fs::create_dir_all(&config).unwrap();
+    fs::write(
+        config.join("budgets.json"),
+        r#"{"budgets": [{"amount_usd": 1, "per": "month"}]}"#,
+    )
+    .unwrap();
+
     let mut child = agentlens_mcp(dir.path())
         .env("POIMEN_STATE_DIR", &state)
         .stdin(Stdio::piped())
@@ -103,6 +112,7 @@ fn no_tool_returns_what_was_written_in_a_session() {
         "unused",
         "flow",
         "cost",
+        "budget",
         "efficiency",
         "compare",
         "resources",
