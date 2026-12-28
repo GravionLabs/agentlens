@@ -5,3 +5,5 @@
 - The `app` job of `app.yml` is the check required on `release/next`: it must run on every pull request and stay green when no app files changed.
 - A push to `release/**` runs the app jobs only when the app changed (`scripts/app-changes.mjs`, the list of the pull requests) since the newest ancestor whose run of `app.yml` ended green, never since the commit before the push: a newer push cancels the older run, and its change would stay untested. After a red run every later push tests the app again until it is green. A push to `main` and a run by hand run everything.
 - `ci.yml` excludes the app crate and needs no system libraries; keep it so.
+
+- **Release age of Helix.** `pnpm-workspace.yaml` exempts `@gravionlabs/helix-*` from `minimumReleaseAge` (ADR 0007, amendment #718). That exemption must match the `minimumReleaseAge: null` rule for `@gravionlabs/helix-*` in the shared preset `github>GravionLabs/ci`, so pnpm accepts every version Renovate raises. Other scopes keep the 7-day minimum.
