@@ -155,6 +155,27 @@ fn sources_count_the_events_of_the_period() {
 }
 
 #[test]
+fn the_overview_counts_the_sessions_and_events_of_the_period() {
+    let (_h, ctx) = setup();
+    let claude = |filters: Filters| {
+        let filters = Filters {
+            sources: vec!["claude-code".into()],
+            ..filters
+        };
+        let row = api::overview(&ctx, &filters).unwrap().data.remove(0);
+        (row.sessions, row.events)
+    };
+    assert_eq!(claude(day()), (1, 2));
+    let empty_day = Filters {
+        since: Some("2026-10-05".into()),
+        until: Some("2026-10-06".into()),
+        ..day()
+    };
+    assert_eq!(claude(empty_day), (0, 0));
+    assert_eq!(claude(Filters::default()), (2, 5));
+}
+
+#[test]
 fn a_sample_counts_by_its_own_time_also_without_a_request_in_the_period() {
     let (home, mut ctx) = setup();
     let sample = |at: &str, session: &str, bytes: u64| {

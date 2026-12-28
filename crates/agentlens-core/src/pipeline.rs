@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use jiff::{Timestamp, tz::TimeZone};
 
-use crate::adapter::{Detection, Registry, SessionFilter};
+use crate::adapter::{Detection, Period, Registry, SessionFilter};
 use crate::adapters::poimen;
 use crate::analyzers::advice::{self, AdviceReport};
 use crate::analyzers::compare::{self, CompareReport};
@@ -39,6 +39,16 @@ pub struct SourceScan {
     pub errors: Vec<String>,
 }
 
+/// What one session adds to the sessions and the events of its source: only what the period counts.
+pub(crate) fn source_counts(period: &Period, se: &SessionEvents) -> (u64, u64) {
+    let events = se
+        .events
+        .iter()
+        .filter(|e| period.counts(&se.session, e))
+        .count();
+    (u64::from(period.has_counted(se)), events as u64)
+}
+
 /// Counts what every selected adapter finds (all adapters if `only` is empty).
 pub fn scan_sources(
     registry: &Registry,
@@ -68,12 +78,9 @@ pub fn scan_sources(
                             if !filter.matches_events(&se) {
                                 continue;
                             }
-                            scan.sessions += u64::from(period.has_counted(&se));
-                            scan.events += se
-                                .events
-                                .iter()
-                                .filter(|e| period.counts(&se.session, e))
-                                .count() as u64;
+                            let (sessions, events) = source_counts(&period, &se);
+                            scan.sessions += sessions;
+                            scan.events += events;
                             scan.warnings += se.warnings.len() as u64;
                         }
                         Err(e) => scan.errors.push(e.to_string()),
