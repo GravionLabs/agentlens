@@ -18,6 +18,7 @@ const SAMPLES: Record<string, () => Promise<{ default: unknown }>> = {
   cli_tools_status: () => import("./samples/cli_tools.json"),
   cli_tools_install: () => import("./samples/cli_tools.json"),
   cli_tools_remove: () => import("./samples/cli_tools.json"),
+  time_zones: () => Promise.resolve({ default: Intl.supportedValuesOf("timeZone") }),
   refresh: () => Promise.resolve({ default: { data: null, warnings: 0, errors: [] } }),
   overview: () => import("./samples/overview.json"),
   skills: () => import("./samples/skills.json"),

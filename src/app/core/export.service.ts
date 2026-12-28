@@ -50,7 +50,11 @@ export class ExportService {
     if (this.status().kind === "saving") return;
     this.status.set({ kind: "saving" });
     try {
-      const name = await this.ipc.invoke<string>("export_name", { view, format });
+      const name = await this.ipc.invoke<string>("export_name", {
+        view,
+        format,
+        tz: this.filters.payload().tz,
+      });
       const path = await this.dialog(name, format);
       if (!path) {
         this.status.set({ kind: "idle" });

@@ -537,7 +537,7 @@ fn exports_are_the_json_the_cli_prints_and_the_report_file() {
     assert!(!html.content.contains("__REPORT_DATA__"));
     assert!(html.suggested_name.starts_with("agentlens-report-"));
     assert_eq!(
-        api::export_file_name("skills", "html")[..17],
+        api::export_file_name("skills", "html", Some("UTC"))[..17],
         html.suggested_name[..17]
     );
 

@@ -830,13 +830,14 @@ pub struct Export {
 
 fn csv_file(
     view: &str,
+    f: &Filters,
     content: Result<String, csv_export::CsvError>,
     warnings: u64,
     errors: Vec<String>,
 ) -> Result<Export, String> {
     Ok(Export {
         content: content.map_err(|e| e.to_string())?,
-        suggested_name: file_name(view, "csv"),
+        suggested_name: file_name(view, "csv", f.tz.as_deref()),
         warnings,
         errors,
     })
@@ -846,28 +847,41 @@ fn json_of<T: Serialize>(value: &T) -> Result<String, String> {
     serde_json::to_string_pretty(value).map_err(|e| format!("cannot write the JSON: {e}"))
 }
 
-fn exported<T: Serialize>(view: &str, format: &str, answer: Answer<T>) -> Result<Export, String> {
+fn exported<T: Serialize>(
+    view: &str,
+    format: &str,
+    f: &Filters,
+    answer: Answer<T>,
+) -> Result<Export, String> {
     Ok(Export {
         content: json_of(&answer.data)?,
-        suggested_name: file_name(view, format),
+        suggested_name: file_name(view, format, f.tz.as_deref()),
         warnings: answer.warnings,
         errors: answer.errors,
     })
 }
 
 /// The suggested name of an export, for the save dialog.
-pub fn export_file_name(view: &str, format: &str) -> String {
+pub fn export_file_name(view: &str, format: &str, tz: Option<&str>) -> String {
     let view = if view == "skills" && format == "html" {
         "report"
     } else {
         view
     };
-    file_name(view, format)
+    file_name(view, format, tz)
 }
 
-fn file_name(view: &str, format: &str) -> String {
-    // The day of the system's zone; an unreadable zone is UTC, and the export itself says so.
-    let tz = zone::resolve(None, "tz").map_or(TimeZone::UTC, |z| z.tz);
+/// The time zones [`Filters::tz`] accepts.
+pub fn time_zones() -> Vec<String> {
+    zone::names()
+}
+
+fn file_name(view: &str, format: &str, tz: Option<&str>) -> String {
+    // The day of the zone `tz`, or of the system's; an unknown or unreadable zone falls back, and the
+    // export itself says so.
+    let tz = zone::resolve(tz, "tz")
+        .or_else(|_| zone::resolve(None, "tz"))
+        .map_or(TimeZone::UTC, |z| z.tz);
     let day = zone::day(Timestamp::now(), &tz);
     format!("agentlens-{view}-{day}.{format}")
 }
@@ -895,7 +909,7 @@ pub fn export(
             run.errors.extend(warning);
             Ok(Export {
                 content: json_of(&run.report)?,
-                suggested_name: file_name(view, format),
+                suggested_name: file_name(view, format, f.tz.as_deref()),
                 warnings: run.warnings,
                 errors: run.errors,
             })
@@ -917,21 +931,21 @@ pub fn export(
                 .map_err(|e| format!("cannot write the report: {e}"))?;
             Ok(Export {
                 content,
-                suggested_name: file_name("report", format),
+                suggested_name: file_name("report", format, f.tz.as_deref()),
                 warnings,
                 errors,
             })
         }
         (_, "html") => Err("only the skills view can be exported as HTML".into()),
-        ("advice", "json") => exported(view, format, advice(ctx, f)?),
+        ("advice", "json") => exported(view, format, f, advice(ctx, f)?),
         ("advice", "csv") => {
             let a = advice(ctx, f)?;
-            csv_file(view, csv_export::advice(&a.data), a.warnings, a.errors)
+            csv_file(view, f, csv_export::advice(&a.data), a.warnings, a.errors)
         }
-        ("tips", "json") => exported(view, format, tips(ctx, f, tips::DEFAULT_LIMIT)?),
+        ("tips", "json") => exported(view, format, f, tips(ctx, f, tips::DEFAULT_LIMIT)?),
         ("tips", "csv") => {
             let a = tips(ctx, f, tips::DEFAULT_LIMIT)?;
-            csv_file(view, csv_export::tips(&a.data), a.warnings, a.errors)
+            csv_file(view, f, csv_export::tips(&a.data), a.warnings, a.errors)
         }
         ("skills", "csv") => {
             let a = skills(ctx, f)?;
@@ -941,23 +955,24 @@ pub fn export(
                     .cmp(&x.overhead_tokens())
                     .then_with(|| x.name.cmp(&y.name))
             });
-            csv_file(view, csv_export::skills(&list), a.warnings, a.errors)
+            csv_file(view, f, csv_export::skills(&list), a.warnings, a.errors)
         }
         ("context", "csv") => {
             let a = context(ctx, f)?;
             let rows: Vec<_> = a.data.rows.iter().collect();
-            csv_file(view, csv_export::context(&rows), a.warnings, a.errors)
+            csv_file(view, f, csv_export::context(&rows), a.warnings, a.errors)
         }
         ("unused", "csv") => {
             let a = unused(ctx, f)?;
             let all = options.all.unwrap_or(false);
             let items: Vec<_> = a.data.items.iter().filter(|i| all || i.uses == 0).collect();
-            csv_file(view, csv_export::unused(&items), a.warnings, a.errors)
+            csv_file(view, f, csv_export::unused(&items), a.warnings, a.errors)
         }
         ("compare", "csv") => {
             let a = compare(ctx, f)?;
             csv_file(
                 view,
+                f,
                 csv_export::compare(&a.data.sources),
                 a.warnings,
                 a.errors,
@@ -971,7 +986,7 @@ pub fn export(
                 (None, Some(w)) => csv_export::what_if(w),
                 (None, None) => csv_export::cost(&a.data.report.rows, by),
             };
-            csv_file(view, content, a.warnings, a.errors)
+            csv_file(view, f, content, a.warnings, a.errors)
         }
         ("efficiency", "csv") => {
             let by = options.by.as_deref().unwrap_or("session");
@@ -981,14 +996,14 @@ pub fn export(
                 "roles" => csv_export::roles(&a.data.roles),
                 other => return Err(format!("unknown section `{other}`")),
             };
-            csv_file(view, content, a.warnings, a.errors)
+            csv_file(view, f, content, a.warnings, a.errors)
         }
         ("resources", "csv") => {
             let by = options.by.as_deref().unwrap_or("session");
             let a = resources(ctx, f, by, resources::DEFAULT_TOP)?;
             let rows: Vec<_> = a.data.rows.iter().collect();
             let content = csv_export::resources(&rows);
-            csv_file(view, content, a.warnings, a.errors)
+            csv_file(view, f, content, a.warnings, a.errors)
         }
         ("flow", "csv") => {
             let a = flow(ctx, f)?;
@@ -999,13 +1014,13 @@ pub fn export(
                 "calls" => csv_export::calls(&a.data.calls.edges),
                 other => return Err(format!("unknown section `{other}`")),
             };
-            csv_file(view, content, a.warnings, a.errors)
+            csv_file(view, f, content, a.warnings, a.errors)
         }
         (view, "csv") => Err(format!("the view `{view}` cannot be exported as CSV")),
-        ("overview", "json") => exported(view, format, overview(ctx, f)?),
-        ("context", "json") => exported(view, format, context(ctx, f)?),
-        ("unused", "json") => exported(view, format, unused(ctx, f)?),
-        ("flow", "json") => exported(view, format, flow(ctx, f)?),
+        ("overview", "json") => exported(view, format, f, overview(ctx, f)?),
+        ("context", "json") => exported(view, format, f, context(ctx, f)?),
+        ("unused", "json") => exported(view, format, f, unused(ctx, f)?),
+        ("flow", "json") => exported(view, format, f, flow(ctx, f)?),
         ("call-tree", "json") => {
             let (Some(source), Some(id)) = (&options.source, &options.session) else {
                 return Err("choose a session to export its call tree".into());
@@ -1013,27 +1028,33 @@ pub fn export(
             let a = call_tree(ctx, f, source, id)?;
             Ok(Export {
                 content: json_of(&serde_json::json!({ "call_tree": a.data }))?,
-                suggested_name: file_name(view, format),
+                suggested_name: file_name(view, format, f.tz.as_deref()),
                 warnings: a.warnings,
                 errors: a.errors,
             })
         }
-        ("compare", "json") => exported(view, format, compare(ctx, f)?),
+        ("compare", "json") => exported(view, format, f, compare(ctx, f)?),
         ("cost", "json") => {
             let by = options.by.as_deref().unwrap_or("model");
             exported(
                 view,
                 format,
+                f,
                 cost(ctx, f, by, options.what_if.as_deref(), &options.without)?,
             )
         }
         ("efficiency", "json") => {
             let by = options.by.as_deref().unwrap_or("session");
-            exported(view, format, efficiency(ctx, f, by)?)
+            exported(view, format, f, efficiency(ctx, f, by)?)
         }
         ("resources", "json") => {
             let by = options.by.as_deref().unwrap_or("session");
-            exported(view, format, resources(ctx, f, by, resources::DEFAULT_TOP)?)
+            exported(
+                view,
+                format,
+                f,
+                resources(ctx, f, by, resources::DEFAULT_TOP)?,
+            )
         }
         (view, "json") => Err(format!("the view `{view}` cannot be exported")),
         (_, other) => Err(format!("unknown format `{other}`")),
@@ -1096,6 +1117,19 @@ mod tests {
             filter.since.map(|t| t.to_string()),
             filter.until.map(|t| t.to_string()),
         )
+    }
+
+    #[test]
+    fn an_export_is_named_after_the_day_of_the_chosen_zone() {
+        // 25 hours apart: never the same day.
+        let east = export_file_name("skills", "json", Some("Pacific/Kiritimati"));
+        let west = export_file_name("skills", "json", Some("Pacific/Pago_Pago"));
+        assert!(east > west, "{east} {west}");
+        // A zone the system does not know is the system's.
+        assert_eq!(
+            export_file_name("skills", "json", Some("Mars/Olympus")),
+            export_file_name("skills", "json", None)
+        );
     }
 
     #[test]

@@ -17,6 +17,7 @@ import type {
   TipsReport,
   UnusedReport,
 } from "../core/types";
+import { FIXED_ZONE } from "./backend";
 import { DemoIpc } from "./demo-ipc";
 
 const ipc = new DemoIpc();
@@ -52,6 +53,11 @@ describe("DemoIpc", () => {
       expect(await ipc.invoke(command, { by: "model" }), command).toEqual(first);
     }
     expect(window.__demoFailures).toBeUndefined();
+  });
+
+  it("is pinned to UTC, the zone of its data", async () => {
+    expect(FIXED_ZONE).toBe("UTC");
+    expect(await ipc.invoke("time_zones")).toEqual(["UTC"]);
   });
 
   it("records a command without an answer and rejects it", async () => {

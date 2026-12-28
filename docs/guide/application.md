@@ -57,7 +57,11 @@ At the start the root is open, nodes are open down to depth 2, and a node with m
 
 ## Settings
 
-**Settings** at the bottom of the activity bar opens the settings. The **Appearance** page chooses the color mode (Light, Dark or System), the density, the font and the size of the interface; a change applies at once and is remembered on this machine. **AgentLens › Display** chooses the token format. The size and the token format are the same settings as in [the status bar](#the-status-bar): a change in one place shows in the other.
+**Settings** at the bottom of the activity bar opens the settings. The **Appearance** page chooses the color mode (Light, Dark or System), the density, the font and the size of the interface; a change applies at once and is remembered on this machine. **AgentLens › Display** chooses the token format and the [time zone](#time-zone). The size and the token format are the same settings as in [the status bar](#the-status-bar): a change in one place shows in the other.
+
+### Time zone
+
+**Time zone** on **AgentLens › Display** is **System (default)**, the zone of this machine, or an IANA zone such as `Europe/Zurich`. Every time and day in the application is in it: the dates of sessions, skills and events, the period of the header, the date range inputs, the uses per day and the day in the name of an export. A change is saved at once, stays after a restart and runs the analyses again. A saved zone that the system does not know counts as **System**. The demo and the screenshots always show UTC. The command line has [`--tz`](getting-started.md#time-zone) for the same.
 
 ## Filters and refresh
 

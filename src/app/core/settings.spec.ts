@@ -5,6 +5,8 @@ import { HxSettingItem, HxSettingsRegistry, hxFilterSettings } from "@gravionlab
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { appConfig } from "../app.config";
 import { tokens } from "./format";
+import { Ipc } from "./ipc";
+import { FIXED_TIME_ZONE, TimeZoneService } from "./time-zone.service";
 import { TokenFormatService } from "./token-format.service";
 import { ZoomService } from "./zoom.service";
 
@@ -19,9 +21,23 @@ beforeEach(() => {
     removeEventListener: () => undefined,
   }));
   localStorage.clear();
-  TestBed.configureTestingModule({ providers: appConfig.providers });
+  configure();
 });
+const ZONES = ["Europe/Zurich", "Mars/Olympus", "America/Lima"];
+
+function configure(zones: string[] = ZONES, pinned: string | null = null): void {
+  const ipc = { invoke: () => Promise.resolve(zones) };
+  TestBed.configureTestingModule({
+    providers: [
+      ...appConfig.providers,
+      { provide: Ipc, useValue: ipc },
+      { provide: FIXED_TIME_ZONE, useValue: pinned },
+    ],
+  });
+}
+
 afterEach(() => {
+  TestBed.inject(TimeZoneService).set("");
   TestBed.inject(TokenFormatService).set("full");
   TestBed.resetTestingModule();
   vi.unstubAllGlobals();
@@ -94,12 +110,62 @@ describe("app settings", () => {
     expect(counts.get()).toBe("full");
   });
 
+  const timeZone = () => item("display", "time-zone", "select");
+  const zoneOptions = () => timeZone().options.map((option) => option.value);
+  /** Lets the backend's list of zones arrive. */
+  const answered = () => {
+    // Reading the registry runs the start-up of the app, which asks the backend for its zones.
+    registry();
+    return new Promise((resolve) => setTimeout(resolve));
+  };
+
+  it("offers the system's zone and those that backend and webview know", async () => {
+    await answered();
+    expect(timeZone().label).toBe("Time zone");
+    expect(timeZone().options[0].label).toBe("System (default)");
+    expect(zoneOptions()).toEqual(["", "Europe/Zurich", "America/Lima"]);
+    expect(timeZone().get()).toBe("");
+    expect(timeZone().disabled!()).toBe(false);
+  });
+
+  it("saves the time zone and keeps it for a new injector", async () => {
+    void timeZone().set("America/Lima");
+    expect(TestBed.inject(TimeZoneService).zone()).toBe("America/Lima");
+
+    TestBed.resetTestingModule();
+    configure();
+    await answered();
+    expect(timeZone().get()).toBe("America/Lima");
+  });
+
+  it.each(["Mars/Olympus", "Asia/Tokyo"])(
+    "takes the system's zone for %s, unknown to webview or backend",
+    async (stored) => {
+      localStorage.setItem("agentlens.timezone", stored);
+      TestBed.resetTestingModule();
+      configure();
+      await answered();
+      expect(timeZone().get()).toBe("");
+      expect(TestBed.inject(TimeZoneService).zone()).toBeNull();
+    },
+  );
+
+  it("keeps a pinned zone whatever is stored", async () => {
+    localStorage.setItem("agentlens.timezone", "America/Lima");
+    TestBed.resetTestingModule();
+    configure(["UTC"], "UTC");
+    await answered();
+    expect(timeZone().get()).toBe("UTC");
+    expect(timeZone().disabled!()).toBe(true);
+    expect(timeZone().disabledReason!()).toContain("demo");
+  });
+
   it("keeps both values for a new injector", () => {
     void item("appearance", "size", "number").set(120);
     void item("display", "token-counts", "segmented").set("rounded");
 
     TestBed.resetTestingModule();
-    TestBed.configureTestingModule({ providers: appConfig.providers });
+    configure();
 
     expect(item("appearance", "size", "number").get()).toBe(120);
     expect(item("display", "token-counts", "segmented").get()).toBe("rounded");

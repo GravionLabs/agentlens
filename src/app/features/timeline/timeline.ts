@@ -2,7 +2,16 @@ import { PageHeader } from "../../ui/page-header";
 import { Term } from "../../ui/term";
 import { ChangeDetectionStrategy, Component, computed, signal } from "@angular/core";
 import { answerOf, analysis } from "../../core/analysis";
-import { bound, compact, day, number, sourceLabel, timeOfDay, usd } from "../../core/format";
+import {
+  bound,
+  compact,
+  dateTime,
+  day,
+  number,
+  sourceLabel,
+  timeOfDay,
+  usd,
+} from "../../core/format";
 import type { SessionSummary, Timeline as TimelineData } from "../../core/types";
 import { Legend } from "../../ui/legend";
 import { Status } from "../../ui/status";
@@ -149,6 +158,7 @@ export class Timeline {
   protected readonly compact = compact;
   protected readonly label = sourceLabel;
   protected readonly time = timeOfDay;
+  protected readonly dateTime = dateTime;
 
   protected readonly ticks = computed(() => yTicks(this.scale().max));
   protected readonly line = computed(() => linePath(this.timeline()?.points ?? [], this.scale()));
