@@ -82,7 +82,7 @@ Input that cannot be used (zero or negative N, an end before the start) is expla
 
 ### vs. previous period
 
-The **vs. previous period** switch at the end of the filter bar compares the active period with the window of the same length right before it (also for a custom window; a session belongs to the period in which it ends). It is off by default and remembered with the other filters. While it is on:
+The **vs. previous period** switch at the end of the filter bar compares the active period with the window of the same length right before it (also for a custom window; a session that runs across the border counts in both, each time with the requests of that window). It is off by default and remembered with the other filters. While it is on:
 
 - the overview shows cards for sessions, requests and tokens, the cost view cards for measured and estimated cost and unpriced requests, the efficiency view cards for the cache hit rate, the subagent share, failed tool calls and retry loops, and the skills view cards for skill loads and overhead. Each card shows the current value and under it an arrow with the absolute and the relative change;
 - the arrow is colored only where a direction is good or bad: green when cost, failed calls or skill overhead fall and the cache hit rate rises, red for the opposite; other changes stay gray;

@@ -9,7 +9,7 @@ use clap::{Parser, Subcommand, ValueEnum};
     about = "Analyze the local sessions of coding agents"
 )]
 pub struct Cli {
-    /// Start of the period: a duration (`12h`, `30d`, `4w`) or a date (`2026-10-01`); the analyses count what happened in the period, also in a session that started earlier or goes on; `trend` and `tips --changed-at` take the sessions that ended in it
+    /// Start of the period: a duration (`12h`, `30d`, `4w`) or a date (`2026-10-01`); the analyses count what happened in the period, also in a session that started earlier or goes on; `trend` and `tips --changed-at` count such a session in both of their windows, each time with the requests of that window
     #[arg(long, global = true, value_name = "WHEN")]
     pub since: Option<String>,
 

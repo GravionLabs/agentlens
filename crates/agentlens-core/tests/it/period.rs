@@ -4,6 +4,9 @@
 use crate::support::TempHome;
 use agentlens_core::adapter::{Period, SessionFilter};
 use agentlens_core::adapters::default_registry;
+use agentlens_core::analyzers::advice::FindingKind;
+use agentlens_core::analyzers::tips::Verdict;
+use agentlens_core::analyzers::trend::Delta;
 use agentlens_core::analyzers::{calls, compare, efficiency, flow, timeline};
 use agentlens_core::api::{self, Context, Filters};
 use agentlens_core::model::{
@@ -119,6 +122,99 @@ fn efficiency_compare_and_cost_count_the_same_requests_and_tokens() {
     assert_eq!(compared.output_tokens, Some(total.output));
     // The session goes on after the period, so its time is not of this one.
     assert_eq!(compared.total_duration_ms, None);
+}
+
+/// The two days up to 2026-10-04 against the two days before: `cross` runs over the border.
+fn two_days() -> Filters {
+    Filters {
+        since: Some("2026-10-02".into()),
+        until: Some("2026-10-04".into()),
+        ..day()
+    }
+}
+
+#[test]
+fn two_adjacent_windows_add_up_to_the_whole_span() {
+    let (_h, ctx) = setup();
+    let trend = api::trend(&ctx, &two_days(), None).unwrap().data;
+    let values = |d: &Delta| (d.before.unwrap(), d.after.unwrap());
+
+    // `cross` made a request in both windows, `before` only in the first.
+    assert_eq!(values(&trend.volume.sessions), (2.0, 1.0));
+    assert_eq!(
+        (
+            trend.windows.against.sessions,
+            trend.windows.current.sessions
+        ),
+        (2, 1)
+    );
+    assert_eq!(values(&trend.volume.requests), (2.0, 3.0));
+    // Each request has 115 output and cache tokens next to its input.
+    assert_eq!(values(&trend.volume.tokens), (1_237.0, 579.0));
+
+    let span = Filters {
+        since: Some("2026-09-30".into()),
+        ..two_days()
+    };
+    let whole = api::cost(&ctx, &span, "model", None, &[])
+        .unwrap()
+        .data
+        .report
+        .total;
+    assert_eq!(whole.requests, 5);
+    assert_eq!(
+        whole.input + whole.output + whole.cache_read + whole.cache_write,
+        1_816
+    );
+    let (before, after) = values(&trend.cost.estimated_usd);
+    assert!(before > 0.0 && after > 0.0);
+    assert!((before + after - whole.estimated_usd).abs() < 1e-12);
+}
+
+#[test]
+fn a_tip_check_gives_each_window_the_requests_made_in_it() {
+    let home = TempHome::new();
+    home.write(
+        ".claude/skills/idle/SKILL.md",
+        format!(
+            "---\nname: idle\ndescription: {}\n---\nbody",
+            "x".repeat(4_000)
+        ),
+    );
+    // One session lists an unused skill, with 60 requests before the change and 10 after it.
+    let listing = json!({"sessionId": "cross", "cwd": "/work/demo",
+        "timestamp": "2026-10-01T09:00:00Z", "type": "attachment",
+        "attachment": {"type": "skill_listing", "content": format!("- idle: {}", "x".repeat(4_000))}});
+    let mut lines = vec![listing.to_string()];
+    for (day, requests) in [("01", 60), ("02", 10)] {
+        for i in 0..requests {
+            let at = format!("2026-10-{day}T10:{i:02}:00Z");
+            lines.push(request("cross", &at, &format!("r{day}-{i}"), 2_000));
+        }
+    }
+    home.write(&format!("{SLUG}/cross.jsonl"), lines.join("\n") + "\n");
+    let ctx = Context {
+        env: home.env(),
+        registry: default_registry(),
+    };
+    let filters = Filters {
+        since: None,
+        ..day()
+    };
+    let check = api::tips_check(&ctx, &filters, "2026-10-02", 5)
+        .unwrap()
+        .data;
+    let w = check.windows;
+    assert_eq!((w.against.sessions, w.current.sessions), (1, 1));
+    let unused = check
+        .checks
+        .iter()
+        .find(|c| c.tip.kind == FindingKind::UnusedSkills)
+        .expect("the skill was a tip before the change");
+    // The later window has only its own 10 requests, below the 50 a verdict needs.
+    assert_eq!(unused.verdict, Verdict::TooLittleData);
+    let (before, after) = (unused.before_per_1k.unwrap(), unused.after_per_1k.unwrap());
+    assert!(before > 0.0 && (before - after).abs() < before * 0.01);
 }
 
 #[test]

@@ -371,7 +371,7 @@ export const GLOSSARY: GlossaryEntry[] = [
     term: "Previous period",
     group: "Basics",
     short: "The period of the same length right before the current one.",
-    long: "It is the default comparison window of a trend: for the last 7 days, the 7 days before them. A session belongs to the period in which it ends.",
+    long: "It is the default comparison window of a trend: for the last 7 days, the 7 days before them. A session that runs across the border of the two periods counts in both, each time with the requests of that period.",
   },
   {
     id: "retry-loop",

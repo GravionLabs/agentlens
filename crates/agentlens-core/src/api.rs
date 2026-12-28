@@ -9,7 +9,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use crate::adapter::{Period, Registry, SessionFilter};
+use crate::adapter::{Registry, SessionFilter};
 use crate::adapters::default_registry;
 use crate::analyzers::advice::AdviceReport;
 use crate::analyzers::calls::CallTree;
@@ -248,7 +248,7 @@ pub fn overview(ctx: &Context, f: &Filters) -> Result<Answer<Vec<SourceOverview>
         .collect();
     let mut errors = Vec::new();
     let period = filter.period();
-    for r in ctx.registry.sessions_with_events(&ctx.env, &filter, &only) {
+    for r in ctx.registry.sessions(&ctx.env, &filter, &only) {
         match r {
             Ok(se) => {
                 if let Some(row) = rows.iter_mut().find(|row| row.source == se.session.source) {
@@ -403,18 +403,20 @@ fn tips_check_at(
     }
     let (prices, price_warning) = prices::load_or_bundled(&ctx.env, None);
     errors.extend(price_warning);
-    let run = |sessions: &[SessionEvents]| {
-        // The windows hold whole sessions, each in the one in which it ends.
+    let run = |sessions: &[SessionEvents], window: &trend::Window| {
         pipeline::advice_run_from(
             &ctx.env,
             sessions,
-            &Period::default(),
+            &window.period(),
             Vec::new(),
             &CharsPerToken,
             &prices,
         )
     };
-    let (before_run, after_run) = (run(&before), run(&after));
+    let (before_run, after_run) = (
+        run(&before, &windows.against),
+        run(&after, &windows.current),
+    );
     let report = tips::check(
         &window_tips(&before_run),
         &window_tips(&after_run),
@@ -476,9 +478,9 @@ pub type WindowsRead = (
 );
 
 /// Plans the current window and its comparison window from the filter (see [`trend::plan`]), reads the
-/// sessions **once** with a filter that spans both and splits them: a session belongs to the window in
-/// which it ends, the rule of `SessionFilter::matches`. Returns the windows (with their session counts),
-/// the sessions of the current and of the comparison window, the warnings and the read errors.
+/// sessions **once** with a filter that spans both and splits them ([`trend::split`]). Returns the
+/// windows (with their session counts), the whole sessions of the current and of the comparison window
+/// (a session can be in both), the warnings and the read errors.
 pub fn windows(
     ctx: &Context,
     f: &Filters,
@@ -515,28 +517,11 @@ fn windows_at(
         until: Some(windows.current.until.max(windows.against.until)),
         ..filter
     };
-    let (sessions, mut errors) = pipeline::read_sessions(&ctx.registry, &ctx.env, &span, &only);
+    let (mut sessions, mut errors) = pipeline::read_sessions(&ctx.registry, &ctx.env, &span, &only);
     errors.extend(warning);
     let warnings = sessions.iter().map(|s| s.warnings.len() as u64).sum();
-    let belongs = |w: &trend::Window| SessionFilter {
-        since: Some(w.since),
-        until: Some(w.until),
-        ..SessionFilter::default()
-    };
-    let (in_current, in_against) = (belongs(&windows.current), belongs(&windows.against));
-    let (mut current, mut compared) = (Vec::new(), Vec::new());
-    // A session in the gap between two distant windows belongs to neither.
-    for se in sessions {
-        if in_current.matches(&se.session) {
-            current.push(se);
-        } else if in_against.matches(&se.session) {
-            compared.push(se);
-        }
-    }
-    pipeline::retain_roles(&mut current, &f.roles);
-    pipeline::retain_roles(&mut compared, &f.roles);
-    windows.current.sessions = current.len() as u32;
-    windows.against.sessions = compared.len() as u32;
+    pipeline::retain_roles(&mut sessions, &f.roles);
+    let (current, compared) = trend::split(sessions, &mut windows);
     Ok((windows, current, compared, warnings, errors))
 }
 
@@ -1407,7 +1392,7 @@ mod tests {
         let f = filters(None, Some("2026-01-05"));
         assert_eq!(unused(&ctx, &f).unwrap().data.sessions, 0);
     }
-    /// Yields sessions that end at the given instants and counts how often it is read.
+    /// Yields a session with one request at each of the given instants and counts how often it is read.
     struct Counting {
         ends: Vec<&'static str>,
         reads: std::sync::Arc<std::sync::atomic::AtomicUsize>,
@@ -1430,8 +1415,12 @@ mod tests {
             self.reads.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             Box::new(self.ends.iter().map(|end| {
                 let mut s = crate::model::Session::new(*end, Source::ClaudeCode);
-                s.ended_at = Some(end.parse().unwrap());
-                Ok(SessionEvents::new(s))
+                let end: Timestamp = end.parse().unwrap();
+                s.ended_at = Some(end);
+                let mut se = SessionEvents::new(s);
+                let request = crate::model::Usage::default();
+                se.push(Some(end), crate::model::EventKind::Usage(request));
+                Ok(se)
             }))
         }
     }
@@ -1459,7 +1448,7 @@ mod tests {
     }
 
     #[test]
-    fn windows_read_once_and_split_by_the_end_of_the_session() {
+    fn windows_read_once_and_split_at_the_border() {
         // now is 2026-10-10T12:03:20Z, rounded to 12:00:00; the period is 2026-10-03..2026-10-10T12:00.
         let (ctx, reads) = counting_context(vec![
             "2026-09-26T00:00:00Z", // the week before
