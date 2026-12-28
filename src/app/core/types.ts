@@ -15,6 +15,8 @@ export interface Filters {
   since: string | null;
   /** Upper bound of the period, same forms as `since`; the period is [since, until). */
   until: string | null;
+  /** IANA name of the zone of dates and days; null is the system's. */
+  tz: string | null;
   sources: SourceId[];
   project: string | null;
   /** Only sessions that started a run of one of these roles; empty means all. */

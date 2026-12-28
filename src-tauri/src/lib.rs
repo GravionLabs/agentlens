@@ -194,8 +194,14 @@ async fn export_view(
 
 /// The suggested file name for the save dialog.
 #[tauri::command]
-fn export_name(view: String, format: String) -> String {
-    api::export_file_name(&view, &format)
+fn export_name(view: String, format: String, tz: Option<String>) -> String {
+    api::export_file_name(&view, &format, tz.as_deref())
+}
+
+/// The time zones the `tz` filter accepts, for the time zone setting.
+#[tauri::command]
+fn time_zones() -> Vec<String> {
+    api::time_zones()
 }
 
 /// The directory that holds the running application's binaries (the CLI and the MCP server sit next to it).
@@ -240,6 +246,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             export_view,
             export_name,
+            time_zones,
             refresh,
             overview,
             skills,

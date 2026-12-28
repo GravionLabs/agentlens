@@ -36,6 +36,7 @@ fn handle(ctx: &Context, command: &str, args: &Value) -> Result<String, String> 
     };
     match command {
         "refresh" => json(api::refresh(ctx)),
+        "time_zones" => serde_json::to_string(&api::time_zones()).map_err(|e| e.to_string()),
         "overview" => json(api::overview(ctx, &filters)),
         "skills" => json(api::skills(ctx, &filters)),
         "context" => json(api::context(ctx, &filters)),

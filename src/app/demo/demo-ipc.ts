@@ -33,6 +33,7 @@ function answer<T>(data: T): Answer<T> {
 /** The answers by command name. The filters are not applied: the demo always shows its whole history. */
 const COMMANDS: Record<string, (args: Args) => unknown> = {
   refresh: () => answer(null),
+  time_zones: () => ["UTC"],
   overview: () => answer(overview()),
   skills: () => answer(skills()),
   advice: () => answer(advice()),

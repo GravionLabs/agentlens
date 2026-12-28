@@ -3,11 +3,14 @@ import { BrowserTestingModule, platformBrowserTesting } from "@angular/platform-
 import { TestBed } from "@angular/core/testing";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { FiltersService, validateLast, validateRange } from "./filters.service";
+import { TimeZoneService } from "./time-zone.service";
 
 const KEY = "agentlens.filters";
 
 function service(): FiltersService {
   TestBed.resetTestingModule();
+  // The labels are days: a pinned zone makes them the same on every machine.
+  TestBed.inject(TimeZoneService).set("UTC");
   return TestBed.inject(FiltersService);
 }
 const stored = () => JSON.parse(localStorage.getItem(KEY)!);
@@ -115,6 +118,22 @@ describe("FiltersService", () => {
     expect(f.payload()).not.toHaveProperty("compare");
     f.setCompare(false);
     expect(service().compare()).toBe(false);
+  });
+
+  it("sends the chosen zone and labels a range with its days", () => {
+    const f = service();
+    TestBed.inject(TimeZoneService).set("");
+    expect(f.payload().tz).toBeNull();
+    f.setRange(new Date("2026-10-14T22:30:00Z"), new Date("2026-10-20T03:30:00Z"));
+    const zone = TestBed.inject(TimeZoneService);
+
+    zone.set("Europe/Zurich");
+    expect(f.payload().tz).toBe("Europe/Zurich");
+    expect(f.windowLabel()).toBe("Oct 15 – Oct 20");
+
+    zone.set("America/Los_Angeles");
+    expect(f.payload().tz).toBe("America/Los_Angeles");
+    expect(f.windowLabel()).toBe("Oct 14 – Oct 19");
   });
 
   it("validates the pure inputs", () => {

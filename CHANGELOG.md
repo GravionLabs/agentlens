@@ -10,6 +10,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ### Changed
 - **core**: A date (`--since 2026-10-01`, also `--until`, `--against` and `--changed-at`) is now midnight in the time zone of the system, not midnight UTC, and the uses per day of the skills are days of that zone. A date in an existing script means another instant, by the offset of the zone; pass an instant or `--tz UTC` for the old meaning
 - **core**: `--tz <IANA name>` on the command line and `tz` in the MCP tools choose the time zone
+- **app**: Times and days are shown in the time zone of the system, not in UTC; the setting **Time zone** on **Display** chooses another one
 
 ### Documentation
 - **raycast**: Guide page for the Raycast extension, its README and changelog
