@@ -33,6 +33,7 @@ Integration tests are one binary per crate: a new test is a module in `tests/it/
 
 - Cut a branch from `release/next` and target it with the pull request; `main` only receives a finished `release/next`. One branch and pull request per PBI, with `Closes #<PBI>` and the task numbers in the body.
 - A decision gets the `needs-decision` label: write the ADR in `docs/adr/` with the next free number and Status: Proposed, then wait for the owner.
+- The order of work and the releases are the [milestones](https://github.com/GravionLabs/agentlens/milestones), not a file in the repository.
 
 ## Read before
 
