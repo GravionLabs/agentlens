@@ -743,3 +743,61 @@ fn tables_columns_and_parts_of_a_current_client_change_nothing() {
     assert_eq!(current.warnings, before.warnings);
     assert_eq!(current.events, before.events);
 }
+
+// ---- which sessions a read opens ----
+
+fn only(id: &str) -> SessionFilter {
+    SessionFilter {
+        session: vec![id.into()],
+        ..SessionFilter::default()
+    }
+}
+
+#[test]
+fn a_session_id_gives_only_that_database_session_with_its_children() {
+    // A second root with a broken part: its warning shows that it was read.
+    let (home, _conn) = home_with_db(
+        "INSERT INTO message VALUES ('o1', 'ses_old', 1700000000000, 1700000000000, '{\"role\":\"user\"}');
+         INSERT INTO part VALUES ('o2', 'o1', 'ses_old', 1700000000000, 1700000000000, 'not json');",
+    );
+    let full = read(&home, &SessionFilter::default());
+
+    let one = read(&home, &only("ses_root"));
+
+    assert_eq!(one.len(), 1);
+    assert_eq!(
+        Some(&one[0]),
+        full.iter().find(|s| s.session.id == "ses_root")
+    );
+    assert_eq!(usages(&one[0]).iter().filter(|u| u.subagent).count(), 1);
+    assert!(
+        read(&home, &only("ses_sub")).is_empty(),
+        "a child is no session"
+    );
+}
+
+#[test]
+fn a_session_id_gives_only_that_legacy_session_with_its_children() {
+    let home = legacy_home();
+    put(
+        &home,
+        "session/proj1/ses_other.json",
+        r#"{"id":"ses_other","time":{"created":1780000000000,"updated":1780000100000}}"#,
+    );
+    put(
+        &home,
+        "message/ses_other/msg_o.json",
+        r#"{"id":"msg_o","role":"user","time":{"created":1780000000000}}"#,
+    );
+    put(&home, "part/msg_o/prt_bad.json", "oops");
+    let full = read(&home, &SessionFilter::default());
+
+    let one = read(&home, &only("ses_legacy"));
+
+    assert_eq!(one.len(), 1);
+    assert_eq!(
+        Some(&one[0]),
+        full.iter().find(|s| s.session.id == "ses_legacy")
+    );
+    assert_eq!(one[0].session.model.as_deref(), Some("model-a"));
+}

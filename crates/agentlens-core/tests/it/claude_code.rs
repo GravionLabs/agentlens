@@ -1285,3 +1285,85 @@ fn a_line_with_invalid_utf8_or_json_is_skipped_and_the_rest_is_read() {
     assert!(se.warnings[0].message.contains("UTF-8"));
     assert!(se.warnings[1].message.contains("invalid JSON"));
 }
+
+// ---- which files a read opens ----
+
+const OLD: &str = "2025-01-01T00:00:00Z";
+
+fn since_2026() -> SessionFilter {
+    SessionFilter {
+        since: Some("2026-01-01T00:00:00Z".parse().unwrap()),
+        ..SessionFilter::default()
+    }
+}
+
+fn read_filtered(home: &TempHome, filter: &SessionFilter) -> Vec<SessionEvents> {
+    let env = home.env();
+    ClaudeCodeAdapter
+        .sessions(&env, filter)
+        .map(|r| r.unwrap())
+        .collect()
+}
+
+#[test]
+fn a_subagent_modified_in_the_period_keeps_an_old_main_transcript() {
+    for subagent in [
+        "main/subagents/agent-1.jsonl",
+        "main/subagents/workflows/run-1/agent-1.jsonl",
+    ] {
+        let home = TempHome::new();
+        let main = home.copy_fixture(
+            "claude_code/main_with_subagent.jsonl",
+            &format!("{SLUG}/main.jsonl"),
+        );
+        home.copy_fixture("claude_code/subagent.jsonl", &format!("{SLUG}/{subagent}"));
+        home.set_modified(&main, OLD);
+
+        let recent = read_filtered(&home, &since_2026());
+
+        assert_eq!(recent, read_all(&home), "{subagent}");
+        assert_eq!(usages(&recent[0]).len(), 3, "{subagent}");
+    }
+}
+
+#[test]
+fn a_session_without_a_file_modified_in_the_period_is_not_parsed() {
+    let home = TempHome::new();
+    let main = home.write(&format!("{SLUG}/old.jsonl"), "not json\n");
+    let sub = home.write(&format!("{SLUG}/old/subagents/agent-1.jsonl"), "not json\n");
+    let run = home.write(
+        &format!("{SLUG}/old/subagents/workflows/run-1/agent-2.jsonl"),
+        "not json\n",
+    );
+    for file in [&main, &sub, &run] {
+        home.set_modified(file, OLD);
+    }
+    assert!(!read_all(&home)[0].warnings.is_empty());
+
+    assert!(read_filtered(&home, &since_2026()).is_empty());
+}
+
+#[test]
+fn a_session_id_gives_the_session_of_a_full_read() {
+    let home = TempHome::new();
+    home.copy_fixture("claude_code/basic.jsonl", &format!("{SLUG}/basic.jsonl"));
+    home.copy_fixture(
+        "claude_code/main_with_subagent.jsonl",
+        &format!("{SLUG}/main.jsonl"),
+    );
+    home.copy_fixture(
+        "claude_code/subagent.jsonl",
+        &format!("{SLUG}/main/subagents/agent-1.jsonl"),
+    );
+    // Without it the scan adds its summary of missing meta files to the first session.
+    home.write(&format!("{SLUG}/main/subagents/agent-1.meta.json"), "{}");
+    let filter = SessionFilter {
+        session: vec!["main".into()],
+        ..SessionFilter::default()
+    };
+
+    let mut full = read_all(&home);
+    full.retain(|s| s.session.id == "main");
+
+    assert_eq!(read_filtered(&home, &filter), full);
+}

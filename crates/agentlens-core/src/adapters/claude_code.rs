@@ -391,11 +391,14 @@ fn discover(projects: &Path, filter: &SessionFilter) -> Result<Vec<SessionFile>,
             {
                 continue;
             }
-            if untouched_since(&path, filter.since) {
-                continue;
-            }
+            // A subagent can write for longer than the period while the main transcript waits:
+            // a session is left out only if none of its transcripts was modified since `since`.
+            let old = untouched_since(&path, filter.since);
             let stem = path.file_stem().map(PathBuf::from).unwrap_or_default();
             let subagents = subagent_files(&slug.join(stem).join("subagents"));
+            if old && subagents.iter().all(|f| untouched_since(f, filter.since)) {
+                continue;
+            }
             out.push(SessionFile { path, subagents });
         }
     }

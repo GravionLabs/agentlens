@@ -44,6 +44,16 @@ impl TempHome {
         )
     }
 
+    /// Sets the modification time of the file at `path` to the RFC 3339 instant `at`.
+    pub fn set_modified(&self, path: &Path, at: &str) {
+        let at: jiff::Timestamp = at.parse().expect("an instant");
+        fs::File::options()
+            .write(true)
+            .open(path)
+            .and_then(|f| f.set_modified(at.into()))
+            .expect("set the modification time");
+    }
+
     pub fn env(&self) -> Env {
         Env::for_home(self.dir.path())
     }

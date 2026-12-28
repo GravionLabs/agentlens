@@ -243,3 +243,81 @@ fn response_parts_of_a_current_client_give_no_warning() {
     assert_eq!(u.len(), 1);
     assert_eq!((u[0].input, u[0].output), (1000, 50));
 }
+
+// ---- which sessions a read gives ----
+
+/// A home with `log` as the only operation log.
+fn home_with_log(log: impl AsRef<[u8]>) -> TempHome {
+    let home = TempHome::new();
+    home.write(
+        &format!("{USER}/globalStorage/emptyWindowChatSessions/a.jsonl"),
+        log,
+    );
+    home
+}
+
+const SNAPSHOT: &str =
+    r#"{"kind":0,"v":{"sessionId":"log","requests":[{"timestamp":1780000000000}]}}"#;
+const APPEND: &str = r#"{"kind":2,"k":["requests"],"v":[{"timestamp":1780000001000}]}"#;
+
+#[test]
+fn a_half_written_last_line_is_left_out() {
+    // Cut off inside the JSON, and inside a two-byte character.
+    for half in [&br#"{"kind":2,"k":["requ"#[..], b"{\"kind\":1,\"v\":\"\xc3"] {
+        let mut log = format!("{SNAPSHOT}\n{APPEND}\n").into_bytes();
+        log.extend_from_slice(half);
+
+        let all = read(&home_with_log(log));
+
+        assert_eq!(all[0].session.id, "log");
+        assert_eq!(all[0].events.len(), 2);
+        assert!(all[0].warnings.is_empty(), "{:?}", all[0].warnings);
+    }
+}
+
+#[test]
+fn a_complete_line_with_invalid_json_gives_a_warning() {
+    let all = read(&home_with_log(format!("{SNAPSHOT}\n{{\"kind\n")));
+
+    assert!(all[0].warnings[0].message.contains("line 2"));
+}
+
+#[test]
+fn a_last_line_without_a_newline_that_is_json_is_read() {
+    let all = read(&home_with_log(format!("{SNAPSHOT}\n{APPEND}")));
+
+    assert_eq!(all[0].events.len(), 2);
+    assert!(all[0].warnings.is_empty());
+}
+
+#[test]
+fn a_log_of_only_a_half_written_line_gives_no_session() {
+    assert!(read(&home_with_log(r#"{"kind":0,"v":{"sess"#)).is_empty());
+}
+
+#[test]
+fn a_session_id_gives_the_session_of_a_full_read() {
+    let home = home_with("session.jsonl", "a.jsonl");
+    home.write(
+        &format!("{USER}/globalStorage/emptyWindowChatSessions/b.jsonl"),
+        format!("{SNAPSHOT}\n"),
+    );
+    let full = read(&home);
+    let filter = SessionFilter {
+        session: vec!["log".into()],
+        ..SessionFilter::default()
+    };
+    let env = home.env();
+
+    let filtered: Vec<_> = VsCodeCopilotAdapter
+        .sessions(&env, &filter)
+        .map(|r| r.unwrap())
+        .filter(|s| filter.matches(s))
+        .collect();
+
+    assert_eq!(filtered.len(), 1);
+    assert_eq!(
+        Some(&filtered[0]),
+        full.iter().find(|s| s.session.id == "log")
+    );
+}
