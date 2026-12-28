@@ -18,6 +18,7 @@ import { trendStat } from "../../ui/stat-cards";
 import { nullsLast } from "../../ui/sort";
 import { Status } from "../../ui/status";
 import { TrendCards } from "../../ui/trend-cards";
+import { type BarRow, StackedBars } from "../../ui/stacked-bars";
 import {
   HxButton,
   HxCell,
@@ -36,6 +37,9 @@ export interface CostView {
   requests: number;
   input: number;
   output: number;
+  /** Only by day, where `input` is the uncached input alone. */
+  cacheRead?: number;
+  cacheWrite?: number;
   cost: number;
   costText: string;
   /** Only computed prices: shown with the estimate colour (the tilde is in `costText`). */
@@ -141,6 +145,24 @@ export function costView(r: CostRow): CostView {
   };
 }
 
+/** A day row with every token class in its own column. */
+export function dayView(r: CostRow): CostView {
+  return { ...costView(r), input: r.input, cacheRead: r.cache_read, cacheWrite: r.cache_write };
+}
+
+/** The bar of one day: its measured (solid) and estimated (hatched) cost, the total as text. */
+export function dayBar(r: CostRow): BarRow {
+  const color = "var(--c-load)";
+  return {
+    label: r.key,
+    total: amount(r),
+    segments: [
+      { label: "measured", value: r.measured_usd, color, estimated: false },
+      { label: "estimated", value: r.estimated_usd, color, estimated: true },
+    ],
+  };
+}
+
 /**
  * A what-if row with the difference computed, so the table can sort it. A row whose requests are
  * all excluded has no prices (`null`, n/a), not a price of zero.
@@ -200,7 +222,7 @@ export function signedUsd(d: number | null, estimated = false): string {
   return `${d < 0 ? "-" : "+"}${usd(Math.abs(d), estimated)}`;
 }
 
-export type By = "model" | "project" | "branch" | "issue" | "session";
+export type By = "model" | "project" | "branch" | "issue" | "session" | "day";
 
 const GROUPS: { id: By; label: string }[] = [
   { id: "model", label: "Model" },
@@ -208,6 +230,7 @@ const GROUPS: { id: By; label: string }[] = [
   { id: "branch", label: "Branch" },
   { id: "issue", label: "Issue" },
   { id: "session", label: "Session" },
+  { id: "day", label: "Day" },
 ];
 
 /** How the core starts the error of a what-if model it cannot price. */
@@ -248,6 +271,7 @@ function amount(r: CostRow): string {
     Term,
     Status,
     TrendCards,
+    StackedBars,
     HxButton,
     HxCell,
     HxChip,
@@ -390,13 +414,20 @@ export class Cost {
   protected readonly views = computed(() => {
     const report = this.answer()?.data.report;
     if (this.by() === "session" && report?.sessions) return report.sessions.map(sessionView);
-    return this.rows().map(this.by() === "model" ? costView : outcomeView);
+    const view = { model: costView, day: dayView }[this.by() as "model" | "day"] ?? outcomeView;
+    return this.rows().map((r) => view(r));
   });
+
+  /** The bars of the grouping by day, in the order of the report: oldest day first. */
+  protected readonly dayBars = computed(() => (this.by() === "day" ? this.rows().map(dayBar) : []));
+
+  /** Commits and pull requests belong to sessions: neither a model nor a day has them. */
+  protected readonly hasOutcomes = computed(() => this.by() !== "model" && this.by() !== "day");
 
   /** The counts leave out sessions of sources without commit data (a mixed row). */
   protected readonly partialOutcome = computed(
     () =>
-      this.by() !== "model" &&
+      this.hasOutcomes() &&
       this.by() !== "session" &&
       (this.rows().some((r) => r.outcome_partial) ||
         this.answer()?.data.report.total.outcome_partial === true),
@@ -414,6 +445,12 @@ export class Cost {
     },
     { field: "requests", header: "Requests", align: "right", sortable: true },
     { field: "input", header: "Input", align: "right", sortable: true },
+    ...(this.by() === "day"
+      ? [
+          { field: "cacheRead", header: "Cache read", align: "right" as const, sortable: true },
+          { field: "cacheWrite", header: "Cache write", align: "right" as const, sortable: true },
+        ]
+      : []),
     { field: "output", header: "Output", align: "right", sortable: true },
     { field: "cost", header: "Cost", align: "right", sortable: true },
     ...(this.rows().some((r) => r.premium_requests > 0)
@@ -422,7 +459,7 @@ export class Cost {
     ...(this.rows().some((r) => r.ai_credits > 0)
       ? [{ field: "credits", header: "AI credits", align: "right" as const, sortable: true }]
       : []),
-    ...(this.by() !== "model"
+    ...(this.hasOutcomes()
       ? [
           { field: "commits", header: "Commits", align: "right" as const, sortable: true },
           {
@@ -449,6 +486,7 @@ export class Cost {
   }
 
   protected readonly usd = usd;
+  protected readonly barValue = (v: number) => usd(v);
   protected readonly credits = credits;
   protected readonly signedUsd = signedUsd;
   protected readonly sort = nullsLast;

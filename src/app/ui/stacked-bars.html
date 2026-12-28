@@ -29,7 +29,7 @@
           stroke-width="0.5"
         >
           <title>
-            {{ r.label }} – {{ s.label }}: {{ s.estimated ? "~" : "" }}{{ fmt(s.value) }} ({{
+            {{ r.label }} – {{ s.label }}: {{ s.estimated ? "~" : "" }}{{ format()(s.value) }} ({{
               s.estimated ? "estimated" : "measured"
             }})
           </title>

@@ -408,6 +408,7 @@ const COST_KEYS: Record<string, (s: DemoSession) => string> = {
   branch: (s) => s.branch,
   issue: (s) => s.issue ?? "(no issue)",
   session: (s) => s.id,
+  day: (s) => s.startedAt.slice(0, 10),
 };
 
 function grouped(key: (s: DemoSession) => string): [string, DemoSession[]][] {
@@ -419,14 +420,36 @@ function grouped(key: (s: DemoSession) => string): [string, DemoSession[]][] {
   return [...groups];
 }
 
+/** Every day from the first one with a session to the demo's "now", also one without a session. */
+function demoDays(): string[] {
+  const first = Math.min(...SESSIONS.map((s) => Date.parse(s.startedAt.slice(0, 10))));
+  const days: string[] = [];
+  for (let at = first; at <= Date.parse(DEMO_NOW); at += 86_400_000) {
+    days.push(new Date(at).toISOString().slice(0, 10));
+  }
+  return days;
+}
+
+/** The day rows as the core lists them: oldest first, a row of zeros for a day without requests. */
+function dayRows(): CostRow[] {
+  const groups = new Map(grouped(COST_KEYS["day"]));
+  return demoDays().map((day) => costRow(day, groups.get(day) ?? [], false));
+}
+
 export function costData(by: unknown, target: unknown, without: unknown): CostData {
   const group = typeof by === "string" && by in COST_KEYS ? by : "model";
-  const outcome = group !== "model";
-  const rows = grouped(COST_KEYS[group]).map(([name, own]) => {
-    const row = costRow(name, own, outcome);
-    return group === "issue" && own[0].issue ? { ...row, issue_source: "branch" as const } : row;
-  });
-  rows.sort((a, b) => b.measured_usd + b.estimated_usd - a.measured_usd - a.estimated_usd);
+  const outcome = group !== "model" && group !== "day";
+  const rows =
+    group === "day"
+      ? dayRows()
+      : grouped(COST_KEYS[group])
+          .map(([name, own]) => {
+            const row = costRow(name, own, outcome);
+            return group === "issue" && own[0].issue
+              ? { ...row, issue_source: "branch" as const }
+              : row;
+          })
+          .sort((a, b) => b.measured_usd + b.estimated_usd - a.measured_usd - a.estimated_usd);
   const items = Array.isArray(without) ? (without as string[]) : [];
   return {
     report: {

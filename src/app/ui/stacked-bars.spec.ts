@@ -30,11 +30,12 @@ const rows: BarRow[] = [
 ];
 
 /** Signal inputs cannot be bound in this JIT setup, so the fields are replaced by plain signals before the first render. */
-function render(data: BarRow[], label?: string): HTMLElement {
+function render(data: BarRow[], label?: string, format?: (value: number) => string): HTMLElement {
   const fixture = TestBed.createComponent(StackedBars);
   const inputs = fixture.componentInstance as unknown as Record<string, unknown>;
   inputs["rows"] = signal(data);
   if (label) inputs["label"] = signal(label);
+  if (format) inputs["format"] = signal(format);
   fixture.detectChanges();
   return fixture.nativeElement as HTMLElement;
 }
@@ -92,6 +93,25 @@ describe("StackedBars", () => {
     const el = render([]);
     expect(el.querySelector("svg")?.getAttribute("aria-label")).toBe("Bar chart");
     expect(el.querySelectorAll("rect[height='16']").length).toBe(0);
+  });
+
+  it("fills the plot with the longest bar below 1 and writes the tooltip with the format", () => {
+    const el = render(
+      [
+        {
+          label: "day",
+          total: "$0.50",
+          segments: [{ label: "measured", value: 0.5, color: "red", estimated: false }],
+        },
+      ],
+      undefined,
+      (v) => `$${v.toFixed(2)}`,
+    );
+    const rect = el.querySelector("rect[height='16']")!;
+    expect(Number(rect.getAttribute("width"))).toBeCloseTo(660, 5);
+    expect(rect.querySelector("title")!.textContent!.trim()).toBe(
+      "day – measured: $0.50 (measured)",
+    );
   });
 
   it("does not divide by zero when every value is zero", () => {
