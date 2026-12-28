@@ -16,7 +16,8 @@ description: "A change here changes the CLI JSON, the MCP results and the applic
       "peak_tokens": 1060,
       "files_written": 0,
       "files_read": 0,
-      "files_measured": false
+      "files_measured": false,
+      "ended_in_period": true
     },
     "points": [
       {

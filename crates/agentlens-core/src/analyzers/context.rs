@@ -119,7 +119,7 @@ pub fn analyze(
 
     for se in sessions {
         let counts = |e: &Event| period.counts(&se.session, e);
-        let session_counts = period.counts_session(se);
+        let session_counts = period.has_counted(se);
         report.sessions += u32::from(session_counts);
         let source = se.session.source;
         // Main-agent requests of the period after each event index.

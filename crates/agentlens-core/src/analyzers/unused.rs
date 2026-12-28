@@ -216,10 +216,7 @@ pub fn analyze(
             .then_with(|| a.name.cmp(&b.name))
     });
     UnusedReport {
-        sessions: sessions
-            .iter()
-            .filter(|se| period.counts_session(se))
-            .count() as u32,
+        sessions: sessions.iter().filter(|se| period.has_counted(se)).count() as u32,
         items,
     }
 }

@@ -56,13 +56,30 @@ export function errorView(t: ToolErrors): ErrorView {
   return { ...t, rate: errorRate(t) };
 }
 
+/** What only a whole session has: `null` (n/a) when the session does not end in the period. */
+type WholeSession = "first_tokens" | "last_tokens" | "peak_tokens" | "near_limit";
+
 /** A growth row with the number of compactions as a sortable value. */
-export interface GrowthView extends SessionGrowth {
+export interface GrowthView extends Omit<SessionGrowth, WholeSession> {
+  first_tokens: number | null;
+  last_tokens: number | null;
+  peak_tokens: number | null;
+  near_limit: boolean | null;
   compactionCount: number;
 }
 
 export function growthView(g: SessionGrowth): GrowthView {
-  return { ...g, compactionCount: g.compactions.length };
+  const view = { ...g, compactionCount: g.compactions.length };
+  if (g.ended_in_period) return view;
+  return {
+    ...view,
+    first_tokens: null,
+    last_tokens: null,
+    peak_tokens: null,
+    near_limit: null,
+    files_written: null,
+    files_read: null,
+  };
 }
 
 /** A relation of the call graph with its token total and its cost as sortable values. */

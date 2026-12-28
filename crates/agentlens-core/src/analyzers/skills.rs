@@ -330,7 +330,7 @@ fn traced(
     let mut session_contexts: Vec<SessionContext> = Vec::new();
     for (si, se) in sessions.iter().enumerate() {
         let counts = |e: &Event| period.counts(&se.session, e);
-        let session_counts = period.counts_session(se);
+        let session_counts = period.has_counted(se);
         report.sessions += u32::from(session_counts);
         let (mut session_requests, mut session_context) = (0u64, 0u64);
         let mut has_listing = false;
@@ -754,7 +754,7 @@ fn baseline(
     for (si, se) in sessions
         .iter()
         .enumerate()
-        .filter(|(_, se)| period.counts_session(se))
+        .filter(|(_, se)| period.has_counted(se))
     {
         let visible = entries.iter().find(|entry| {
             entry.locations.iter().any(|loc| {

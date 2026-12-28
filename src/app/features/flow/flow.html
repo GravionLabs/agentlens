@@ -81,7 +81,7 @@
               }}</span>
             </ng-template>
             <ng-template hxCell="near_limit" let-value="value">{{
-              value ? "yes" : ""
+              value === null ? "n/a" : value ? "yes" : ""
             }}</ng-template>
             <ng-template hxCell="files_written" let-row>
               <span [class.est]="row.files_written !== null && !row.files_measured">{{

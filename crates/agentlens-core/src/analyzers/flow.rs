@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use crate::adapter::Period;
 use crate::model::{Event, EventKind, SessionEvents, Source, ToolStatus};
 use crate::prices::PriceTable;
 
@@ -53,6 +54,9 @@ pub struct SessionGrowth {
     /// a lower bound.
     #[serde(default)]
     pub files_measured: bool,
+    /// Whether the session ends in the period, so that its context sizes, limit and files belong to
+    /// it. They are those of the whole session either way.
+    pub ended_in_period: bool,
 }
 
 /// The distinct files of a session, counted by full path.
@@ -130,22 +134,38 @@ pub struct GrowthReport {
 /// The context growth per session; `table` holds the context windows of the models. A model
 /// without a window and without a compaction is never near the limit.
 pub fn growth(sessions: &[SessionEvents], table: &PriceTable) -> GrowthReport {
+    growth_in(sessions, &Period::default(), table)
+}
+
+/// [`growth`] for `period`: requests and compactions count by their own time, the other values are
+/// those of the whole session. A session without a main-agent request before the end of the period
+/// has no row.
+pub fn growth_in(sessions: &[SessionEvents], period: &Period, table: &PriceTable) -> GrowthReport {
     let mut out: Vec<SessionGrowth> = Vec::new();
+    // The largest size at which each model was compacted, over the whole sessions.
+    let mut observed: BTreeMap<String, u64> = Default::default();
     for se in sessions {
         let mut sizes = Vec::new();
         let mut compactions = Vec::new();
+        let mut largest_compaction = None;
+        let (mut read, mut requests) = (0u64, 0u64);
         let mut model = se.session.model.clone();
         for e in &se.events {
             match &e.kind {
                 EventKind::Usage(u) if !u.subagent => {
                     sizes.push(u.total_input());
+                    read += u64::from(period.reads(&se.session, e));
+                    requests += u64::from(period.counts(&se.session, e));
                     if model.is_none() {
                         model = u.model.clone();
                     }
                 }
                 EventKind::Compaction => {
                     if let Some(last) = sizes.last() {
-                        compactions.push(*last);
+                        largest_compaction = largest_compaction.max(Some(*last));
+                        if period.counts(&se.session, e) {
+                            compactions.push(*last);
+                        }
                     }
                 }
                 _ => {}
@@ -154,6 +174,13 @@ pub fn growth(sessions: &[SessionEvents], table: &PriceTable) -> GrowthReport {
         let (Some(first), Some(last)) = (sizes.first(), sizes.last()) else {
             continue;
         };
+        if let (Some(m), Some(c)) = (&model, largest_compaction) {
+            let e = observed.entry(m.clone()).or_default();
+            *e = (*e).max(c);
+        }
+        if read == 0 {
+            continue;
+        }
         let peak = sizes.iter().copied().max().unwrap_or(0);
         let window = window_for(table, model.as_deref(), peak);
         let touched = files(se);
@@ -166,7 +193,8 @@ pub fn growth(sessions: &[SessionEvents], table: &PriceTable) -> GrowthReport {
             session: se.session.id.clone(),
             project: se.session.project_dir.clone(),
             model,
-            requests: sizes.len() as u64,
+            requests,
+            ended_in_period: period.ends_in(&se.session),
             first_tokens: *first,
             last_tokens: *last,
             peak_tokens: peak,
@@ -177,13 +205,6 @@ pub fn growth(sessions: &[SessionEvents], table: &PriceTable) -> GrowthReport {
     }
     // Without a fitting documented window, compare with the largest size at
     // which this model was compacted.
-    let mut observed: BTreeMap<String, u64> = Default::default();
-    for g in &out {
-        if let (Some(m), Some(c)) = (&g.model, g.compactions.iter().max()) {
-            let e = observed.entry(m.clone()).or_default();
-            *e = (*e).max(*c);
-        }
-    }
     for g in out.iter_mut().filter(|g| g.window.is_none()) {
         if let Some(limit) = g.model.as_ref().and_then(|m| observed.get(m)).copied() {
             g.window = Some(limit);
@@ -304,14 +325,24 @@ pub(crate) fn retry_loops(events: &[Event]) -> Vec<LoopSpan> {
 }
 
 pub fn errors(sessions: &[SessionEvents]) -> ErrorReport {
+    errors_in(sessions, &Period::default())
+}
+
+/// [`errors`] of the calls made in `period`. A retry loop counts when the call that completes it is
+/// made in the period; its calls and errors are all up to the end of the period.
+pub fn errors_in(sessions: &[SessionEvents], period: &Period) -> ErrorReport {
+    let sessions = period.up_to_end(sessions);
     let mut tools: BTreeMap<(Source, String), ToolErrors> = BTreeMap::new();
     let mut loops = Vec::new();
-    for se in sessions {
+    for se in sessions.iter() {
         let source = se.session.source;
         for e in &se.events {
             let EventKind::ToolCall(c) = &e.kind else {
                 continue;
             };
+            if !period.counts(&se.session, e) {
+                continue;
+            }
             let t = tools
                 .entry((source, c.name.clone()))
                 .or_insert_with(|| ToolErrors {
@@ -330,6 +361,9 @@ pub fn errors(sessions: &[SessionEvents]) -> ErrorReport {
             }
         }
         for span in retry_loops(&se.events) {
+            if !period.counts(&se.session, &se.events[span.completed]) {
+                continue;
+            }
             if let Some(t) = tools.get_mut(&(source, span.tool.clone())) {
                 t.loops += 1;
             }
@@ -392,13 +426,29 @@ pub struct HooksReport {
 }
 
 pub fn hooks(sessions: &[SessionEvents]) -> HooksReport {
+    hooks_in(sessions, &Period::default())
+}
+
+/// [`hooks`] of the runs and prompts in `period`. A source is unavailable if its sessions record
+/// neither at any time up to the end of the period.
+pub fn hooks_in(sessions: &[SessionEvents], period: &Period) -> HooksReport {
+    let sessions = period.up_to_end(sessions);
+    let mut records: BTreeSet<Source> = BTreeSet::new();
     let mut hooks: BTreeMap<(Source, String), HookStats> = BTreeMap::new();
     let mut perms: BTreeMap<Source, PermissionStats> = BTreeMap::new();
     let mut session_count: BTreeMap<Source, u32> = BTreeMap::new();
-    for se in sessions {
+    for se in sessions.iter() {
         let source = se.session.source;
-        *session_count.entry(source).or_default() += 1;
+        if period.has_counted(se) {
+            *session_count.entry(source).or_default() += 1;
+        }
         for e in &se.events {
+            if matches!(e.kind, EventKind::Hook(_) | EventKind::PermissionPrompt(_)) {
+                records.insert(source);
+            }
+            if !period.counts(&se.session, e) {
+                continue;
+            }
             match &e.kind {
                 EventKind::Hook(h) => {
                     let st = hooks
@@ -438,7 +488,7 @@ pub fn hooks(sessions: &[SessionEvents]) -> HooksReport {
     }
     let unavailable = session_count
         .into_iter()
-        .filter(|(s, _)| !perms.contains_key(s) && !hooks.keys().any(|(hs, _)| hs == s))
+        .filter(|(s, _)| !records.contains(s))
         .collect();
     let mut hooks: Vec<HookStats> = hooks.into_values().collect();
     hooks.sort_by(|a, b| {

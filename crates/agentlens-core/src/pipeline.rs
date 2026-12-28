@@ -39,6 +39,16 @@ pub struct SourceScan {
     pub errors: Vec<String>,
 }
 
+/// What one session adds to the sessions and the events of its source: only what the period counts.
+pub(crate) fn source_counts(period: &Period, se: &SessionEvents) -> (u64, u64) {
+    let events = se
+        .events
+        .iter()
+        .filter(|e| period.counts(&se.session, e))
+        .count();
+    (u64::from(period.has_counted(se)), events as u64)
+}
+
 /// Counts what every selected adapter finds (all adapters if `only` is empty).
 pub fn scan_sources(
     registry: &Registry,
@@ -60,15 +70,17 @@ pub fn scan_sources(
             };
             if scan.detection.found {
                 let mut resolver = WorktreeResolver::new();
+                let period = filter.period();
                 for r in a.sessions(env, filter) {
                     match r {
                         Ok(mut se) => {
                             resolver.apply(&mut se.session);
-                            if !filter.matches(&se.session) {
+                            if !filter.matches_events(&se) {
                                 continue;
                             }
-                            scan.sessions += 1;
-                            scan.events += se.events.len() as u64;
+                            let (sessions, events) = source_counts(&period, &se);
+                            scan.sessions += sessions;
+                            scan.events += events;
                             scan.warnings += se.warnings.len() as u64;
                         }
                         Err(e) => scan.errors.push(e.to_string()),
@@ -363,9 +375,8 @@ pub struct FlowRun {
     pub errors: Vec<String>,
 }
 
-/// Reads the sessions and analyzes how they unfold.
 /// The `--role` filter: keeps the sessions that started at least one run of one of `roles`, with all
-/// their requests. No roles keeps everything; a session without runs never matches.
+/// their requests (the analysis counts those of the period). No roles keeps everything; a session without runs never matches.
 pub fn retain_roles(sessions: &mut Vec<SessionEvents>, roles: &[String]) {
     let roles: Vec<&str> = roles
         .iter()
@@ -381,6 +392,7 @@ pub fn retain_roles(sessions: &mut Vec<SessionEvents>, roles: &[String]) {
     });
 }
 
+/// Reads the sessions with an event in the period and analyzes how they unfold in it.
 pub fn flow_run(
     registry: &Registry,
     env: &Env,
@@ -391,18 +403,19 @@ pub fn flow_run(
 ) -> FlowRun {
     let mut sessions: Vec<SessionEvents> = Vec::new();
     let mut errors = Vec::new();
-    for r in registry.sessions(env, filter, only) {
+    for r in registry.sessions_with_events(env, filter, only) {
         match r {
             Ok(se) => sessions.push(se),
             Err(e) => errors.push(e.to_string()),
         }
     }
     retain_roles(&mut sessions, roles);
+    let period = filter.period();
     FlowRun {
-        growth: flow::growth(&sessions, prices),
-        tool_errors: flow::errors(&sessions),
-        hooks: flow::hooks(&sessions),
-        calls: crate::analyzers::calls::call_graph(&sessions, prices),
+        growth: flow::growth_in(&sessions, &period, prices),
+        tool_errors: flow::errors_in(&sessions, &period),
+        hooks: flow::hooks_in(&sessions, &period),
+        calls: crate::analyzers::calls::call_graph_in(&sessions, &period, prices),
         warnings: sessions.iter().map(|s| s.warnings.len() as u64).sum(),
         errors,
     }
@@ -482,7 +495,8 @@ pub struct ResourceRun {
     pub errors: Vec<String>,
 }
 
-/// Reads the sessions and the resource samples and aggregates the samples of the selected sessions.
+/// Reads the sessions and the resource samples and aggregates the samples taken in the period. A
+/// session is in the report if it has an event or a sample in the period.
 ///
 /// Every session of every source is read and the selection applied afterwards: a sample can only be
 /// tied to a session among all of them (see [`poimen::read_samples`]). The warnings are those of the
@@ -500,8 +514,21 @@ pub fn resource_run(
     let (mut sessions, errors) = read_sessions(registry, env, &SessionFilter::default(), &[]);
     let all: Vec<_> = sessions.iter().map(|s| s.session.clone()).collect();
     let samples = poimen::read_samples(env, &all);
+    let period = filter.period();
+    let samples_in_period: Vec<_> = samples
+        .samples
+        .into_iter()
+        .filter(|s| period.contains(s.at))
+        .collect();
+    let sampled: BTreeSet<(Source, &str)> = samples_in_period
+        .iter()
+        .map(|s| (s.source, s.session_id.as_str()))
+        .collect();
     sessions.retain(|se| {
-        (only.is_empty() || only.contains(&se.session.source)) && filter.matches(&se.session)
+        (only.is_empty() || only.contains(&se.session.source))
+            && filter.matches_id_and_project(&se.session)
+            && (period.has_counted(se)
+                || sampled.contains(&(se.session.source, se.session.id.as_str())))
     });
     retain_roles(&mut sessions, roles);
     ResourceRun {
@@ -510,7 +537,7 @@ pub fn resource_run(
             .map(|s| s.warnings.len() as u64)
             .sum::<u64>()
             + samples.warnings.len() as u64,
-        report: resources::analyze(&sessions, &samples.samples, group, top),
+        report: resources::analyze(&sessions, &samples_in_period, group, top),
         errors,
     }
 }
@@ -534,7 +561,7 @@ pub fn efficiency_run(
 ) -> EfficiencyRun {
     let mut sessions: Vec<SessionEvents> = Vec::new();
     let mut errors = Vec::new();
-    for r in registry.sessions(env, filter, only) {
+    for r in registry.sessions_with_events(env, filter, only) {
         match r {
             Ok(se) => sessions.push(se),
             Err(e) => errors.push(e.to_string()),
@@ -543,7 +570,7 @@ pub fn efficiency_run(
     retain_roles(&mut sessions, roles);
     EfficiencyRun {
         warnings: sessions.iter().map(|s| s.warnings.len() as u64).sum(),
-        report: efficiency::analyze(&sessions, prices, by),
+        report: efficiency::analyze_in(&sessions, &filter.period(), prices, by),
         errors,
     }
 }
@@ -566,7 +593,7 @@ pub fn compare_run(
 ) -> CompareRun {
     let mut sessions: Vec<SessionEvents> = Vec::new();
     let mut errors = Vec::new();
-    for r in registry.sessions(env, filter, only) {
+    for r in registry.sessions_with_events(env, filter, only) {
         match r {
             Ok(se) => sessions.push(se),
             Err(e) => errors.push(e.to_string()),
@@ -579,7 +606,9 @@ pub fn compare_run(
         .collect();
     let projects: Vec<PathBuf> = projects.into_iter().collect();
     let inventory = inventory::scan(&inventory::locations(env, &projects), estimator);
-    // The skill analysis per source: baseline, load and carry depend on the client.
+    // The skill analysis per source: baseline, load and carry depend on the client. It reads each
+    // session up to the end of the period, and the overhead of the period's requests and loads counts.
+    let period = filter.period();
     let mut skill_overhead = std::collections::BTreeMap::new();
     for source in sessions
         .iter()
@@ -591,19 +620,14 @@ pub fn compare_run(
             .filter(|s| s.session.source == source)
             .cloned()
             .collect();
-        let report = skills::analyze(&inventory, &of_source, estimator);
-        skill_overhead.insert(
-            source,
-            report
-                .skills
-                .iter()
-                .map(|s| s.overhead_tokens())
-                .sum::<u64>(),
-        );
+        let of_source = period.up_to_end(&of_source);
+        let report = skills::analyze_in(&inventory, &of_source, &period, estimator, &TimeZone::UTC);
+        let overhead: u64 = report.skills.iter().map(|s| s.overhead_tokens()).sum();
+        skill_overhead.insert(source, overhead);
     }
     CompareRun {
         warnings: sessions.iter().map(|s| s.warnings.len() as u64).sum(),
-        report: compare::analyze(&sessions, &skill_overhead),
+        report: compare::analyze_in(&sessions, &period, &skill_overhead),
         errors,
     }
 }
@@ -617,16 +641,16 @@ pub fn session_list(
 ) -> (Vec<SessionSummary>, Vec<String>) {
     let mut sessions = Vec::new();
     let mut errors = Vec::new();
-    for r in registry.sessions(env, filter, only) {
+    for r in registry.sessions_with_events(env, filter, only) {
         match r {
             Ok(se) => sessions.push(se),
             Err(e) => errors.push(e.to_string()),
         }
     }
-    (timeline::list(&sessions), errors)
+    (timeline::list_in(&sessions, &filter.period()), errors)
 }
 
-/// The timeline of one session, or `None` if it is not found.
+/// The complete timeline of one session, or `None` if it is not found among those of the period.
 pub fn session_timeline(
     registry: &Registry,
     env: &Env,
@@ -636,7 +660,7 @@ pub fn session_timeline(
     prices: &crate::prices::PriceTable,
 ) -> Option<Timeline> {
     registry
-        .sessions(env, filter, &[source])
+        .sessions_with_events(env, filter, &[source])
         .filter_map(Result::ok)
         .find(|s| s.session.id == id && s.session.source == source)
         .map(|s| timeline::timeline(&s, prices))
@@ -653,7 +677,7 @@ pub fn session_call_tree(
     prices: &crate::prices::PriceTable,
 ) -> Result<crate::analyzers::calls::CallTree, String> {
     let mut found: Vec<_> = registry
-        .sessions(env, filter, only)
+        .sessions_with_events(env, filter, only)
         .filter_map(Result::ok)
         .filter(|s| s.session.id == id)
         .collect();

@@ -61,7 +61,7 @@ pub struct Period {
 }
 
 impl Period {
-    fn contains(&self, at: Timestamp) -> bool {
+    pub(crate) fn contains(&self, at: Timestamp) -> bool {
         self.since.is_none_or(|since| at >= since) && self.until.is_none_or(|until| at < until)
     }
 
@@ -88,8 +88,18 @@ impl Period {
 
     /// `true` if the session is part of a session count: it has an event that counts. Without a bound
     /// every session is, also one without events.
-    pub fn counts_session(&self, se: &SessionEvents) -> bool {
-        *self == Period::default() || se.events.iter().any(|e| self.counts(&se.session, e))
+    pub fn has_counted(&self, se: &SessionEvents) -> bool {
+        (self.since.is_none() && self.until.is_none())
+            || se.events.iter().any(|e| self.counts(&se.session, e))
+    }
+
+    /// `true` if the event lies before `until`: it is counted or context. Nothing later is read.
+    pub fn reads(&self, session: &Session, event: &Event) -> bool {
+        let before_end = Period {
+            since: None,
+            until: self.until,
+        };
+        before_end.counts(session, event)
     }
 
     /// The sessions without their events at or after `until`, for an analysis whose figures depend on
@@ -98,16 +108,12 @@ impl Period {
         if self.until.is_none() {
             return Cow::Borrowed(sessions);
         }
-        let before_end = Period {
-            since: None,
-            until: self.until,
-        };
         let cut = |se: &SessionEvents| SessionEvents {
             session: se.session.clone(),
             events: se
                 .events
                 .iter()
-                .filter(|e| before_end.counts(&se.session, e))
+                .filter(|e| self.reads(&se.session, e))
                 .cloned()
                 .collect(),
             warnings: se.warnings.clone(),
@@ -159,7 +165,7 @@ impl SessionFilter {
         self.matches_id_and_project(&se.session) && self.period().selects(se)
     }
 
-    fn matches_id_and_project(&self, session: &Session) -> bool {
+    pub(crate) fn matches_id_and_project(&self, session: &Session) -> bool {
         if !self.session.is_empty() && !self.session.contains(&session.id) {
             return false;
         }

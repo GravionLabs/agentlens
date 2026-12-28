@@ -620,7 +620,11 @@ pub fn roles(rows: &[RoleRow]) -> Result<String, CsvError> {
                 r.cost_measured.to_string(),
                 r.unpriced_requests.to_string(),
                 r.models.join(";"),
-                r.first_request_context.count.to_string(),
+                // No first request in the period: empty, not 0.
+                Some(r.first_request_context)
+                    .filter(|c| c.count > 0 || c.measured)
+                    .map(|c| c.count.to_string())
+                    .unwrap_or_default(),
                 r.uncached_after_first.count.to_string(),
                 r.first_request_context.measured.to_string(),
                 r.hit_rate.map(|h| format!("{h:.6}")).unwrap_or_default(),
@@ -698,7 +702,8 @@ pub fn hooks(hooks: &[HookStats]) -> Result<String, CsvError> {
     write(&header, rows)
 }
 
-/// `flow --section growth`.
+/// `flow --section growth`. A session that does not end in the period (`ended_in_period`) has no
+/// context sizes, near-limit mark or files: they are not of the period.
 pub fn growth(growth: &[SessionGrowth]) -> Result<String, CsvError> {
     let header = [
         "source",
@@ -715,32 +720,33 @@ pub fn growth(growth: &[SessionGrowth]) -> Result<String, CsvError> {
         "files_written",
         "files_read",
         "files_measured",
+        "ended_in_period",
     ];
     let rows = growth
         .iter()
         .map(|g| {
+            let whole = |v: Option<String>| v.filter(|_| g.ended_in_period).unwrap_or_default();
             vec![
                 g.source.id().to_owned(),
                 g.session.clone(),
                 project(&g.project),
                 g.model.clone().unwrap_or_default(),
                 g.requests.to_string(),
-                g.first_tokens.to_string(),
-                g.last_tokens.to_string(),
-                g.peak_tokens.to_string(),
+                whole(Some(g.first_tokens.to_string())),
+                whole(Some(g.last_tokens.to_string())),
+                whole(Some(g.peak_tokens.to_string())),
                 g.compactions.len().to_string(),
                 g.compactions
                     .iter()
                     .map(u64::to_string)
                     .collect::<Vec<_>>()
                     .join(" "),
-                g.near_limit.to_string(),
+                whole(Some(g.near_limit.to_string())),
                 // Empty for a source that does not record files: no data, not 0.
-                g.files_written.map(|v| v.to_string()).unwrap_or_default(),
-                g.files_read.map(|v| v.to_string()).unwrap_or_default(),
-                g.files_written
-                    .map(|_| g.files_measured.to_string())
-                    .unwrap_or_default(),
+                whole(g.files_written.map(|v| v.to_string())),
+                whole(g.files_read.map(|v| v.to_string())),
+                whole(g.files_written.map(|_| g.files_measured.to_string())),
+                g.ended_in_period.to_string(),
             ]
         })
         .collect();
