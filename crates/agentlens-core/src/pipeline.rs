@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use jiff::{Timestamp, tz::TimeZone};
 
-use crate::adapter::{Detection, Registry, SessionFilter};
+use crate::adapter::{Detection, Period, Registry, SessionFilter, SessionIter};
 use crate::adapters::poimen;
 use crate::analyzers::advice::{self, AdviceReport};
 use crate::analyzers::compare::{self, CompareReport};
@@ -104,7 +104,7 @@ pub struct AdviceRun {
     pub errors: Vec<String>,
 }
 
-/// The findings about the skills of the selected sessions: what to change to save tokens, ranked by
+/// The findings about the skills and requests of the period: what to change to save tokens, ranked by
 /// what each would have saved, priced with `prices`.
 pub fn advice_run(
     registry: &Registry,
@@ -114,20 +114,24 @@ pub fn advice_run(
     estimator: &dyn TokenEstimator,
     prices: &crate::prices::PriceTable,
 ) -> AdviceRun {
-    let (sessions, errors) = read_sessions(registry, env, filter, only);
-    advice_run_from(env, &sessions, errors, estimator, prices)
+    let (sessions, errors) = read_sessions_with_events(registry, env, filter, only);
+    let period = filter.period();
+    advice_run_from(env, &sessions, &period, errors, estimator, prices)
 }
 
 /// Like [`advice_run`] on sessions that are read already (the windows of a check read once).
+/// [`Period::default`] counts them whole.
 pub fn advice_run_from(
     env: &Env,
     sessions: &[SessionEvents],
+    period: &Period,
     errors: Vec<String>,
     estimator: &dyn TokenEstimator,
     prices: &crate::prices::PriceTable,
 ) -> AdviceRun {
+    let sessions: &[SessionEvents] = &period.up_to_end(sessions);
     // Advice holds no figure per day, so the zone does not matter.
-    let run = skill_run_from(env, sessions, errors, estimator, &TimeZone::UTC);
+    let run = skill_run_from(env, sessions, period, errors, estimator, &TimeZone::UTC);
     let catalog = catalog::scan(env, &run.projects, estimator);
     let references = references::scan(
         env,
@@ -137,18 +141,18 @@ pub fn advice_run_from(
         &catalog,
     );
     let instructions = instructions::scan(env, &run.projects, estimator);
-    let context_report = context::analyze(sessions, &instructions.files, estimator);
-    let mcp = advice::mcp_servers(&context_report, sessions);
-    let context_saving = advice::context_saving(sessions, prices);
-    let retries = advice::retry_saving(sessions, prices);
-    let model_mix = advice::model_mix_saving(sessions, prices);
-    let hygiene = advice::hygiene_saving(sessions, prices);
-    let delegation = advice::delegation_use(sessions);
-    let no_outcome = advice::no_outcome_use(sessions);
-    let cache_expiry = advice::cache_expiry_use(sessions, prices);
-    let stuck = advice::stuck_use(sessions);
-    let pricing = advice::Pricing::from_sessions(sessions, prices);
-    let (period_cost_usd, weighted_tokens) = advice::period_totals(sessions, prices);
+    let context_report = context::analyze(sessions, period, &instructions.files, estimator);
+    let mcp = advice::mcp_servers(&context_report, sessions, period);
+    let context_saving = advice::context_saving(sessions, period, prices);
+    let retries = advice::retry_saving(sessions, period, prices);
+    let model_mix = advice::model_mix_saving(sessions, period, prices);
+    let hygiene = advice::hygiene_saving(sessions, period, prices);
+    let delegation = advice::delegation_use(sessions, period);
+    let no_outcome = advice::no_outcome_use(sessions, period);
+    let cache_expiry = advice::cache_expiry_use(sessions, period, prices);
+    let stuck = advice::stuck_use(sessions, period);
+    let pricing = advice::Pricing::from_sessions(sessions, period, prices);
+    let (period_cost_usd, weighted_tokens) = advice::period_totals(sessions, period, prices);
     AdviceRun {
         skills: run.inventory.skills.clone(),
         period_cost_usd,
@@ -173,18 +177,18 @@ pub fn advice_run_from(
     }
 }
 
-/// The installed skills that were neither loaded nor used through their files.
+/// The installed skills that were unused in the period ([`skills::SkillStats::is_unused`]).
 fn idle_skills(report: &SkillReport) -> Vec<&str> {
     report
         .skills
         .iter()
-        .filter(|s| s.in_inventory && s.invocations == 0 && s.file_uses == 0)
+        .filter(|s| s.in_inventory && s.is_unused())
         .map(|s| s.name.as_str())
         .collect()
 }
 
-/// Reads the sessions, inventories the skills (user level plus the projects the
-/// sessions ran in) and analyzes them.
+/// Reads the sessions with an event in the period, inventories the skills (user level plus the projects
+/// the sessions ran in) and analyzes what they did in the period.
 pub fn skill_run(
     registry: &Registry,
     env: &Env,
@@ -193,8 +197,10 @@ pub fn skill_run(
     estimator: &dyn TokenEstimator,
     tz: &TimeZone,
 ) -> SkillRun {
-    let (sessions, errors) = read_sessions(registry, env, filter, only);
-    skill_run_from(env, &sessions, errors, estimator, tz)
+    let (sessions, errors) = read_sessions_with_events(registry, env, filter, only);
+    let period = filter.period();
+    let sessions = period.up_to_end(&sessions);
+    skill_run_from(env, &sessions, &period, errors, estimator, tz)
 }
 
 /// Reads the sessions of the selected sources once, with the errors of those that could not be read.
@@ -204,9 +210,24 @@ pub fn read_sessions(
     filter: &SessionFilter,
     only: &[Source],
 ) -> (Vec<SessionEvents>, Vec<String>) {
+    split_errors(registry.sessions(env, filter, only))
+}
+
+/// Like [`read_sessions`], but the period selects events: every session with an event in it, whole
+/// ([`SessionFilter::matches_events`]).
+fn read_sessions_with_events(
+    registry: &Registry,
+    env: &Env,
+    filter: &SessionFilter,
+    only: &[Source],
+) -> (Vec<SessionEvents>, Vec<String>) {
+    split_errors(registry.sessions_with_events(env, filter, only))
+}
+
+fn split_errors(read: SessionIter) -> (Vec<SessionEvents>, Vec<String>) {
     let mut sessions: Vec<SessionEvents> = Vec::new();
     let mut errors = Vec::new();
-    for r in registry.sessions(env, filter, only) {
+    for r in read {
         match r {
             Ok(se) => sessions.push(se),
             Err(e) => errors.push(e.to_string()),
@@ -215,9 +236,11 @@ pub fn read_sessions(
     (sessions, errors)
 }
 
+/// `sessions` hold no event at or after the end of `period` ([`Period::up_to_end`]).
 fn skill_run_from(
     env: &Env,
     sessions: &[SessionEvents],
+    period: &Period,
     errors: Vec<String>,
     estimator: &dyn TokenEstimator,
     tz: &TimeZone,
@@ -229,7 +252,7 @@ fn skill_run_from(
         .collect();
     let projects: Vec<PathBuf> = projects.into_iter().collect();
     let inventory = inventory::scan(&inventory::locations(env, &projects), estimator);
-    let report = skills::analyze_in(&inventory, sessions, estimator, tz);
+    let report = skills::analyze_in(&inventory, sessions, period, estimator, tz);
     SkillRun {
         report,
         inventory,
@@ -246,7 +269,7 @@ pub struct ContextRun {
     pub errors: Vec<String>,
 }
 
-/// Reads the sessions and analyzes the static context of their requests.
+/// Reads the sessions with an event in the period and analyzes the static context of its requests.
 pub fn context_run(
     registry: &Registry,
     env: &Env,
@@ -254,14 +277,9 @@ pub fn context_run(
     only: &[Source],
     estimator: &dyn TokenEstimator,
 ) -> ContextRun {
-    let mut sessions: Vec<SessionEvents> = Vec::new();
-    let mut errors = Vec::new();
-    for r in registry.sessions(env, filter, only) {
-        match r {
-            Ok(se) => sessions.push(se),
-            Err(e) => errors.push(e.to_string()),
-        }
-    }
+    let (sessions, errors) = read_sessions_with_events(registry, env, filter, only);
+    let period = filter.period();
+    let sessions = period.up_to_end(&sessions);
     let projects: BTreeSet<PathBuf> = sessions
         .iter()
         .filter_map(|s| s.session.project_dir.clone())
@@ -274,7 +292,7 @@ pub fn context_run(
             .map(|s| s.warnings.len() as u64)
             .sum::<u64>()
             + instructions.warnings.len() as u64,
-        report: context::analyze(&sessions, &instructions.files, estimator),
+        report: context::analyze(&sessions, &period, &instructions.files, estimator),
         errors,
     }
 }
@@ -286,7 +304,7 @@ pub struct UnusedRun {
     pub errors: Vec<String>,
 }
 
-/// Which skills, agents and MCP servers were used in the selected sessions.
+/// Which skills, agents and MCP servers were used in the period.
 pub fn unused_run(
     registry: &Registry,
     env: &Env,
@@ -294,14 +312,9 @@ pub fn unused_run(
     only: &[Source],
     estimator: &dyn TokenEstimator,
 ) -> UnusedRun {
-    let mut sessions: Vec<SessionEvents> = Vec::new();
-    let mut errors = Vec::new();
-    for r in registry.sessions(env, filter, only) {
-        match r {
-            Ok(se) => sessions.push(se),
-            Err(e) => errors.push(e.to_string()),
-        }
-    }
+    let (sessions, errors) = read_sessions_with_events(registry, env, filter, only);
+    let period = filter.period();
+    let sessions = period.up_to_end(&sessions);
     let projects: BTreeSet<PathBuf> = sessions
         .iter()
         .filter_map(|s| s.session.project_dir.clone())
@@ -310,8 +323,9 @@ pub fn unused_run(
     let inventory = inventory::scan(&inventory::locations(env, &projects), estimator);
     let instructions = instructions::scan(env, &projects, estimator);
     let catalog = catalog::scan(env, &projects, estimator);
-    let skill_report = skills::analyze(&inventory, &sessions, estimator);
-    let context_report = context::analyze(&sessions, &instructions.files, estimator);
+    let skill_report =
+        skills::analyze_in(&inventory, &sessions, &period, estimator, &TimeZone::UTC);
+    let context_report = context::analyze(&sessions, &period, &instructions.files, estimator);
     let warnings = sessions
         .iter()
         .map(|s| s.warnings.len() as u64)
@@ -331,6 +345,7 @@ pub fn unused_run(
             &catalog,
             &context_report,
             &sessions,
+            &period,
             &references,
         ),
         warnings,

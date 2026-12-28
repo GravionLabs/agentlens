@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
+use crate::adapter::Period;
 use crate::model::{EventKind, SessionEvents, Source, Usage};
 use crate::prices::PriceTable;
 use crate::tokens::Tokens;
@@ -349,41 +350,19 @@ fn roles(sessions: &[SessionEvents], prices: &PriceTable) -> Vec<RoleRow> {
     rows
 }
 
-pub fn analyze(sessions: &[SessionEvents], prices: &PriceTable, by: CacheBy) -> EfficiencyReport {
-    let mut rows: BTreeMap<(Source, String), CacheRow> = BTreeMap::new();
+/// The requests of `period` and the part of them that subagents made, per source.
+pub fn subagent_shares(
+    sessions: &[SessionEvents],
+    period: &Period,
+    prices: &PriceTable,
+) -> Vec<SubagentShare> {
     let mut shares: BTreeMap<Source, SubagentShare> = BTreeMap::new();
     for se in sessions {
         let source = se.session.source;
-        let key = match by {
-            CacheBy::Session => se.session.id.clone(),
-            CacheBy::Project => se
-                .session
-                .project_dir
-                .as_ref()
-                .map(|p| p.display().to_string())
-                .unwrap_or_else(|| NO_PROJECT.into()),
-            CacheBy::Source => source.id().to_owned(),
-        };
-        for e in &se.events {
+        for e in se.events.iter().filter(|e| period.counts(&se.session, e)) {
             let EventKind::Usage(u) = &e.kind else {
                 continue;
             };
-            let row = rows
-                .entry((source, key.clone()))
-                .or_insert_with(|| CacheRow {
-                    key: key.clone(),
-                    source,
-                    requests: 0,
-                    input: 0,
-                    cache_read: 0,
-                    cache_write: 0,
-                    hit_rate: None,
-                });
-            row.requests += 1;
-            row.input += u.input;
-            row.cache_read += u.cache_read;
-            row.cache_write += u.cache_write;
-
             let share = shares.entry(source).or_insert_with(|| SubagentShare {
                 source,
                 requests: 0,
@@ -416,6 +395,44 @@ pub fn analyze(sessions: &[SessionEvents], prices: &PriceTable, by: CacheBy) -> 
             }
         }
     }
+    shares.into_values().collect()
+}
+
+pub fn analyze(sessions: &[SessionEvents], prices: &PriceTable, by: CacheBy) -> EfficiencyReport {
+    let mut rows: BTreeMap<(Source, String), CacheRow> = BTreeMap::new();
+    for se in sessions {
+        let source = se.session.source;
+        let key = match by {
+            CacheBy::Session => se.session.id.clone(),
+            CacheBy::Project => se
+                .session
+                .project_dir
+                .as_ref()
+                .map(|p| p.display().to_string())
+                .unwrap_or_else(|| NO_PROJECT.into()),
+            CacheBy::Source => source.id().to_owned(),
+        };
+        for e in &se.events {
+            let EventKind::Usage(u) = &e.kind else {
+                continue;
+            };
+            let row = rows
+                .entry((source, key.clone()))
+                .or_insert_with(|| CacheRow {
+                    key: key.clone(),
+                    source,
+                    requests: 0,
+                    input: 0,
+                    cache_read: 0,
+                    cache_write: 0,
+                    hit_rate: None,
+                });
+            row.requests += 1;
+            row.input += u.input;
+            row.cache_read += u.cache_read;
+            row.cache_write += u.cache_write;
+        }
+    }
 
     // A source without any cache token has no meaningful hit rate.
     let mut has_cache: BTreeMap<Source, bool> = BTreeMap::new();
@@ -431,7 +448,7 @@ pub fn analyze(sessions: &[SessionEvents], prices: &PriceTable, by: CacheBy) -> 
     cache.sort_by(|a, b| b.requests.cmp(&a.requests).then_with(|| a.key.cmp(&b.key)));
     EfficiencyReport {
         cache,
-        subagents: shares.into_values().collect(),
+        subagents: subagent_shares(sessions, &Period::default(), prices),
         roles: roles(sessions, prices),
     }
 }

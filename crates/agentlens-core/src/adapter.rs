@@ -86,6 +86,12 @@ impl Period {
         self.ends_in(&se.session) || se.events.iter().any(|e| self.counts(&se.session, e))
     }
 
+    /// `true` if the session is part of a session count: it has an event that counts. Without a bound
+    /// every session is, also one without events.
+    pub fn counts_session(&self, se: &SessionEvents) -> bool {
+        *self == Period::default() || se.events.iter().any(|e| self.counts(&se.session, e))
+    }
+
     /// The sessions without their events at or after `until`, for an analysis whose figures depend on
     /// earlier and later events. Events before `since` stay: they are context, but do not count.
     pub fn up_to_end<'a>(&self, sessions: &'a [SessionEvents]) -> Cow<'a, [SessionEvents]> {

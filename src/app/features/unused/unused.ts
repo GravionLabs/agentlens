@@ -23,6 +23,11 @@ export function referencedBy(i: UnusedItem): string {
   return (i.referenced_by ?? []).map((r) => `${r.kind} ${r.name}`).join(", ");
 }
 
+/** Neither used in the period nor still carried from an earlier load. */
+function isUnused(i: UnusedItem): boolean {
+  return i.uses === 0 && !i.carried;
+}
+
 /** An unused item with the sortable raw values next to the display text. */
 export interface UnusedView {
   kind: string;
@@ -91,7 +96,7 @@ export class Unused {
   protected readonly without = inject(WithoutService);
 
   protected readonly rows = computed(() =>
-    (answerOf(this.res)?.data.items ?? []).filter((i) => this.all() || i.uses === 0),
+    (answerOf(this.res)?.data.items ?? []).filter((i) => this.all() || isUnused(i)),
   );
 
   protected readonly views = computed(() => this.rows().map(unusedView));
@@ -105,7 +110,14 @@ export class Unused {
     { field: "name", header: "Name", sortable: true },
     { field: "project", header: "Project", sortable: true },
     { field: "clients", header: "Clients", sortable: true },
-    { field: "uses", header: "Uses", align: "right", sortable: true },
+    {
+      field: "uses",
+      header: "Uses",
+      title:
+        "Uses in the period. A skill that was loaded earlier and is still in the context has 0 uses, but is not unused.",
+      align: "right",
+      sortable: true,
+    },
     {
       field: "requests",
       header: "Requests",

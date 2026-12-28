@@ -1,5 +1,6 @@
 //! Stuck sessions.
 
+use crate::adapter::Period;
 use crate::analyzers::advice::Inputs;
 use crate::analyzers::advice::common::{TOP, finding, n, session_label, share};
 use crate::analyzers::advice::types::{Finding, FindingKind, Item};
@@ -31,16 +32,16 @@ pub struct StuckSession {
     pub id: String,
     pub source: Source,
     pub project: Option<PathBuf>,
-    /// Main-agent requests.
+    /// Main-agent requests of the whole session.
     pub requests: u64,
     /// Tool calls with a known outcome (`Ok` or `Error`) and the failed ones among them.
     pub known_calls: u64,
     pub errors: u64,
     /// The most writing tool calls on one path.
     pub max_writes: u64,
-    /// All tokens of the session (input, output and cache), main agent and subagents.
+    /// All tokens of its requests in the period (input, output and cache), main agent and subagents.
     pub tokens: u64,
-    /// `false` if one request of the session was estimated.
+    /// `false` if one of those requests was estimated.
     pub measured: bool,
 }
 
@@ -56,7 +57,7 @@ impl StuckSession {
 pub struct StuckUse {
     /// The sessions that meet the rule, the most tokens first.
     pub sessions: Vec<StuckSession>,
-    /// The median of main-agent requests per session in the period, 0 without a request.
+    /// The median of main-agent requests per session that ends in the period, 0 without a request.
     pub median_requests: f64,
 }
 
@@ -76,26 +77,21 @@ fn median(mut values: Vec<u64>) -> f64 {
 /// [`STUCK_REPEATED_WRITES`] times. A session of a client that records neither outcome nor files (VS Code
 /// Copilot, OpenTelemetry) is not judged. Tool calls without an outcome count as neither error nor
 /// success, as in [`flow::errors`](crate::analyzers::flow::errors); writes are counted per path from the tool calls, nothing of the file
-/// is read.
-pub fn stuck_use(sessions: &[SessionEvents]) -> StuckUse {
+/// is read. The sessions that end in the period are judged, each by all its events.
+pub fn stuck_use(sessions: &[SessionEvents], period: &Period) -> StuckUse {
     let main_requests = |se: &SessionEvents| {
         se.events
             .iter()
             .filter(|e| matches!(&e.kind, EventKind::Usage(u) if !u.subagent))
             .count() as u64
     };
-    let median_requests = median(
-        sessions
-            .iter()
-            .map(main_requests)
-            .filter(|&r| r > 0)
-            .collect(),
-    );
+    let ending = || sessions.iter().filter(|se| period.ends_in(&se.session));
+    let median_requests = median(ending().map(main_requests).filter(|&r| r > 0).collect());
     let mut out = StuckUse {
         sessions: Vec::new(),
         median_requests,
     };
-    for se in sessions {
+    for se in ending() {
         let Some(outcome) = cost::session_outcome(se) else {
             continue;
         };
@@ -122,7 +118,7 @@ pub fn stuck_use(sessions: &[SessionEvents]) -> StuckUse {
         let mut writes: BTreeMap<&str, u64> = BTreeMap::new();
         for e in &se.events {
             match &e.kind {
-                EventKind::Usage(u) => {
+                EventKind::Usage(u) if period.counts(&se.session, e) => {
                     row.tokens += u.total_input() + u.output;
                     row.measured &= u.measured;
                 }
@@ -247,6 +243,7 @@ mod tests {
     use crate::analyzers::advice::pricing::Pricing;
     use crate::analyzers::advice::retry_loops::RetryLoopUse;
     use crate::analyzers::advice::test_support::{Req, close, find, find_none, report, requests};
+    use crate::analyzers::advice::test_support::{before_event, by_the_minute, from_event};
     use crate::analyzers::advice::types::{AdviceReport, Impact};
 
     use crate::references::References;
@@ -346,7 +343,7 @@ mod tests {
     }
 
     fn stuck_ids(sessions: &[SessionEvents]) -> Vec<String> {
-        stuck_use(sessions)
+        stuck_use(sessions, &Period::default())
             .sessions
             .into_iter()
             .map(|s| s.id)
@@ -368,7 +365,7 @@ mod tests {
             &DelegationUse::default(),
             &NoOutcomeUse::default(),
             &CacheExpiryUse::default(),
-            &stuck_use(sessions),
+            &stuck_use(sessions, &Period::default()),
             &Pricing::default(),
         )
     }
@@ -515,7 +512,7 @@ mod tests {
             100,
             &failing(),
         ));
-        assert_eq!(stuck_use(&s).median_requests, 50.0);
+        assert_eq!(stuck_use(&s, &Period::default()).median_requests, 50.0);
         assert!(stuck_ids(&s).is_empty());
         let s = with_usual(stuck_session(
             "one-fifty",
@@ -564,7 +561,7 @@ mod tests {
         };
         // 10 of the 40 calls with an outcome failed (25 %); counted as successes, 10 of 140 would not.
         let s = with_usual(stuck_session("unknown", Source::ClaudeCode, 200, &work));
-        let found = stuck_use(&s);
+        let found = stuck_use(&s, &Period::default());
         assert_eq!(found.sessions.len(), 1);
         assert_eq!(found.sessions[0].known_calls, 40);
         assert!(close(found.sessions[0].error_rate(), 0.25));
@@ -603,5 +600,38 @@ mod tests {
             &stuck_advice(&usual()),
             FindingKind::StuckSession
         ));
+    }
+
+    #[test]
+    fn a_session_that_does_not_end_in_the_period_is_not_judged_and_not_in_the_median() {
+        let work = Work {
+            errors: 10,
+            ..Work::default()
+        };
+        // Events 0 to 119 are its main-agent requests, 120 the one of a subagent with 5,000 tokens.
+        let long = by_the_minute(stuck_session("long", Source::ClaudeCode, 120, &work));
+        let mut short = by_the_minute(requests_of("short", 10));
+        let of = |sessions: &[SessionEvents], p: Period| stuck_use(&p.up_to_end(sessions), &p);
+        let ended = of(std::slice::from_ref(&long), from_event(119));
+        assert_eq!(ended.median_requests, 120.0, "all its requests");
+        assert_eq!(ended.sessions, [], "not above 3 times the median");
+        // The short session ends before the period and is no part of the median.
+        assert_eq!(
+            of(&[long.clone(), short.clone()], from_event(119)).median_requests,
+            120.0
+        );
+        // It ends in the period: the median of 10 and 120 is 65, of 10, 10 and 120 it is 10.
+        short.session.ended_at = long.session.ended_at;
+        let judged = of(
+            &[long.clone(), short.clone(), short.clone()],
+            from_event(119),
+        );
+        assert_eq!(judged.median_requests, 10.0);
+        let s = &judged.sessions[0];
+        assert_eq!((s.requests, s.errors, s.tokens), (120, 10, 6_000));
+        assert_eq!(
+            of(&[long, short.clone(), short], before_event(125)).sessions,
+            []
+        );
     }
 }

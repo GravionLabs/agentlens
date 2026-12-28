@@ -29,11 +29,13 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct Query {
     /// A duration (`30d`, `12h`, `4w`), a date (`2026-10-01`) or an RFC 3339 instant. Empty: all sessions.
-    /// Selects sessions by their end; `cost` counts the requests made in the period instead.
+    /// `cost`, `skills`, `advice`, `tips`, `context` and `unused` count what happened in the period, also in
+    /// a session that started before it or goes on after it; the other tools select sessions by their end.
     pub since: Option<String>,
     /// Only sessions that ended before this point: `30d`, `12h`, `4w` count back from now, a date
     /// (`2026-10-01`) is midnight in the zone `tz`, or an RFC 3339 instant. With `since` this is a closed period
-    /// (`until` must be later); `cost` counts the requests made before it. Empty: no upper bound.
+    /// (`until` must be later); the tools that count what happened in the period (see `since`) count what
+    /// happened before it. Empty: no upper bound.
     pub until: Option<String>,
     /// IANA time zone name (`Europe/Zurich`) of dates and days. Empty: the zone of the system.
     pub tz: Option<String>,
@@ -281,7 +283,7 @@ impl AgentLensServer {
     }
 
     #[tool(
-        description = "Installed skills, agents and MCP servers with their use count and the tokens they cost while idle (`overhead_tokens`, with a `measured` flag). Items with uses = 0 were not used in the period (default 30 days).",
+        description = "Installed skills, agents and MCP servers with their use count and the tokens they cost while idle (`overhead_tokens`, with a `measured` flag). Items with `uses` = 0 and `carried` = false were not used in the period (default 30 days); `carried` = true is a skill loaded before the period that a request in it still had in its context: do not call it unused.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     async fn unused(&self, Parameters(q): Parameters<Query>) -> CallToolResult {
@@ -442,7 +444,7 @@ Rules for the conclusions:\n\
 Rules for the conclusions:\n\
 - Trust a number without a tilde (`measured: true`); say so when a conclusion rests on an estimate (`~`, `measured: false`).\n\
 - `impact.confidence` says how sure a saving is: `measured`, `estimated`, or `inferred`. An `inferred` saving rests on an assumption (for the context size: that the work could have run in a fresh session); say so.\n\
-- A skill is only unused if both `invocations` and `file_uses` are 0, and one that is needed rarely can still be worth keeping.\n\
+- A skill is only unused if `invocations`, `file_uses` and `carry.requests` are all 0 (`unused` also says `carried` for one loaded before the period and still in the context), and one that is needed rarely can still be worth keeping.\n\
 - Follow-on is the activity after a skill, not cost the skill caused.\n\
 - Do not change anything yourself. List the changes, with the saving each would bring, and let me decide."
         );

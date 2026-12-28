@@ -304,6 +304,8 @@ export interface UnusedItem {
   project: string | null;
   clients: SourceId[];
   uses: number;
+  /** A skill loaded before the period that a request in it still had in its context: not unused. */
+  carried: boolean;
   requests: number;
   overhead_tokens: Tokens | null;
   /** Unused skills only: the agents, commands and skills whose files name it. */

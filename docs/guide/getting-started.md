@@ -24,7 +24,7 @@ Every command takes the same filters:
 | Flag                | Meaning                                                                                                            |
 | ------------------- | ------------------------------------------------------------------------------------------------------------------ |
 | `--since <WHEN>`    | Only sessions active since a point in time: a duration (`12h`, `30d`, `4w`) or a date (`2026-10-01`).              |
-| `--until <WHEN>`    | Only sessions that ended before this point, same forms as `--since`; with `--since` the period is closed.          |
+| `--until <WHEN>`    | The end of the period, same forms as `--since`; with `--since` the period is closed.                                |
 | `--tz <NAME>`       | Time zone of dates and days, as an IANA name (`Europe/Zurich`); default: the zone of the system.                  |
 | `--source <ID>`     | Only this source (repeatable): `claude-code`, `opencode`, `copilot-cli`, `vscode-copilot`.                         |
 | `--project <DIR>`   | Only sessions that ran in this project directory or below it, including its git worktrees (see below).             |
@@ -34,7 +34,7 @@ Every command takes the same filters:
 | `--otel <FILE>`     | Add an [OpenTelemetry export](../telemetry.md) to the analysis (repeatable).                                       |
 | `--rounded`         | Token counts in text tables as `1.55 M`, `2.11 k` or `3.20 B` instead of the full number; JSON and CSV stay exact. |
 
-A period is `[since, until)`. `cost` counts the requests made in it, also of a session that started earlier or goes on afterwards, so the cost of adjacent periods adds up. In the other analyses a session counts as a whole when it ended at or after `--since` and before `--until`. A duration counts back from now, a date is midnight in the [time zone](#time-zone), and an RFC 3339 instant is taken as given. `--until` must be later than `--since`. For example, `agentlens cost --since 2026-10-01 --until 2026-11-01` is the cost of October.
+A period is `[since, until)`. `cost`, `skills`, `report`, `advise`, `tips`, `context` and `unused` count what happened in it, also in a session that started earlier or goes on afterwards, so the cost of adjacent periods adds up; what happened before it is context only (a skill that was loaded earlier and is still in the context). `tips --changed-at` and the other analyses go by the end of a session: there a session counts as a whole when it ended at or after `--since` and before `--until`. A duration counts back from now, a date is midnight in the [time zone](#time-zone), and an RFC 3339 instant is taken as given. `--until` must be later than `--since`. For example, `agentlens cost --since 2026-10-01 --until 2026-11-01` is the cost of October.
 
 ### Time zone
 

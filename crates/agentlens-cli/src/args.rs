@@ -9,11 +9,11 @@ use clap::{Parser, Subcommand, ValueEnum};
     about = "Analyze the local sessions of coding agents"
 )]
 pub struct Cli {
-    /// Only sessions active since this point: a duration (`12h`, `30d`, `4w`) or a date (`2026-10-01`); `cost` counts the requests made since then
+    /// Only sessions active since this point: a duration (`12h`, `30d`, `4w`) or a date (`2026-10-01`); `cost`, `skills`, `report`, `advise`, `tips`, `context` and `unused` count what happened since then, also in a session that started earlier
     #[arg(long, global = true, value_name = "WHEN")]
     pub since: Option<String>,
 
-    /// Only sessions that ended before this point (same forms as --since); with --since a closed period; `cost` counts the requests made before it
+    /// Only sessions that ended before this point (same forms as --since); with --since a closed period; the analyses named at --since count what happened before it, also in a session that goes on
     #[arg(long, global = true, value_name = "WHEN")]
     pub until: Option<String>,
 

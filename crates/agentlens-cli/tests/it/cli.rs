@@ -2894,3 +2894,55 @@ fn resources_without_the_poimen_file_says_so_and_succeeds() {
     assert!(v["rows"][0]["peak_memory"].is_null());
     run("csv").stderr(predicate::str::contains("No resource data was found"));
 }
+
+/// The `skills` session loads `demo` at 11:00:01; here it goes on with two requests.
+#[test]
+fn unused_leaves_out_a_skill_that_a_request_of_the_period_still_carries() {
+    let home = home();
+    let request = |second: u32| {
+        serde_json::json!({"sessionId": "s1", "cwd": "/work/demo", "gitBranch": "feat/demo",
+            "timestamp": format!("2026-10-01T12:00:{second:02}Z"), "type": "assistant",
+            "requestId": format!("late{second}"), "message": {"id": format!("late{second}"),
+            "role": "assistant", "model": "claude-test-1", "content": [{"type": "text", "text": "ok"}],
+            "usage": {"input_tokens": 10, "output_tokens": 5, "cache_read_input_tokens": 300,
+                "cache_creation_input_tokens": 0}}})
+    };
+    let file = home.path().join(".claude/projects/-work-demo/skills.jsonl");
+    let mut text = fs::read_to_string(&file).unwrap();
+    for second in [1, 2] {
+        text.push_str(&format!("{}\n", request(second)));
+    }
+    fs::write(&file, text).unwrap();
+    let run = |args: &[&str]| {
+        let out = agentlens(&home)
+            .args(["unused", "--since", "2026-10-01T12:00:00Z"])
+            .args(args)
+            .assert()
+            .success()
+            .get_output()
+            .stdout
+            .clone();
+        String::from_utf8(out).unwrap()
+    };
+    let names = |args: &[&str]| -> Vec<String> {
+        let v: Value = serde_json::from_str(&run(args)).unwrap();
+        let items = v["items"].as_array().unwrap();
+        let mut names: Vec<_> = items
+            .iter()
+            .map(|i| i["name"].as_str().unwrap().to_owned())
+            .collect();
+        names.sort();
+        names
+    };
+    assert_eq!(names(&["--format", "json"]), ["unused"]);
+    assert_eq!(
+        names(&["--format", "json", "--all"]),
+        ["demo", "orch", "unused"]
+    );
+    assert!(!run(&[]).contains("demo"));
+    let table = run(&["--all"]);
+    assert!(table.contains("0 (carried)"), "{table}");
+    let csv = run(&["--format", "csv", "--all"]);
+    let row = csv.lines().find(|l| l.contains(",demo,")).unwrap();
+    assert!(row.ends_with(",true"), "{csv}");
+}

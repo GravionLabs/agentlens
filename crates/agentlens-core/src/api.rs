@@ -9,7 +9,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use crate::adapter::{Registry, SessionFilter};
+use crate::adapter::{Period, Registry, SessionFilter};
 use crate::adapters::default_registry;
 use crate::analyzers::advice::AdviceReport;
 use crate::analyzers::calls::CallTree;
@@ -402,7 +402,15 @@ fn tips_check_at(
     let (prices, price_warning) = prices::load_or_bundled(&ctx.env, None);
     errors.extend(price_warning);
     let run = |sessions: &[SessionEvents]| {
-        pipeline::advice_run_from(&ctx.env, sessions, Vec::new(), &CharsPerToken, &prices)
+        // The windows hold whole sessions, each in the one in which it ends.
+        pipeline::advice_run_from(
+            &ctx.env,
+            sessions,
+            &Period::default(),
+            Vec::new(),
+            &CharsPerToken,
+            &prices,
+        )
     };
     let (before_run, after_run) = (run(&before), run(&after));
     let report = tips::check(
@@ -965,7 +973,12 @@ pub fn export(
         ("unused", "csv") => {
             let a = unused(ctx, f)?;
             let all = options.all.unwrap_or(false);
-            let items: Vec<_> = a.data.items.iter().filter(|i| all || i.uses == 0).collect();
+            let items: Vec<_> = a
+                .data
+                .items
+                .iter()
+                .filter(|i| all || i.is_unused())
+                .collect();
             csv_file(view, f, csv_export::unused(&items), a.warnings, a.errors)
         }
         ("compare", "csv") => {
