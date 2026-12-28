@@ -227,7 +227,7 @@ fn failure(message: String) -> CallToolResult {
 #[tool_router]
 impl AgentLensServer {
     #[tool(
-        description = "Which coding agents left sessions on this machine: per source whether it was found, where, and how many sessions and events were read.",
+        description = "Which coding agents left sessions on this machine: per source whether it was found, where, and how many sessions and events were read; a period counts the events made in it.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     async fn sources(&self, Parameters(q): Parameters<Query>) -> CallToolResult {
@@ -290,7 +290,7 @@ impl AgentLensServer {
     }
 
     #[tool(
-        description = "How sessions unfold: context growth with compactions, tool errors and retry loops, hooks and permission waits, and the call graph: which agent or skill (role) started which over the period, with runs, sessions, requests, tokens and cost per edge; `linked: false` marks runs whose caller is unknown.",
+        description = "How sessions unfold: context growth with compactions, tool errors and retry loops, hooks and permission waits, and the call graph: which agent or skill (role) started which over the period, with runs, sessions, requests, tokens and cost per edge; `linked: false` marks runs whose caller is unknown. A period counts the requests and events made in it; a growth row with `ended_in_period` = false reaches beyond it, and its context sizes, near limit and files are those of the whole session.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     async fn flow(&self, Parameters(q): Parameters<RoleQuery>) -> CallToolResult {
@@ -312,7 +312,7 @@ impl AgentLensServer {
     }
 
     #[tool(
-        description = "What the sessions used in memory and CPU, from the resource samples poimen writes: per session, project, branch or issue (`by`) the `peak_memory` (`bytes`, `kind` pss, rss or mixed, `measured`), the `cpu_time` (`millis`, always an estimate) and the `samples` behind them, and in `commands` the programs with the highest peak memory (`top`, default 25, 0: all), by name only and never with arguments. A null value means no data, not zero; `sessions_with_data` and `sessions_without_data` say how many sessions have samples (0 with data: no resource data was found). `notes` say what the values cannot show.",
+        description = "What the sessions used in memory and CPU, from the resource samples poimen writes: per session, project, branch or issue (`by`) the `peak_memory` (`bytes`, `kind` pss, rss or mixed, `measured`), the `cpu_time` (`millis`, always an estimate) and the `samples` behind them, and in `commands` the programs with the highest peak memory (`top`, default 25, 0: all), by name only and never with arguments. A null value means no data, not zero; `sessions_with_data` and `sessions_without_data` say how many sessions have samples (0 with data: no resource data was found). `notes` say what the values cannot show. A period counts the samples taken in it.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     async fn resources(&self, Parameters(q): Parameters<ResourcesQuery>) -> CallToolResult {
@@ -323,7 +323,7 @@ impl AgentLensServer {
     }
 
     #[tool(
-        description = "Prompt cache hit rate per session, project or source, and the share of requests that subagents made.",
+        description = "Prompt cache hit rate per session, project or source, and the share of requests that subagents made. A period counts the requests made in it.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     async fn efficiency(&self, Parameters(q): Parameters<EfficiencyQuery>) -> CallToolResult {
@@ -333,7 +333,7 @@ impl AgentLensServer {
     }
 
     #[tool(
-        description = "The coding agents side by side over the same sessions: requests, tokens, cache hit rate, tool errors, skills and time. A value a client does not record is null; `skill_overhead_tokens` has a `measured` flag.",
+        description = "The coding agents side by side over the same sessions: requests, tokens, cache hit rate, tool errors, skills and time. A value a client does not record is null; `skill_overhead_tokens` has a `measured` flag. A period counts the requests and events made in it; session times are those of the sessions that end in it.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     async fn compare(&self, Parameters(q): Parameters<RoleQuery>) -> CallToolResult {
@@ -366,7 +366,7 @@ impl AgentLensServer {
     }
 
     #[tool(
-        description = "The sessions in the period with source, id, project, model, start and end, so that one can be opened with the timeline tool.",
+        description = "The sessions in the period with source, id, project, model, start and end, so that one can be opened with the timeline tool. A period lists the sessions with something in it: `requests` is that of the period, the rest is of the whole session, and `ended_in_period` says whether it ends in it.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     async fn sessions(&self, Parameters(q): Parameters<Query>) -> CallToolResult {

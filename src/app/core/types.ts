@@ -381,6 +381,8 @@ export interface SessionGrowth {
   files_read: number | null;
   /** `files_written` is the client's own list; otherwise it is from tool calls (at least that many). */
   files_measured: boolean;
+  /** The session ends in the period, so that its context sizes, limit and files belong to it. */
+  ended_in_period: boolean;
 }
 
 export interface ToolErrors {
@@ -689,6 +691,8 @@ export interface SessionSummary {
   files_written: number | null;
   files_read: number | null;
   files_measured: boolean;
+  /** The session ends in the period, so that its peak context and files belong to it. */
+  ended_in_period: boolean;
 }
 
 export interface TimelinePoint {

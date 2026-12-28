@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
+use crate::adapter::Period;
 use crate::analyzers::flow;
 use crate::model::{EventKind, SessionEvents, SkillTrigger, Source, ToolStatus};
 use crate::prices::PriceTable;
@@ -35,6 +36,9 @@ pub struct SessionSummary {
     /// Whether `files_written` is the client's own list. Otherwise it is a lower bound.
     #[serde(default)]
     pub files_measured: bool,
+    /// Whether the session ends in the period of the list, so that its peak context and files belong
+    /// to it. They are those of the whole session either way.
+    pub ended_in_period: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -128,15 +132,34 @@ pub fn summary(se: &SessionEvents) -> SessionSummary {
         ended_at: se.session.ended_at.or_else(|| times.max()),
         requests,
         peak_tokens: peak,
+        ended_in_period: true,
     }
 }
 
 /// All sessions, most recent first; sessions without requests are left out.
 pub fn list(sessions: &[SessionEvents]) -> Vec<SessionSummary> {
+    list_in(sessions, &Period::default())
+}
+
+/// [`list`] for `period`: the request count is that of the period (it can be 0), everything else is
+/// of the whole session. A session without a request before the end of the period is left out.
+pub fn list_in(sessions: &[SessionEvents], period: &Period) -> Vec<SessionSummary> {
     let mut out: Vec<SessionSummary> = sessions
         .iter()
-        .map(summary)
-        .filter(|s| s.requests > 0)
+        .filter_map(|se| {
+            let (mut read, mut counted) = (false, 0);
+            for e in &se.events {
+                if matches!(&e.kind, EventKind::Usage(u) if !u.subagent) {
+                    read |= period.reads(&se.session, e);
+                    counted += u64::from(period.counts(&se.session, e));
+                }
+            }
+            read.then(|| SessionSummary {
+                requests: counted,
+                ended_in_period: period.ends_in(&se.session),
+                ..summary(se)
+            })
+        })
         .collect();
     out.sort_by(|a, b| b.ended_at.cmp(&a.ended_at).then_with(|| a.id.cmp(&b.id)));
     out

@@ -18,6 +18,8 @@ import {
   HxTabPanels,
   HxTabs,
 } from "@gravionlabs/helix-ui";
+import flowSample from "../../core/samples/flow.json";
+import type { SessionGrowth } from "../../core/types";
 import callTreeSample from "../../core/samples/call_tree.json";
 import { FiltersService } from "../../core/filters.service";
 import { StatusStub } from "../../ui/status.testing";
@@ -26,7 +28,7 @@ import { Ipc } from "../../core/ipc";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { tokenFormat } from "../../core/token-format.service";
 import { CallTreeView } from "./call-tree";
-import { errorRate, errorView, Flow } from "./flow";
+import { errorRate, errorView, Flow, growthView } from "./flow";
 
 describe("flow", () => {
   it("computes the error rate from calls, leaving unknown outcomes out of the errors", () => {
@@ -92,6 +94,32 @@ const headerButton = (el: HTMLElement, name: string) =>
     b.textContent!.includes(name),
   )!;
 
+describe("growthView", () => {
+  const row = {
+    ...(flowSample.data.growth.sessions[0] as unknown as SessionGrowth),
+    files_written: 2,
+    files_read: 3,
+  };
+
+  it("has no value for what only a whole session has when it does not end in the period", () => {
+    const view = growthView({ ...row, ended_in_period: false });
+    expect(view).toMatchObject({
+      requests: row.requests,
+      first_tokens: null,
+      last_tokens: null,
+      peak_tokens: null,
+      near_limit: null,
+      files_written: null,
+      files_read: null,
+    });
+  });
+
+  it("keeps them for a session that ends in the period", () => {
+    const view = growthView({ ...row, ended_in_period: true });
+    expect(view).toMatchObject({ peak_tokens: row.peak_tokens, files_written: 2 });
+  });
+});
+
 describe("Flow tables on helix", () => {
   const growth = (
     session: string,
@@ -119,6 +147,7 @@ describe("Flow tables on helix", () => {
     files_written: files.written,
     files_read: files.read,
     files_measured: files.measured,
+    ended_in_period: true,
   });
   const tool = (name: string, calls: number, errors: number) => ({
     source: "opencode",

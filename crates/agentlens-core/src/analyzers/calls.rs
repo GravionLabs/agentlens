@@ -12,6 +12,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
+use crate::adapter::Period;
 use crate::analyzers::efficiency::{MAIN_ROLE, role_of, run_infos};
 use crate::model::{EventKind, SessionEvents, SkillTrigger, Source, ToolStatus, Usage};
 use crate::prices::PriceTable;
@@ -160,10 +161,22 @@ fn node(
 
 /// The call tree of one session.
 pub fn call_tree(se: &SessionEvents, prices: &PriceTable) -> CallTree {
+    tree(se, &Period::default(), prices).0
+}
+
+/// The call tree with the requests of `period` only, and the runs that do not count in it: those
+/// without a request in the period, unless they made none at all and started in it. Events at or
+/// after its end are not read.
+fn tree(se: &SessionEvents, period: &Period, prices: &PriceTable) -> (CallTree, BTreeSet<String>) {
     let infos = run_infos(se);
     let mut runs: BTreeMap<&str, Run> = BTreeMap::new();
     let mut by_run: BTreeMap<Option<&str>, Vec<&Usage>> = BTreeMap::new();
+    let mut made_requests: BTreeSet<&str> = BTreeSet::new();
+    let mut started: BTreeSet<&str> = BTreeSet::new();
     for e in &se.events {
+        if !period.reads(&se.session, e) {
+            continue;
+        }
         match &e.kind {
             EventKind::AgentRun {
                 agent_id,
@@ -174,6 +187,9 @@ pub fn call_tree(se: &SessionEvents, prices: &PriceTable) -> CallTree {
                 ended_at,
                 ..
             } => {
+                if period.counts(&se.session, e) {
+                    started.insert(agent_id);
+                }
                 runs.entry(agent_id).or_insert(Run {
                     id: agent_id,
                     parent: parent_agent_id.as_deref(),
@@ -185,7 +201,11 @@ pub fn call_tree(se: &SessionEvents, prices: &PriceTable) -> CallTree {
             }
             EventKind::Usage(u) => {
                 let id = u.agent.as_ref().and_then(|a| a.agent_id.as_deref());
-                by_run.entry(id).or_default().push(u);
+                let of_run = by_run.entry(id).or_default();
+                made_requests.extend(id);
+                if period.counts(&se.session, e) {
+                    of_run.push(u);
+                }
             }
             _ => {}
         }
@@ -201,6 +221,15 @@ pub fn call_tree(se: &SessionEvents, prices: &PriceTable) -> CallTree {
             ended_at: None,
         });
     }
+
+    let uncounted: BTreeSet<String> = runs
+        .keys()
+        .filter(|id| {
+            by_run.get(&Some(**id)).is_none_or(Vec::is_empty)
+                && (made_requests.contains(**id) || !started.contains(**id))
+        })
+        .map(|id| (*id).to_owned())
+        .collect();
 
     // The parent of every run; an unknown caller, one outside the session or a cycle means the
     // main agent and `linked: false`.
@@ -329,12 +358,13 @@ pub fn call_tree(se: &SessionEvents, prices: &PriceTable) -> CallTree {
         }
         total as u64
     });
-    CallTree {
+    let tree = CallTree {
         source: se.session.source,
         session: se.session.id.clone(),
         thinned_from,
         root,
-    }
+    };
+    (tree, uncounted)
 }
 
 struct Detail {
@@ -485,12 +515,36 @@ pub struct CallGraph {
 
 /// Aggregates the call trees of the sessions into one graph.
 pub fn call_graph(sessions: &[SessionEvents], prices: &PriceTable) -> CallGraph {
+    call_graph_in(sessions, &Period::default(), prices)
+}
+
+/// [`call_graph`] of the runs that count in `period`, with the requests made in it. A role that only
+/// started runs which count is a node with the runs it has in the period, possibly none.
+pub fn call_graph_in(
+    sessions: &[SessionEvents],
+    period: &Period,
+    prices: &PriceTable,
+) -> CallGraph {
     type Key = (String, String, bool);
     let mut edges: BTreeMap<Key, CallEdge> = BTreeMap::new();
     let mut kinds: BTreeMap<String, (NodeKind, u64)> = BTreeMap::new();
 
-    fn walk(p: &CallNode, edges: &mut BTreeMap<Key, CallEdge>, seen: &mut BTreeSet<Key>) {
+    fn walk(
+        p: &CallNode,
+        uncounted: &BTreeSet<String>,
+        edges: &mut BTreeMap<Key, CallEdge>,
+        kinds: &mut BTreeMap<String, (NodeKind, u64)>,
+        seen: &mut BTreeSet<Key>,
+    ) {
         for c in p.children.iter().filter(|c| is_run(c)) {
+            if c.agent_id.as_ref().is_some_and(|id| uncounted.contains(id)) {
+                walk(c, uncounted, edges, kinds, seen);
+                continue;
+            }
+            kinds.entry(c.role.clone()).or_insert((c.kind, 0)).1 += 1;
+            if is_run(p) {
+                kinds.entry(p.role.clone()).or_insert((p.kind, 0));
+            }
             let key = (p.role.clone(), c.role.clone(), c.linked);
             let e = edges.entry(key.clone()).or_insert_with(|| CallEdge {
                 from: key.0.clone(),
@@ -521,20 +575,19 @@ pub fn call_graph(sessions: &[SessionEvents], prices: &PriceTable) -> CallGraph 
             e.usd_measured += c.usd_measured;
             e.usd_estimated += c.usd_estimated;
             e.unpriced_requests += c.unpriced_requests;
-            walk(c, edges, seen);
+            walk(c, uncounted, edges, kinds, seen);
         }
     }
 
     for se in sessions {
-        let tree = call_tree(se, prices);
-        walk(&tree.root, &mut edges, &mut BTreeSet::new());
-        fn count(n: &CallNode, kinds: &mut BTreeMap<String, (NodeKind, u64)>) {
-            for c in n.children.iter().filter(|c| is_run(c)) {
-                kinds.entry(c.role.clone()).or_insert((c.kind, 0)).1 += 1;
-                count(c, kinds);
-            }
-        }
-        count(&tree.root, &mut kinds);
+        let (tree, uncounted) = tree(se, period, prices);
+        walk(
+            &tree.root,
+            &uncounted,
+            &mut edges,
+            &mut kinds,
+            &mut BTreeSet::new(),
+        );
     }
     let mut edges: Vec<CallEdge> = edges.into_values().collect();
     let cost = |e: &CallEdge| e.usd_measured + e.usd_estimated;

@@ -34,7 +34,7 @@ Every command takes the same filters:
 | `--otel <FILE>`     | Add an [OpenTelemetry export](../telemetry.md) to the analysis (repeatable).                                       |
 | `--rounded`         | Token counts in text tables as `1.55 M`, `2.11 k` or `3.20 B` instead of the full number; JSON and CSV stay exact. |
 
-A period is `[since, until)`. `cost` counts the requests made in it, also of a session that started earlier or goes on afterwards, so the cost of adjacent periods adds up. In the other analyses a session counts as a whole when it ended at or after `--since` and before `--until`. A duration counts back from now, a date is midnight in the [time zone](#time-zone), and an RFC 3339 instant is taken as given. `--until` must be later than `--since`. For example, `agentlens cost --since 2026-10-01 --until 2026-11-01` is the cost of October.
+A period is `[since, until)`. `scan`, `cost`, `efficiency`, `flow`, `compare`, `resources` and the session list count what happened in it (requests, events and samples), also of a session that started earlier or goes on afterwards, so the cost of adjacent periods adds up ([what each analysis does](analyses.md#cost)). In the other analyses a session counts as a whole when it ended at or after `--since` and before `--until`. A duration counts back from now, a date is midnight in the [time zone](#time-zone), and an RFC 3339 instant is taken as given. `--until` must be later than `--since`. For example, `agentlens cost --since 2026-10-01 --until 2026-11-01` is the cost of October.
 
 ### Time zone
 
@@ -49,7 +49,7 @@ A script that needs the same result on every machine passes `--tz UTC` or instan
 
 ### Roles
 
-`--role <ROLE>` narrows `cost`, `efficiency`, `flow` and `compare` to the sessions that started at least one run of that role, with all their requests (not only those of the role). A role is a key of the `roles` table of `agentlens efficiency --section roles`: the name of a forked skill, else the workflow phase, else the agent type of the run. Several `--role` flags match any of them. A session without subagent runs never matches, and neither does the main agent. For example, `agentlens cost --by session --role Explore` is the cost of the sessions that used an `Explore` subagent.
+`--role <ROLE>` narrows `cost`, `efficiency`, `flow` and `compare` to the sessions that started at least one run of that role, with all their requests in the period (not only those of the role). A role is a key of the `roles` table of `agentlens efficiency --section roles`: the name of a forked skill, else the workflow phase, else the agent type of the run. Several `--role` flags match any of them. A session without subagent runs never matches, and neither does the main agent. For example, `agentlens cost --by session --role Explore` is the cost of the sessions that used an `Explore` subagent.
 
 ### Git worktrees
 

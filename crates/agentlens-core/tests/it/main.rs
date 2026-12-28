@@ -11,6 +11,7 @@ mod inventory;
 mod opencode;
 mod otel;
 mod output_contract;
+mod period;
 mod poimen;
 mod role_filter;
 mod skills_report;

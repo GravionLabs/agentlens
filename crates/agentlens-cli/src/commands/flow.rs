@@ -46,23 +46,32 @@ fn growth_table(growth: &[SessionGrowth], top: usize, display: output::Display) 
         .iter()
         .take(shown(top, growth.len()))
         .map(|g| {
+            // Context sizes, the limit and the files are those of a whole session: not of a period in
+            // which it does not end.
+            let whole = |v: String| {
+                if g.ended_in_period {
+                    v
+                } else {
+                    "n/a".to_owned()
+                }
+            };
             vec![
                 g.source.id().to_owned(),
                 short(&g.session),
                 project(&g.project),
                 g.model.clone().unwrap_or_else(|| "-".into()),
                 g.requests.to_string(),
-                display.count(g.first_tokens),
-                display.count(g.last_tokens),
-                display.count(g.peak_tokens),
+                whole(display.count(g.first_tokens)),
+                whole(display.count(g.last_tokens)),
+                whole(display.count(g.peak_tokens)),
                 g.compactions
                     .iter()
                     .map(|c| display.count(*c))
                     .collect::<Vec<_>>()
                     .join(" "),
-                if g.near_limit { "yes" } else { "" }.to_owned(),
-                output::bound(g.files_written, g.files_measured),
-                output::bound(g.files_read, false),
+                whole(if g.near_limit { "yes" } else { "" }.to_owned()),
+                whole(output::bound(g.files_written, g.files_measured)),
+                whole(output::bound(g.files_read, false)),
             ]
         })
         .collect();
@@ -94,6 +103,11 @@ fn growth_table(growth: &[SessionGrowth], top: usize, display: output::Display) 
     println!(
         "Files: distinct files the session wrote and read. ~ = counted from tool calls, a lower bound (a file changed by a shell command is not seen); n/a = the source does not record them."
     );
+    if growth.iter().any(|g| !g.ended_in_period) {
+        println!(
+            "n/a also marks what only a whole session has (context sizes, limit, files) when the session does not end in the period."
+        );
+    }
     more(top, growth.len());
 }
 

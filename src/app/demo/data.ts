@@ -493,5 +493,6 @@ export function summary(s: DemoSession): SessionSummary {
     files_written: s.filesWritten,
     files_read: s.filesRead,
     files_measured: s.source !== "copilot-cli",
+    ended_in_period: true,
   };
 }

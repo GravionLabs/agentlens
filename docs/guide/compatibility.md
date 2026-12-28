@@ -32,6 +32,7 @@ A figure can change its meaning while its field stays the same, which does not r
 | Release | What changed |
 | ------- | ------------ |
 | next    | `cost` with `--since` or `--until` counts the requests made in the period. Before, it counted all requests of the sessions that ended in it. Commits, pull requests and the cost per result are still those of the sessions that end in the period, with their whole cost, so `usd_per_commit` is no longer always the cost of the row divided by its commits. The new field `ended_in_period` of a session (`--by session`) says whether its session-level figures belong to the period. Without a period nothing changes. |
+| next    | `scan`, `efficiency`, `flow`, `compare`, `resources` and the session list (CLI, MCP, application) with `--since` or `--until` count the requests, events and samples of the period, as `cost` does. Before, they took the sessions that ended in it as a whole. Added: `ended_in_period` on the rows of `flow` growth (also a last CSV column) and on the sessions. Context sizes, near limit and files of a session that does not end in the period are `n/a` in tables and empty in CSV. |
 
 ## What is not promised
 

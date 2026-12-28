@@ -60,7 +60,12 @@ fn role_row(r: &RoleRow, display: output::Display) -> Vec<String> {
         display.count(r.output),
         usd(r.usd_per_run),
         r.models.join(", "),
-        display.tokens(r.first_request_context),
+        // No first request in the period: there is no value, not an estimate of 0.
+        if r.first_request_context.count == 0 && !r.first_request_context.measured {
+            "n/a".into()
+        } else {
+            display.tokens(r.first_request_context)
+        },
         display.tokens(r.uncached_after_first),
         r.hit_rate
             .map(|h| format!("{:.1}%", h * 100.0))
