@@ -14,7 +14,7 @@ import {
   sectionTitle,
   skillsArguments,
   unusedArguments,
-  unusedEntry,
+  unusedEntries,
   usedSkills,
 } from "./skills";
 import type { Reports } from "./types";
@@ -43,7 +43,7 @@ export default function Command() {
 
   // Without a period, `data` could be the cached report of another one.
   const used = ready && skills.data ? usedSkills(skills.data.skills) : undefined;
-  const idle = ready && unused.data ? unused.data.items.map(unusedEntry) : undefined;
+  const idle = ready && unused.data ? unusedEntries(unused.data.items) : undefined;
   const options = filterOptions(allSkills.data?.skills ?? [], allUnused.data?.items ?? [], filters);
 
   const filterActions = (

@@ -8,7 +8,7 @@ import {
   sectionTitle,
   skillsArguments,
   unusedArguments,
-  unusedEntry,
+  unusedEntries,
   usedSkills,
 } from "./skills";
 import type { SkillReport, SkillStats, UnusedReport } from "./types";
@@ -102,10 +102,10 @@ describe("usedSkills", () => {
   });
 });
 
-describe("unusedEntry", () => {
+describe("unusedEntries", () => {
   it("shows kind, project and the estimated idle cost", async () => {
     const [item] = (await unusedReport()).items;
-    expect(unusedEntry(item)).toMatchObject({
+    expect(unusedEntries([item])[0]).toMatchObject({
       name: "demo",
       accessories: ["skill", "n/a", "~18 tokens"],
     });
@@ -113,9 +113,24 @@ describe("unusedEntry", () => {
 
   it("shows n/a for an unknown idle cost", async () => {
     const [item] = (await unusedReport()).items;
-    const entry = unusedEntry({ ...item, kind: "mcp-server", overhead_tokens: null });
+    const [entry] = unusedEntries([{ ...item, kind: "mcp-server", overhead_tokens: null }]);
     expect(entry.accessories).toEqual(["mcp-server", "n/a", "n/a"]);
     expect(entry.details).toContainEqual({ label: "Idle Cost", value: "n/a" });
+  });
+
+  it("gives items that differ only in their clients their own ids", async () => {
+    const [item] = (await unusedReport()).items;
+    const ids = unusedEntries([
+      { ...item, clients: ["claude-code"] },
+      { ...item, clients: ["opencode"] },
+    ]).map((entry) => entry.id);
+    expect(new Set(ids).size).toBe(2);
+  });
+
+  it("numbers the id of an item that repeats", async () => {
+    const [item] = (await unusedReport()).items;
+    const [first, second] = unusedEntries([item, item]);
+    expect(second.id).toBe(`${first.id}#2`);
   });
 });
 

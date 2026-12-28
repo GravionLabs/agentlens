@@ -112,11 +112,23 @@ function skillEntry(skill: SkillStats): ListEntry {
   };
 }
 
-export function unusedEntry(item: UnusedItem): ListEntry {
+/** An entry per item; a repeated id gets a number, as the list needs each one to be unique. */
+export function unusedEntries(items: readonly UnusedItem[]): ListEntry[] {
+  const seen = new Map<string, number>();
+  return items.map((item) => {
+    const entry = unusedEntry(item);
+    const nth = (seen.get(entry.id) ?? 0) + 1;
+    seen.set(entry.id, nth);
+    return nth === 1 ? entry : { ...entry, id: `${entry.id}#${nth}` };
+  });
+}
+
+function unusedEntry(item: UnusedItem): ListEntry {
   const project = item.project ?? NOT_AVAILABLE;
   const idle = tokens(item.overhead_tokens);
   return {
-    id: `unused:${item.kind}:${item.name}:${item.project ?? ""}`,
+    // Each client configuration has its own item, so the clients are part of the id.
+    id: `unused:${item.kind}:${item.name}:${item.project ?? ""}:${item.clients.join(",")}`,
     name: item.name,
     accessories: [item.kind, project, idle === NOT_AVAILABLE ? idle : `${idle} tokens`],
     keywords: [item.kind, ...(item.project ? [item.project] : [])],
