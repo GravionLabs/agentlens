@@ -64,6 +64,7 @@ const item = (over: Partial<UnusedItem>): UnusedItem => ({
   project: null,
   clients: ["claude-code"],
   uses: 0,
+  carried: false,
   requests: 10,
   overhead_tokens: { count: 100, measured: false },
   ...over,
@@ -153,6 +154,15 @@ describe("Unused table on helix", () => {
     filter.dispatchEvent(new Event("input"));
     fixture.detectChanges();
     expect(column(el, 1)).toEqual(["mcp"]);
+  });
+
+  it("does not call a skill unused that is still carried from before the period", async () => {
+    payload = { items: [item({ name: "idle" }), item({ name: "early", carried: true })] };
+    const { fixture, el } = await render();
+    expect(column(el, 1)).toEqual(["idle"]);
+    el.querySelector<HTMLInputElement>("input[hx-switch]")!.click();
+    fixture.detectChanges();
+    expect(column(el, 1)).toHaveLength(2);
   });
 
   it("says so when everything was used", async () => {

@@ -86,8 +86,8 @@ impl Period {
         self.ends_in(&se.session) || se.events.iter().any(|e| self.counts(&se.session, e))
     }
 
-    /// `true` if the event counts, or the period has no bound: then a session counts even without
-    /// any event.
+    /// `true` if the session is part of a session count: it has an event that counts. Without a bound
+    /// every session is, also one without events.
     pub fn has_counted(&self, se: &SessionEvents) -> bool {
         (self.since.is_none() && self.until.is_none())
             || se.events.iter().any(|e| self.counts(&se.session, e))

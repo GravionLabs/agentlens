@@ -1,5 +1,6 @@
 //! Cache expiry.
 
+use crate::adapter::Period;
 use crate::analyzers::advice::Inputs;
 use crate::analyzers::advice::common::{TOP, finding, n, share, short_tokens};
 use crate::analyzers::advice::types::{
@@ -53,8 +54,13 @@ pub struct CacheExpiryUse {
 
 /// The input of the CacheExpiry finding: per session the main-agent requests that came after a pause longer
 /// than the session's cache lifetime and wrote more tokens than they read. The first request of a session
-/// never counts, and neither do subagent requests, which have their own context.
-pub fn cache_expiry_use(sessions: &[SessionEvents], prices: &PriceTable) -> CacheExpiryUse {
+/// never counts, and neither do subagent requests, which have their own context. A request counts in the
+/// period in which it was made; the one before it may lie before the period.
+pub fn cache_expiry_use(
+    sessions: &[SessionEvents],
+    period: &Period,
+    prices: &PriceTable,
+) -> CacheExpiryUse {
     let mut out = CacheExpiryUse::default();
     for se in sessions {
         let one_hour = se
@@ -85,6 +91,9 @@ pub fn cache_expiry_use(sessions: &[SessionEvents], prices: &PriceTable) -> Cach
             let Some(before) = previous.replace(e.at) else {
                 continue;
             };
+            if !period.counts(&se.session, e) {
+                continue;
+            }
             let model = u.model.as_deref();
             if !model.is_some_and(|m| crate::prices::normalize(m).starts_with("claude")) {
                 out.skipped_models += 1;
@@ -304,7 +313,7 @@ mod tests {
             &ContextHygieneUse::default(),
             &DelegationUse::default(),
             &NoOutcomeUse::default(),
-            &cache_expiry_use(sessions, &expiry_prices()),
+            &cache_expiry_use(sessions, &Period::default(), &expiry_prices()),
             &StuckUse::default(),
             &Pricing::default(),
         )
@@ -312,9 +321,9 @@ mod tests {
 
     #[test]
     fn a_pause_longer_than_five_minutes_expires_the_cache_and_the_first_request_never_does() {
-        let below = cache_expiry_use(&[after_gap(299)], &expiry_prices());
-        let exactly = cache_expiry_use(&[after_gap(300)], &expiry_prices());
-        let above = cache_expiry_use(&[after_gap(301)], &expiry_prices());
+        let below = cache_expiry_use(&[after_gap(299)], &Period::default(), &expiry_prices());
+        let exactly = cache_expiry_use(&[after_gap(300)], &Period::default(), &expiry_prices());
+        let above = cache_expiry_use(&[after_gap(301)], &Period::default(), &expiry_prices());
         assert!(below.sessions.is_empty() && exactly.sessions.is_empty());
         let row = &above.sessions[0];
         assert_eq!((row.requests, row.tokens), (1, 100_000));
@@ -333,8 +342,8 @@ mod tests {
                 ],
             )
         };
-        let thirty = cache_expiry_use(&[session(30 * 60)], &expiry_prices());
-        let seventy = cache_expiry_use(&[session(70 * 60)], &expiry_prices());
+        let thirty = cache_expiry_use(&[session(30 * 60)], &Period::default(), &expiry_prices());
+        let seventy = cache_expiry_use(&[session(70 * 60)], &Period::default(), &expiry_prices());
         assert!(thirty.sessions.is_empty());
         assert_eq!(seventy.sessions[0].ttl, CACHE_TTL_1H);
         assert_eq!(seventy.sessions[0].requests, 1);
@@ -349,7 +358,11 @@ mod tests {
                 (Some(3_600), "claude-test", 90_000, 90_000, 0, false),
             ],
         );
-        assert!(cache_expiry_use(&[s], &expiry_prices()).sessions.is_empty());
+        assert!(
+            cache_expiry_use(&[s], &Period::default(), &expiry_prices())
+                .sessions
+                .is_empty()
+        );
     }
 
     #[test]
@@ -363,7 +376,7 @@ mod tests {
                 (Some(3_000), "claude-test", 0, 100_000, 0, false),
             ],
         );
-        let out = cache_expiry_use(&[s], &expiry_prices());
+        let out = cache_expiry_use(&[s], &Period::default(), &expiry_prices());
         assert_eq!(out.skipped_models, 1);
         // The request without a timestamp, and the one after it (its predecessor has none).
         assert_eq!(out.skipped_untimed, 2);
@@ -380,7 +393,9 @@ mod tests {
                 (Some(500), "claude-test", 1_000, 100_000, 0, false),
             ],
         );
-        let row = cache_expiry_use(&[s], &expiry_prices()).sessions.remove(0);
+        let row = cache_expiry_use(&[s], &Period::default(), &expiry_prices())
+            .sessions
+            .remove(0);
         // The main agent paused 500 s; the subagent request at 400 s neither counts nor shortens it.
         assert_eq!(
             (row.requests, row.tokens, row.min_gap_secs),
@@ -448,5 +463,25 @@ mod tests {
             &expiry_advice(&[after_gap(299)]),
             FindingKind::CacheExpiry
         ));
+    }
+
+    #[test]
+    fn a_pause_that_began_before_the_period_counts_with_the_request_after_it() {
+        let se = after_gap(600);
+        let period = |since, until| Period { since, until };
+        let second = se.events[1].at;
+        let of = |p: Period| {
+            cache_expiry_use(
+                &p.up_to_end(std::slice::from_ref(&se)),
+                &p,
+                &expiry_prices(),
+            )
+        };
+        let inside = of(period(second, None));
+        assert_eq!(
+            (inside.sessions[0].requests, inside.sessions[0].tokens),
+            (1, 100_000)
+        );
+        assert_eq!(of(period(None, second)), CacheExpiryUse::default());
     }
 }

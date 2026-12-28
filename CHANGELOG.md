@@ -12,6 +12,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - **core**: `--tz <IANA name>` on the command line and `tz` in the MCP tools choose the time zone
 - **app**: Times and days are shown in the time zone of the system, not in UTC; the setting **Time zone** on **Display** chooses another one
 - **cost**: With `--since` or `--until`, `cost` counts the requests made in the period, not all requests of the sessions that ended in it. The figures of a bounded period change; without a bound they stay the same. Commits, pull requests and the cost per result stay with the period in which the session ends. New fields `ended_in_period` and `outcome_cost_estimated` (schema version 2, compatible)
+- **analyzers**: With `--since` or `--until`, `skills`, `report`, `advise`, `tips`, `context` and `unused` count what happened in the period, not all of the sessions that ended in it. Events before the period are context: a skill that was loaded earlier and is still carried has its carry but no use, and `unused` does not call it unused (new field `carried`, schema version 2, compatible). `unused` without `--since` looks at the last 30 days, so its figures change too
 
 ### Documentation
 - **raycast**: Guide page for the Raycast extension, its README and changelog

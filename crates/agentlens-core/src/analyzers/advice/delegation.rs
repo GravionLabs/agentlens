@@ -1,9 +1,10 @@
 //! Delegation.
 
+use crate::adapter::Period;
 use crate::analyzers::advice::common::{TOP, finding, n, session_label, share};
 use crate::analyzers::advice::types::{Finding, FindingKind, Item};
 use crate::analyzers::efficiency;
-use crate::analyzers::efficiency::{CacheBy, SubagentShare};
+use crate::analyzers::efficiency::SubagentShare;
 use crate::analyzers::skills::LARGE_CONTEXT_TOKENS;
 use crate::model::{EventKind, SessionEvents, Source};
 use crate::prices::PriceTable;
@@ -70,10 +71,10 @@ pub struct DelegationUse {
     pub large_requests: u64,
 }
 
-/// The input of the Delegation finding: per client the subagent share of [`efficiency::analyze`] and the
-/// main-agent requests with at least [`LARGE_CONTEXT_TOKENS`] of input, and the same per session.
-pub fn delegation_use(sessions: &[SessionEvents]) -> DelegationUse {
-    let shares = efficiency::analyze(sessions, &PriceTable::default(), CacheBy::Source).subagents;
+/// The input of the Delegation finding: per client the subagent share of
+/// [`efficiency::subagent_shares`] and the main-agent requests of the period with at least [`LARGE_CONTEXT_TOKENS`] of input, and the same per session.
+pub fn delegation_use(sessions: &[SessionEvents], period: &Period) -> DelegationUse {
+    let shares = efficiency::subagent_shares(sessions, period, &PriceTable::default());
     let mut out = DelegationUse::default();
     let mut large: BTreeMap<Source, (u64, bool)> = BTreeMap::new();
     for se in sessions {
@@ -85,7 +86,7 @@ pub fn delegation_use(sessions: &[SessionEvents]) -> DelegationUse {
             subagent_requests: 0,
             measured: true,
         };
-        for e in &se.events {
+        for e in se.events.iter().filter(|e| period.counts(&se.session, e)) {
             let EventKind::Usage(u) = &e.kind else {
                 continue;
             };
@@ -207,6 +208,7 @@ mod tests {
     use crate::analyzers::advice::retry_loops::RetryLoopUse;
     use crate::analyzers::advice::stuck_session::StuckUse;
     use crate::analyzers::advice::test_support::{Req, find, find_none, report, requests};
+    use crate::analyzers::advice::test_support::{by_the_minute, from_event};
 
     use crate::analyzers::advice::types::{AdviceReport, Impact};
     use crate::references::References;
@@ -239,7 +241,7 @@ mod tests {
             &RetryLoopUse::default(),
             &ModelMixUse::default(),
             &ContextHygieneUse::default(),
-            &delegation_use(sessions),
+            &delegation_use(sessions, &Period::default()),
             &NoOutcomeUse::default(),
             &CacheExpiryUse::default(),
             &StuckUse::default(),
@@ -335,5 +337,15 @@ mod tests {
         assert_eq!(f.count, 1);
         assert_eq!(f.items.len(), 2);
         assert_eq!(f.items[0].name, "copilot-cli");
+    }
+
+    #[test]
+    fn requests_before_the_period_are_not_in_the_shares() {
+        let se = by_the_minute(delegating("a", Source::ClaudeCode, 3, 2, 1));
+        let d = delegation_use(&[se], &from_event(2));
+        assert_eq!((d.requests, d.large_requests), (4, 1));
+        let share = &d.sources[0].share;
+        assert_eq!((share.requests, share.subagent_requests), (4, 1));
+        assert_eq!(d.sessions[0].large_requests, 1);
     }
 }

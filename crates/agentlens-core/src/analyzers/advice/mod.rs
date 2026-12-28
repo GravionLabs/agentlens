@@ -260,6 +260,7 @@ pub fn analyze_with(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::adapter::Period;
     use crate::analyzers::advice::cache_expiry::CacheExpiryUse;
     use crate::analyzers::advice::context_hygiene::ContextHygieneUse;
     use crate::analyzers::advice::context_size::ContextSaving;
@@ -459,6 +460,7 @@ mod tests {
                     ("unknown", 9_000, 9_000, 9_000, false),
                 ],
             )],
+            &Period::default(),
             &table,
         );
         assert_eq!((p.priced_requests, p.unpriced_requests), (2, 1));
@@ -469,7 +471,11 @@ mod tests {
         assert!((p.cache_write - 2.5).abs() < 1e-9);
         assert!(p.is_priced());
 
-        let none = Pricing::from_sessions(&[requests("s", &[("unknown", 1, 1, 1, false)])], &table);
+        let none = Pricing::from_sessions(
+            &[requests("s", &[("unknown", 1, 1, 1, false)])],
+            &Period::default(),
+            &table,
+        );
         assert!(!none.is_priced());
         assert_eq!(none.unpriced_requests, 1);
     }

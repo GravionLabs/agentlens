@@ -1,5 +1,6 @@
 //! The average prices of the period.
 
+use crate::adapter::Period;
 use crate::analyzers::advice::types::Split;
 use crate::model::{EventKind, SessionEvents};
 use crate::prices::PriceTable;
@@ -20,14 +21,18 @@ pub struct Pricing {
 }
 
 impl Pricing {
-    /// The averages over all requests of the sessions, main agent and subagents.
-    pub fn from_sessions(sessions: &[SessionEvents], prices: &PriceTable) -> Pricing {
+    /// The averages over all requests of the period, main agent and subagents.
+    pub fn from_sessions(
+        sessions: &[SessionEvents],
+        period: &Period,
+        prices: &PriceTable,
+    ) -> Pricing {
         // Per class: price × tokens, tokens and the plain sum of the prices.
         let mut sums = [(0.0f64, 0u64, 0.0f64); 3];
         let mut pricing = Pricing::default();
         for (se, u) in sessions.iter().flat_map(|se| {
             se.events.iter().filter_map(move |e| match &e.kind {
-                EventKind::Usage(u) => Some((se, u)),
+                EventKind::Usage(u) if period.counts(&se.session, e) => Some((se, u)),
                 _ => None,
             })
         }) {
@@ -82,13 +87,17 @@ impl Pricing {
     }
 }
 
-/// The cost of all priced requests of the sessions (`None` if no request has a price) and their tokens
+/// The cost of all priced requests of the period (`None` if no request has a price) and their tokens
 /// weighted by class ([`INPUT_WEIGHT`](crate::analyzers::advice::INPUT_WEIGHT) and the others; output is not weighted, no finding saves it).
-pub fn period_totals(sessions: &[SessionEvents], prices: &PriceTable) -> (Option<f64>, u64) {
+pub fn period_totals(
+    sessions: &[SessionEvents],
+    period: &Period,
+    prices: &PriceTable,
+) -> (Option<f64>, u64) {
     let mut usd = None;
     let mut weighted = 0.0;
     for se in sessions {
-        for e in &se.events {
+        for e in se.events.iter().filter(|e| period.counts(&se.session, e)) {
             let EventKind::Usage(u) = &e.kind else {
                 continue;
             };
@@ -108,4 +117,29 @@ pub fn period_totals(sessions: &[SessionEvents], prices: &PriceTable) -> (Option
         }
     }
     (usd, weighted.round() as u64)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::analyzers::advice::test_support::{by_the_minute, from_event, prices, requests};
+
+    #[test]
+    fn totals_and_averages_hold_the_requests_of_the_period_only() {
+        let se = [by_the_minute(requests(
+            "s",
+            &[
+                ("test-model", 9_000_000, 0, 0, false),
+                ("test-model", 1_000_000, 0, 0, false),
+                ("unknown", 0, 0, 0, false),
+            ],
+        ))];
+        let period = from_event(1);
+        assert_eq!(
+            period_totals(&se, &period, &prices()),
+            (Some(2.0), 1_000_000)
+        );
+        let p = Pricing::from_sessions(&se, &period, &prices());
+        assert_eq!((p.priced_requests, p.unpriced_requests), (1, 1));
+    }
 }

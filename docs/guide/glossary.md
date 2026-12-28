@@ -96,7 +96,7 @@ A skill is not only loaded by the client's skill tool or by typing its name: a m
 
 ### Carry
 
-Once loaded, the skill text stays in the conversation and is re-sent with every following request until a compaction removes it. Carry is that repeated cost and always an estimate.
+Once loaded, the skill text stays in the conversation and is re-sent with every following request until a compaction removes it. Carry is that repeated cost and always an estimate. A period has the carry of its own requests, also when the skill was loaded before it.
 
 ### Repeat load
 

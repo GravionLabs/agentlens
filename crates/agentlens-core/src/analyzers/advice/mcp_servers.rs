@@ -1,5 +1,6 @@
 //! Costly MCP servers.
 
+use crate::adapter::Period;
 use crate::analyzers::advice::common::{TOP, finding, n, share};
 use crate::analyzers::advice::types::{Finding, FindingKind, Item};
 use crate::analyzers::advice::{Inputs, confidence_of};
@@ -27,8 +28,13 @@ pub struct McpServerUse {
 }
 
 /// The MCP servers whose context the clients reported, with the calls of their tools. Servers that the
-/// clients do not report (nothing in the context rows) are not listed.
-pub fn mcp_servers(context: &ContextReport, sessions: &[SessionEvents]) -> Vec<McpServerUse> {
+/// clients do not report (nothing in the context rows) are not listed. `context` is the report of the
+/// same `sessions` and `period`.
+pub fn mcp_servers(
+    context: &ContextReport,
+    sessions: &[SessionEvents],
+    period: &Period,
+) -> Vec<McpServerUse> {
     #[derive(Default)]
     struct Group {
         /// The most requests of any row: the rows of a group cover the same requests.
@@ -83,6 +89,7 @@ pub fn mcp_servers(context: &ContextReport, sessions: &[SessionEvents]) -> Vec<M
                     .iter()
                     .filter(|e| {
                         matches!(&e.kind, EventKind::ToolCall(c) if calls_server(&c.name, &key))
+                            && period.counts(&se.session, e)
                     })
                     .count() as u64
             };
@@ -184,6 +191,7 @@ mod tests {
     use super::*;
     use crate::analyzers::advice::analyze;
     use crate::analyzers::advice::context_size::ContextSaving;
+    use crate::analyzers::advice::test_support::{by_the_minute, from_event};
     use crate::analyzers::advice::test_support::{close, find, find_none, priced, report};
 
     use crate::analyzers::advice::test_support::with;
@@ -270,7 +278,7 @@ mod tests {
             calls("mcp__busy__run", 60),
             calls("Read", 5),
         ];
-        let servers = mcp_servers(&context, &sessions);
+        let servers = mcp_servers(&context, &sessions, &Period::default());
         assert_eq!(servers.len(), 2, "built-in and all tools are no servers");
         let docs = servers
             .iter()
@@ -363,7 +371,7 @@ mod tests {
             call(Source::ClaudeCode, "/work/other"),
             call(Source::OpenCode, "/work/a"),
         ];
-        let servers = mcp_servers(&context, &sessions);
+        let servers = mcp_servers(&context, &sessions, &Period::default());
         assert_eq!(servers.len(), 1);
         assert_eq!(servers[0].tokens.count, 1_500);
         assert_eq!(servers[0].requests, 100, "40 in a, the larger 60 in b");
@@ -386,6 +394,7 @@ mod tests {
                 ..ContextReport::default()
             },
             &[],
+            &Period::default(),
         );
         let backward = mcp_servers(
             &ContextReport {
@@ -393,6 +402,7 @@ mod tests {
                 ..ContextReport::default()
             },
             &[],
+            &Period::default(),
         );
         assert_eq!(forward[0].server, "claude_ai_Docs");
         assert_eq!(forward, backward);
@@ -437,7 +447,7 @@ mod tests {
         let mut called = calls("mcp__srv__run", 3);
         called.session = Session::new("x", Source::ClaudeCode);
         called.session.project_dir = Some("/work/a".into());
-        let servers = mcp_servers(&context, &[called]);
+        let servers = mcp_servers(&context, &[called], &Period::default());
         assert_eq!(servers[0].tokens.count, 1_900);
         assert_eq!(servers[0].calls, 3);
         assert_eq!(
@@ -466,5 +476,17 @@ mod tests {
         let f = find(&a, FindingKind::CostlyMcpServers);
         assert_eq!(f.impact.saving, Tokens::measured(0));
         assert_eq!(f.impact.confidence, Confidence::Measured);
+    }
+
+    #[test]
+    fn calls_before_the_period_do_not_make_a_server_used() {
+        let context = crate::analyzers::context::ContextReport {
+            rows: vec![mcp_row("srv", ContextKind::ToolListing, 10, 500, true)],
+            ..Default::default()
+        };
+        let se = [by_the_minute(calls("mcp__srv__a", 3))];
+        let of = |i| mcp_servers(&context, &se, &from_event(i)).remove(0);
+        assert_eq!((of(2).calls, of(2).idle_tokens.count), (1, 0));
+        assert_eq!((of(3).calls, of(3).idle_tokens.count), (0, 500));
     }
 }

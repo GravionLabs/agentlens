@@ -35,12 +35,19 @@ pub(super) fn add(input: &Inputs, findings: &mut Vec<(Finding, f64)>) {
                 name: s.name.clone(),
                 tokens: s.carry.tokens,
                 requests: s.carry.requests,
-                detail: format!(
-                    "{} tokens loaded {}, sent again in {} requests",
-                    n(s.load.count),
-                    times(s.invocations),
-                    n(s.carry.requests)
-                ),
+                detail: if s.invocations == 0 {
+                    format!(
+                        "loaded before the period, sent again in {} requests",
+                        n(s.carry.requests)
+                    )
+                } else {
+                    format!(
+                        "{} tokens loaded {}, sent again in {} requests",
+                        n(s.load.count),
+                        times(s.invocations),
+                        n(s.carry.requests)
+                    )
+                },
                 referenced_by: Vec::new(),
                 session_id: None,
             })
@@ -61,9 +68,8 @@ pub(super) fn add(input: &Inputs, findings: &mut Vec<(Finding, f64)>) {
         let mut saved = 0;
         for s in &bodies {
             let per_load = s
-                .load
-                .count
-                .checked_div(u64::from(s.invocations))
+                .tokens_in_context()
+                .checked_div(s.loads_in_context())
                 .unwrap_or(0);
             let tokens = per_load.saturating_sub(BODY_TARGET_TOKENS) * s.carry.requests;
             saved += tokens;
@@ -124,5 +130,34 @@ mod tests {
         // 75% of the carry was cache read: 90,000 × $0.50 + 30,000 × $3 per M = $0.135.
         assert!(close(f.impact.saving_usd, 0.135), "{:?}", f.impact);
         assert!(f.notes.iter().any(|n| n.contains("above 2,000 tokens")));
+    }
+
+    #[test]
+    fn a_body_loaded_before_the_period_is_listed_with_its_own_size() {
+        let mut s = skill("early", true, 0, 0, (10, 100));
+        s.earlier_loads = crate::analyzers::skills::EarlierLoads {
+            count: 1,
+            tokens: 5_000,
+        };
+        s.carry = CarryCost {
+            requests: 10,
+            tokens: Tokens::estimated(50_000),
+            cache_read_tokens: 50_000,
+            uncached_tokens: 0,
+        };
+        let a = priced(&report(vec![s]), &[], &ContextSaving::default());
+        let f = find(&a, FindingKind::LargeBodies);
+        // (5,000 - 2,000) × 10 requests.
+        assert_eq!(f.impact.saving, Tokens::estimated(30_000));
+        assert_eq!(
+            f.items[0].detail,
+            "loaded before the period, sent again in 10 requests"
+        );
+        assert!(
+            a.findings
+                .iter()
+                .all(|f| f.kind != FindingKind::UnusedSkills),
+            "a skill that is still carried is not unused"
+        );
     }
 }

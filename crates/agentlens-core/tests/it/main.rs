@@ -12,6 +12,7 @@ mod opencode;
 mod otel;
 mod output_contract;
 mod period;
+mod period_rule;
 mod poimen;
 mod role_filter;
 mod skills_report;

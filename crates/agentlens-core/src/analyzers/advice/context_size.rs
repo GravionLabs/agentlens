@@ -1,5 +1,6 @@
 //! Context size.
 
+use crate::adapter::Period;
 use crate::analyzers::advice::Inputs;
 use crate::analyzers::advice::common::{finding, n, session_label, share};
 use crate::analyzers::advice::context_hygiene::ContextHygieneUse;
@@ -63,34 +64,40 @@ impl ContextSaving {
 ///
 /// [`analyze_with`](crate::analyzers::advice::analyze_with) takes away the requests that the ContextHygiene finding counts when it shows that
 /// finding ([`ContextHygieneUse::overlap`]), so that nothing is counted twice.
-pub fn context_saving(sessions: &[SessionEvents], prices: &PriceTable) -> ContextSaving {
+pub fn context_saving(
+    sessions: &[SessionEvents],
+    period: &Period,
+    prices: &PriceTable,
+) -> ContextSaving {
     let mut out = ContextSaving::default();
     for se in sessions {
-        add_growth_saving(&mut out, se, prices, LARGE_CONTEXT_TOKENS);
+        add_growth_saving(&mut out, se, period, prices, LARGE_CONTEXT_TOKENS);
     }
     out
 }
 
-/// Adds to `out` the saving of one session: on every main-agent request with at least `min` tokens of
+/// Adds to `out` the saving of one session: on every main-agent request of the period with at least `min` tokens of
 /// input, the input above the size of the session's first main-agent request, split in the request's own
-/// input : cache read : cache write ratio and priced with its own model. Returns the saved tokens and
+/// input : cache read : cache write ratio and priced with its own model. The first request is the real
+/// one, also when it lies before the period. Returns the saved tokens and
 /// whether all requests behind them were measured.
 pub(super) fn add_growth_saving(
     out: &mut ContextSaving,
     se: &SessionEvents,
+    period: &Period,
     prices: &PriceTable,
     min: u64,
 ) -> (u64, bool) {
     let mut tokens = 0;
     let mut measured = true;
     let mut first: Option<u64> = None;
-    for u in se.events.iter().filter_map(|e| match &e.kind {
-        EventKind::Usage(u) if !u.subagent => Some(u),
+    for (e, u) in se.events.iter().filter_map(|e| match &e.kind {
+        EventKind::Usage(u) if !u.subagent => Some((e, u)),
         _ => None,
     }) {
         let total = u.total_input();
         let start = *first.get_or_insert(total);
-        if total < min {
+        if total < min || !period.counts(&se.session, e) {
             continue;
         }
         out.requests += 1;
@@ -253,6 +260,7 @@ mod tests {
     use crate::analyzers::advice::pricing::Pricing;
     use crate::analyzers::advice::retry_loops::RetryLoopUse;
     use crate::analyzers::advice::stuck_session::StuckUse;
+    use crate::analyzers::advice::test_support::{by_the_minute, from_event};
     use crate::analyzers::advice::test_support::{
         close, find, priced, prices, report, requests, skill,
     };
@@ -403,7 +411,7 @@ mod tests {
                 ],
             ),
         ];
-        let c = context_saving(&sessions, &prices());
+        let c = context_saving(&sessions, &Period::default(), &prices());
         assert_eq!(c.requests, 4, "main-agent requests of at least 200,000");
         assert_eq!(
             (c.input, c.cache_read, c.cache_write),
@@ -452,6 +460,7 @@ mod tests {
                     ("other-model", 26_000, 208_000, 26_000, false),
                 ],
             )],
+            &Period::default(),
             &prices(),
         );
         assert_eq!((c.priced_requests, c.unpriced_requests), (0, 1));
@@ -523,6 +532,7 @@ mod tests {
                     ("test-model", 0, 320_000, 0, false),
                 ],
             )],
+            &Period::default(),
             &prices(),
         );
         assert_eq!(c.requests, 3);
@@ -537,5 +547,20 @@ mod tests {
             Some(0.0),
             "priced period, nothing to price"
         );
+    }
+
+    #[test]
+    fn a_large_request_in_the_period_is_compared_with_the_real_first_request() {
+        let se = by_the_minute(requests(
+            "s",
+            &[
+                ("test-model", 0, 50_000, 0, false),
+                ("test-model", 0, 210_000, 0, false),
+                ("test-model", 0, 250_000, 0, false),
+            ],
+        ));
+        // 250,000 - 50,000; the request of 210,000 lies before the period.
+        let c = context_saving(&[se], &from_event(2), &prices());
+        assert_eq!((c.requests, c.tokens()), (1, 200_000));
     }
 }

@@ -18,6 +18,7 @@ description: "A change here changes the CLI JSON, the MCP results and the applic
           "vscode-copilot"
         ],
         "uses": 2,
+        "carried": false,
         "requests": 33,
         "overhead_tokens": {
           "count": 330,
@@ -35,6 +36,7 @@ description: "A change here changes the CLI JSON, the MCP results and the applic
           "vscode-copilot"
         ],
         "uses": 2,
+        "carried": false,
         "requests": 33,
         "overhead_tokens": {
           "count": 198,
@@ -52,6 +54,7 @@ description: "A change here changes the CLI JSON, the MCP results and the applic
           "vscode-copilot"
         ],
         "uses": 0,
+        "carried": false,
         "requests": 33,
         "overhead_tokens": {
           "count": 198,
@@ -66,6 +69,7 @@ description: "A change here changes the CLI JSON, the MCP results and the applic
           "claude-code"
         ],
         "uses": 0,
+        "carried": false,
         "requests": 32,
         "overhead_tokens": {
           "count": 160,

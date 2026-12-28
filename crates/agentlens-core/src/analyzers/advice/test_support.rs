@@ -1,5 +1,6 @@
 //! Fixtures the tests of more than one finding use.
 
+use crate::adapter::Period;
 use crate::analyzers::advice::analyze_with;
 use crate::analyzers::advice::cache_expiry::CacheExpiryUse;
 use crate::analyzers::advice::context_hygiene::ContextHygieneUse;
@@ -46,6 +47,7 @@ pub(super) fn skill(
         follow_on: UsageSum::default(),
         attributed: UsageSum::default(),
         quality: Default::default(),
+        earlier_loads: Default::default(),
         baseline: BaselineCost {
             requests: listed.0,
             tokens: Tokens::estimated(listed.1),
@@ -158,4 +160,35 @@ pub(super) fn priced(
         &StuckUse::default(),
         &pricing(),
     )
+}
+
+/// The minute `i` of the sessions of [`by_the_minute`].
+fn minute(i: usize) -> jiff::Timestamp {
+    jiff::Timestamp::from_second(1_790_000_000 + 60 * i as i64).unwrap()
+}
+
+/// The session with its event `i` at minute `i`; it starts with the first and ends with the last one.
+pub(super) fn by_the_minute(mut se: SessionEvents) -> SessionEvents {
+    for (i, e) in se.events.iter_mut().enumerate() {
+        e.at = Some(minute(i));
+    }
+    se.session.started_at = Some(minute(0));
+    se.session.ended_at = Some(minute(se.events.len() - 1));
+    se
+}
+
+/// The period from event `i` of such a session on.
+pub(super) fn from_event(i: usize) -> Period {
+    Period {
+        since: Some(minute(i)),
+        until: None,
+    }
+}
+
+/// The period before event `i` of such a session.
+pub(super) fn before_event(i: usize) -> Period {
+    Period {
+        since: None,
+        until: Some(minute(i)),
+    }
 }

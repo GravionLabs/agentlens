@@ -1,5 +1,6 @@
 //! Retry loops.
 
+use crate::adapter::Period;
 use crate::analyzers::advice::Inputs;
 use crate::analyzers::advice::common::{TOP, finding, n, share};
 use crate::analyzers::advice::types::{Confidence, Finding, FindingKind, Impact, Item, Split};
@@ -80,7 +81,14 @@ fn most(counts: &[(String, u64)]) -> Option<String> {
 /// A retry request is a `Usage` event strictly between the first and the last call of a loop: the first
 /// attempt was issued before it, so it is not counted. A request of a subagent that falls inside the span
 /// is counted too; spans are short, so this is rare and small.
-pub fn retry_saving(sessions: &[SessionEvents], prices: &PriceTable) -> RetryLoopUse {
+///
+/// A loop counts in the period of the call that completed it, with all its calls so far; of its requests
+/// only those of the period count.
+pub fn retry_saving(
+    sessions: &[SessionEvents],
+    period: &Period,
+    prices: &PriceTable,
+) -> RetryLoopUse {
     // Per (client, tool): the row, the most seen inputs and hooks, the sessions seen.
     type Acc = (
         RetryToolUse,
@@ -91,7 +99,10 @@ pub fn retry_saving(sessions: &[SessionEvents], prices: &PriceTable) -> RetryLoo
     let mut acc: BTreeMap<(Source, String), Acc> = BTreeMap::new();
     for se in sessions {
         let source = se.session.source;
-        for span in flow::retry_loops(&se.events) {
+        for span in flow::retry_loops(&se.events)
+            .into_iter()
+            .filter(|l| period.counts(&se.session, &se.events[l.completed]))
+        {
             let (row, inputs, hooks, seen) =
                 acc.entry((source, span.tool.clone())).or_insert_with(|| {
                     (
@@ -129,6 +140,9 @@ pub fn retry_saving(sessions: &[SessionEvents], prices: &PriceTable) -> RetryLoo
                 let EventKind::Usage(u) = &e.kind else {
                     continue;
                 };
+                if !period.counts(&se.session, e) {
+                    continue;
+                }
                 row.requests += 1;
                 row.measured &= u.measured;
                 row.input_tokens += u.input;
@@ -288,6 +302,7 @@ mod tests {
     use crate::analyzers::advice::no_outcome::NoOutcomeUse;
     use crate::analyzers::advice::pricing::Pricing;
     use crate::analyzers::advice::stuck_session::StuckUse;
+    use crate::analyzers::advice::test_support::{before_event, by_the_minute, from_event};
 
     use crate::analyzers::advice::test_support::{close, find, find_none, prices, pricing, report};
     use crate::analyzers::advice::types::AdviceReport;
@@ -372,7 +387,7 @@ mod tests {
             &References::new(),
             &[],
             &ContextSaving::default(),
-            &retry_saving(sessions, &prices()),
+            &retry_saving(sessions, &Period::default(), &prices()),
             &ModelMixUse::default(),
             &ContextHygieneUse::default(),
             &DelegationUse::default(),
@@ -402,7 +417,7 @@ mod tests {
             .collect::<Vec<_>>(),
         );
         assert!(
-            retry_saving(std::slice::from_ref(&s), &prices())
+            retry_saving(std::slice::from_ref(&s), &Period::default(), &prices())
                 .tools
                 .is_empty()
         );
@@ -423,7 +438,11 @@ mod tests {
                 Ev::Req("test-model", 10, 100, 0),
             ],
         );
-        assert!(retry_saving(&[s], &prices()).tools.is_empty());
+        assert!(
+            retry_saving(&[s], &Period::default(), &prices())
+                .tools
+                .is_empty()
+        );
     }
 
     #[test]
@@ -439,7 +458,7 @@ mod tests {
                 ("test-model", 999, 0, 0),
             ),
         );
-        let use_ = retry_saving(std::slice::from_ref(&s), &prices());
+        let use_ = retry_saving(std::slice::from_ref(&s), &Period::default(), &prices());
         let row = &use_.tools[0];
         assert_eq!(
             (
@@ -479,7 +498,7 @@ mod tests {
                 ("test-model", 5, 0, 0),
             ),
         );
-        let row = retry_saving(std::slice::from_ref(&s), &prices())
+        let row = retry_saving(std::slice::from_ref(&s), &Period::default(), &prices())
             .tools
             .remove(0);
         assert_eq!((row.priced_requests, row.unpriced_requests), (1, 1));
@@ -562,9 +581,13 @@ mod tests {
                 Ev::Hook("preToolUse", false),
             ],
         );
-        let row = retry_saving(std::slice::from_ref(&with_hook), &prices())
-            .tools
-            .remove(0);
+        let row = retry_saving(
+            std::slice::from_ref(&with_hook),
+            &Period::default(),
+            &prices(),
+        )
+        .tools
+        .remove(0);
         assert_eq!(
             (row.hook_failures, row.hook.as_deref()),
             (1, Some("preToolUse"))
@@ -614,5 +637,33 @@ mod tests {
             find(&a, FindingKind::RetryLoops).total,
             Some(Tokens::estimated(200))
         );
+    }
+
+    #[test]
+    fn a_loop_counts_in_the_period_of_its_third_call_with_the_requests_of_that_period() {
+        use Ev::*;
+        let se = by_the_minute(trace(
+            "s",
+            &[
+                Call("cargo", true),
+                Req("test-model", 1_000, 0, 0),
+                Call("cargo", true),
+                Req("test-model", 2_000, 0, 0),
+                Call("cargo", true),
+                Req("test-model", 4_000, 0, 0),
+                Call("cargo", false),
+            ],
+        ));
+        let of =
+            |p: Period| retry_saving(&p.up_to_end(std::slice::from_ref(&se)), &p, &prices()).tools;
+        // The third call is event 4. Its two calls before the period are known.
+        let inside = of(from_event(3));
+        assert_eq!((inside[0].loops, inside[0].calls), (1, 4));
+        assert_eq!((inside[0].requests, inside[0].input_tokens), (2, 6_000));
+        assert_eq!(of(before_event(4)), [], "two calls are no loop");
+        assert_eq!(of(from_event(5)), [], "completed before the period");
+        // Up to its third call the loop has three calls and two retry requests.
+        let cut = of(before_event(5));
+        assert_eq!((cut[0].calls, cut[0].input_tokens), (3, 3_000));
     }
 }

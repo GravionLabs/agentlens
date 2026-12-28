@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use crate::support::TempHome;
-use agentlens_core::adapter::{Adapter, SessionFilter};
+use agentlens_core::adapter::{Adapter, Period, SessionFilter};
 use agentlens_core::adapters::claude_code::ClaudeCodeAdapter;
 use agentlens_core::model::{
     DeliveredKind, EventKind, SessionEvents, SkillTrigger, ToolStatus, Usage,
@@ -841,7 +841,7 @@ fn a_recorded_clear_is_a_measured_fresh_start() {
         &format!("{SLUG}/two_compactions.jsonl"),
     );
     let sessions = read_all(&home);
-    let h = hygiene_saving(&sessions, &PriceTable::default());
+    let h = hygiene_saving(&sessions, &Period::default(), &PriceTable::default());
     assert_eq!((h.fresh_measured, h.fresh_estimated), (1, 0));
     let clears: Vec<(&str, u64, bool)> = h
         .sessions
@@ -864,7 +864,7 @@ fn delegation_is_missing_where_subagents_ran_and_present_where_none_did() {
         "claude_code/main_with_subagent.jsonl",
         &format!("{SLUG}/main_with_subagent.jsonl"),
     );
-    let d = delegation_use(&read_all(&home));
+    let d = delegation_use(&read_all(&home), &Period::default());
     assert!(d.sources.iter().all(|s| s.large_requests == 0));
     assert!(d.sessions.is_empty());
 
@@ -873,7 +873,7 @@ fn delegation_is_missing_where_subagents_ran_and_present_where_none_did() {
         "claude_code/large_context_no_subagents.jsonl",
         &format!("{SLUG}/large_context_no_subagents.jsonl"),
     );
-    let d = delegation_use(&read_all(&home));
+    let d = delegation_use(&read_all(&home), &Period::default());
     assert_eq!((d.requests, d.large_requests), (20, 20));
     let [s] = d.sources.as_slice() else {
         panic!("one source")
@@ -934,7 +934,7 @@ fn a_pause_longer_than_the_cache_lifetime_is_found_in_a_fixture_session() {
         "claude_code/cache_expiry.jsonl",
         &format!("{SLUG}/cache_expiry.jsonl"),
     );
-    let out = cache_expiry_use(&read_all(&home), &PriceTable::bundled());
+    let out = cache_expiry_use(&read_all(&home), &Period::default(), &PriceTable::bundled());
     let row = &out.sessions[0];
     assert_eq!((row.requests, row.tokens), (1, 20_500));
     assert_eq!((row.min_gap_secs, row.max_gap_secs), (1_800, 1_800));

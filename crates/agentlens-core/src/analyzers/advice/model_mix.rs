@@ -1,5 +1,6 @@
 //! Model mix.
 
+use crate::adapter::Period;
 use crate::analyzers::advice::Inputs;
 use crate::analyzers::advice::common::{TOP, finding, n, share};
 use crate::analyzers::advice::types::{
@@ -105,7 +106,11 @@ fn priciest(models: &BTreeMap<String, f64>, below: Option<f64>) -> Option<(&Stri
 /// saving of a small request is `PriceTable::compute(costliest) - PriceTable::compute(cheaper)` on its own
 /// tokens. A client without such a pair is ranked by measured AI credits per weighted input token
 /// instead (no USD saving); the two bases are never mixed.
-pub fn model_mix_saving(sessions: &[SessionEvents], prices: &PriceTable) -> ModelMixUse {
+pub fn model_mix_saving(
+    sessions: &[SessionEvents],
+    period: &Period,
+    prices: &PriceTable,
+) -> ModelMixUse {
     let model_of =
         |se: &SessionEvents, u: &Usage| u.model.clone().or_else(|| se.session.model.clone());
     let list_price = |m: &str| prices.rates(m, 0).map(|r| r.input);
@@ -113,7 +118,7 @@ pub fn model_mix_saving(sessions: &[SessionEvents], prices: &PriceTable) -> Mode
     // Per client: the priced models that ran, with their list input price.
     let mut ran: BTreeMap<Source, BTreeMap<String, f64>> = BTreeMap::new();
     for se in sessions {
-        for e in &se.events {
+        for e in se.events.iter().filter(|e| period.counts(&se.session, e)) {
             let EventKind::Usage(u) = &e.kind else {
                 continue;
             };
@@ -154,7 +159,7 @@ pub fn model_mix_saving(sessions: &[SessionEvents], prices: &PriceTable) -> Mode
         if pairs.contains_key(&source) {
             continue;
         }
-        for e in &se.events {
+        for e in se.events.iter().filter(|e| period.counts(&se.session, e)) {
             let EventKind::Usage(u) = &e.kind else {
                 continue;
             };
@@ -188,7 +193,7 @@ pub fn model_mix_saving(sessions: &[SessionEvents], prices: &PriceTable) -> Mode
     let mut rows: BTreeMap<Source, ModelMixRow> = BTreeMap::new();
     for se in sessions {
         let source = se.session.source;
-        for e in &se.events {
+        for e in se.events.iter().filter(|e| period.counts(&se.session, e)) {
             let EventKind::Usage(u) = &e.kind else {
                 continue;
             };
@@ -382,6 +387,7 @@ mod tests {
     use crate::analyzers::advice::retry_loops::RetryLoopUse;
     use crate::analyzers::advice::stuck_session::StuckUse;
     use crate::analyzers::advice::test_support::Req;
+    use crate::analyzers::advice::test_support::{by_the_minute, from_event};
     use crate::analyzers::advice::test_support::{close, find, find_none, report, requests};
     use crate::analyzers::advice::types::AdviceReport;
     use crate::references::References;
@@ -406,13 +412,13 @@ mod tests {
             &[],
             &ContextSaving::default(),
             &RetryLoopUse::default(),
-            &model_mix_saving(sessions, &table),
+            &model_mix_saving(sessions, &Period::default(), &table),
             &ContextHygieneUse::default(),
             &DelegationUse::default(),
             &NoOutcomeUse::default(),
             &CacheExpiryUse::default(),
             &StuckUse::default(),
-            &Pricing::from_sessions(sessions, &table),
+            &Pricing::from_sessions(sessions, &Period::default(), &table),
         )
     }
 
@@ -487,7 +493,7 @@ mod tests {
         reqs.push(("mid", 1_000, 0, 0, false));
         reqs.extend(small("mystery", 3, 0));
         let sessions = [requests("s", &reqs)];
-        let m = model_mix_saving(&sessions, &mix_prices());
+        let m = model_mix_saving(&sessions, &Period::default(), &mix_prices());
         assert_eq!((m.unpriced_requests, m.rows[0].small_requests), (3, 20));
         let a = mix_advice(&sessions);
         let f = find(&a, FindingKind::ModelMix);
@@ -507,7 +513,11 @@ mod tests {
         // Claude Code has big and mid, Copilot CLI only small: one finding row, for Claude Code.
         let mut reqs = small("big", 20, 0);
         reqs.push(("mid", 1_000, 0, 0, false));
-        let m = model_mix_saving(&[requests("s", &reqs), other], &mix_prices());
+        let m = model_mix_saving(
+            &[requests("s", &reqs), other],
+            &Period::default(),
+            &mix_prices(),
+        );
         assert_eq!(m.rows.len(), 1);
         assert_eq!(m.rows[0].source, Some(Source::ClaudeCode));
     }
@@ -561,7 +571,7 @@ mod tests {
     #[test]
     fn the_credit_ranked_small_requests_are_not_counted_as_unpriced() {
         let sessions = [credited("c", Source::CopilotCli, &copilot_pair())];
-        let m = model_mix_saving(&sessions, &mix_prices());
+        let m = model_mix_saving(&sessions, &Period::default(), &mix_prices());
         assert_eq!(m.unpriced_requests, 0);
         assert_eq!(m.rows.len(), 1);
         assert_eq!(m.rows[0].basis, MixBasis::Credits);
@@ -605,5 +615,23 @@ mod tests {
         share.push(("gpt-6-luna", 60_000, Some(180.0)));
         share.push(("mai-code-1.1-flash", 1_000, Some(0.001)));
         assert!(none(share));
+    }
+
+    #[test]
+    fn only_the_requests_and_models_of_the_period_are_compared() {
+        let mut reqs = small("small", 1, 0);
+        reqs.extend(small("big", 3, 0));
+        reqs.extend(small("mid", 1, 0));
+        let se = [by_the_minute(requests("s", &reqs))];
+        let whole = model_mix_saving(&se, &from_event(2), &mix_prices());
+        assert_eq!(whole.rows[0].small_requests, 2);
+        // 2 × 1,000 × $5 and 1,000 × $3 per million.
+        assert!((whole.period_usd - 0.013).abs() < 1e-12);
+        let before = from_event(4);
+        assert_eq!(
+            model_mix_saving(&se, &before, &mix_prices()).rows,
+            [],
+            "one model ran"
+        );
     }
 }

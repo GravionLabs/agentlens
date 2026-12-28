@@ -58,7 +58,7 @@ Derived, about the session as a whole:
 | Carry | request | Every counted request that carries the content, also of a skill loaded before `since`; a compaction before `since` has ended it. The first request after a load is part of the load, as today, so it is no carry. | derived |
 | Follow-on tokens, calls and errors, and the calls and errors outside the follow-on windows | request, event | Own time; the load that opened the window may lie before `since`. | derived |
 | Repeat loads, misfires, compactions soon after a load | event (the load) | Count with their load. Loads before `since` are known. A follow-on window still open at `until` gives no signal. | derived |
-| Unused skills, agents, MCP servers | event | Unused means no counted use. A skill that a counted request still carries is not called unused, although its uses in the period are 0. | derived |
+| Unused skills, agents, MCP servers | event | Unused means no counted use. A skill that a counted request still carries is not called unused, although its uses in the period are 0. For this the first request after a load counts as well, although its tokens belong to the load. | derived |
 | **Static context** | | | |
 | Static context items | request | An item is carried by the counted requests after its announcement, also when that lies before `since`. Item count and size count once per session, if a counted request carries the item or the item was announced in the period. | derived |
 | First-request context (per session, per run) | request | Counts in the period in which the real first request was made. A later request never takes its place, also when the first one lies before `since`. | derived |

@@ -100,6 +100,7 @@ mod tests {
             follow_on: Default::default(),
             attributed: Default::default(),
             quality: Default::default(),
+            earlier_loads: Default::default(),
             baseline: BaselineCost {
                 requests: 3,
                 tokens: Tokens::estimated(40),

@@ -257,17 +257,18 @@ pub struct ErrorReport {
 /// Calls in a row needed to call it a loop.
 pub const LOOP_MIN_CALLS: u64 = 3;
 
-/// A retry loop in one session's events: the indices of its first and last call.
+/// A retry loop in one session's events, with the indices of its calls.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct LoopSpan {
     pub first: usize,
     pub last: usize,
+    /// The call that made the run a loop (the [`LOOP_MIN_CALLS`]th): its time decides the period the
+    /// loop counts in.
+    pub completed: usize,
     pub tool: String,
     pub input: Option<String>,
     pub calls: u64,
     pub errors: u64,
-    /// Index of the call that completes the loop (the [`LOOP_MIN_CALLS`]th).
-    pub completed: usize,
 }
 
 /// The retry loops of one session: [`LOOP_MIN_CALLS`] or more adjacent calls (other events in between do
@@ -308,11 +309,11 @@ pub(crate) fn retry_loops(events: &[Event]) -> Vec<LoopSpan> {
                     LoopSpan {
                         first: i,
                         last: i,
+                        completed: i,
                         tool: c.name.clone(),
                         input: c.input_summary.clone(),
                         calls: 1,
                         errors: u64::from(failed),
-                        completed: i,
                     },
                     u64::from(failed),
                 ));

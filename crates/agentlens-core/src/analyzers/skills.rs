@@ -15,6 +15,10 @@
 //! - **follow-on**: what the requests after the load cost until the next user
 //!   turn, the next skill or a compaction. The usage numbers are measured, but
 //!   attributing them to the skill is an assumption.
+//!
+//! A period counts what happens inside it: a load by its own time, a request by its own. Events before
+//! it are context only, so a skill loaded before the period has the carry of the requests in it, but no
+//! use (ADR 0014).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
@@ -22,10 +26,12 @@ use std::path::PathBuf;
 use jiff::{Timestamp, tz::TimeZone};
 use serde::{Deserialize, Serialize};
 
+use crate::adapter::Period;
 use crate::analyzers::flow::{LoopSpan, retry_loops};
 use crate::inventory::{Inventory, SkillEntry};
 use crate::model::{
-    ContextKind, EventKind, SessionEvents, SkillInvoked, SkillTrigger, Source, ToolStatus, Usage,
+    ContextKind, Event, EventKind, SessionEvents, SkillInvoked, SkillTrigger, Source, ToolStatus,
+    Usage,
 };
 use crate::tokens::{TokenEstimator, Tokens};
 
@@ -133,12 +139,49 @@ pub struct SkillStats {
     /// Quality signals of main-agent loads.
     #[serde(default)]
     pub quality: QualitySignals,
+    /// Loads before the period that a request in it still had in its context. They are no uses, but
+    /// `carry` holds their content too. Not part of the output.
+    #[serde(skip)]
+    pub earlier_loads: EarlierLoads,
+}
+
+/// Loads before the period whose content a counted request had in its context.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct EarlierLoads {
+    pub count: u32,
+    /// The size of their content.
+    pub tokens: u64,
 }
 
 impl SkillStats {
     /// Tokens the skill adds on top of the work itself: baseline + load + carry.
     pub fn overhead_tokens(&self) -> u64 {
         self.baseline.tokens.count + self.load.count + self.carry.tokens.count
+    }
+
+    /// The loads behind `carry`: those of the period and those before it that it still carried.
+    pub fn loads_in_context(&self) -> u64 {
+        u64::from(self.invocations) + u64::from(self.earlier_loads.count)
+    }
+
+    /// The content those loads put into the context.
+    pub fn tokens_in_context(&self) -> u64 {
+        self.load.count + self.earlier_loads.tokens
+    }
+
+    /// `true` if the period neither loaded the skill, nor used its files, nor still carried its
+    /// content from an earlier load.
+    pub fn is_unused(&self) -> bool {
+        self.loads_in_context() == 0 && self.file_uses == 0
+    }
+
+    /// `true` if anything of the skill counts in the period.
+    fn has_figures(&self) -> bool {
+        !self.is_unused()
+            || self.follow_on.requests > 0
+            || self.attributed.requests > 0
+            || self.quality.follow_on_calls > 0
+            || self.quality.follow_on_retry_loops > 0
     }
 }
 
@@ -218,44 +261,51 @@ pub struct RequestShare {
     /// Index of the `Usage` event in the events of that session; `None` for a load that no
     /// request followed.
     pub event: Option<usize>,
-    /// Index of the event whose time decides the period the tokens count in: the load for the tokens
-    /// of a load, else the request.
-    pub counted_at: usize,
     pub tokens: u64,
 }
 
+/// The analysis of whole sessions, without a period.
 pub fn analyze(
     inventory: &Inventory,
     sessions: &[SessionEvents],
     estimator: &dyn TokenEstimator,
 ) -> SkillReport {
-    analyze_traced(inventory, sessions, estimator).0
+    analyze_in(
+        inventory,
+        sessions,
+        &Period::default(),
+        estimator,
+        &TimeZone::UTC,
+    )
 }
 
-/// [`analyze`] with the days of `uses_by_day` counted in `tz` instead of UTC, for a report that shows
-/// them.
+/// [`analyze`] for `period`, with the days of `uses_by_day` counted in `tz`. `sessions` hold no event at
+/// or after its end ([`Period::up_to_end`]); earlier events are context.
 pub fn analyze_in(
     inventory: &Inventory,
     sessions: &[SessionEvents],
+    period: &Period,
     estimator: &dyn TokenEstimator,
     tz: &TimeZone,
 ) -> SkillReport {
-    traced(inventory, sessions, estimator, tz).0
+    traced(inventory, sessions, period, estimator, tz).0
 }
 
-/// [`analyze`], plus per skill the requests behind its baseline, load and carry tokens. The shares
-/// add up to [`SkillStats::overhead_tokens`].
+/// [`analyze_in`] (days in UTC), plus per skill the requests behind its baseline, load and carry
+/// tokens. The shares add up to [`SkillStats::overhead_tokens`].
 pub fn analyze_traced(
     inventory: &Inventory,
     sessions: &[SessionEvents],
+    period: &Period,
     estimator: &dyn TokenEstimator,
 ) -> (SkillReport, BTreeMap<String, Vec<RequestShare>>) {
-    traced(inventory, sessions, estimator, &TimeZone::UTC)
+    traced(inventory, sessions, period, estimator, &TimeZone::UTC)
 }
 
 fn traced(
     inventory: &Inventory,
     sessions: &[SessionEvents],
+    period: &Period,
     estimator: &dyn TokenEstimator,
     tz: &TimeZone,
 ) -> (SkillReport, BTreeMap<String, Vec<RequestShare>>) {
@@ -279,12 +329,20 @@ fn traced(
     let mut listing_measured = true;
     let mut session_contexts: Vec<SessionContext> = Vec::new();
     for (si, se) in sessions.iter().enumerate() {
-        report.sessions += 1;
+        let counts = |e: &Event| period.counts(&se.session, e);
+        let session_counts = period.has_counted(se);
+        report.sessions += u32::from(session_counts);
         let (mut session_requests, mut session_context) = (0u64, 0u64);
         let mut has_listing = false;
-        for e in &se.events {
+        // A listing sent before the period is part of its requests.
+        let last_request = se
+            .events
+            .iter()
+            .rposition(|e| matches!(&e.kind, EventKind::Usage(u) if !u.subagent) && counts(e));
+        for (i, e) in se.events.iter().enumerate() {
             if let EventKind::ContextItem(item) = &e.kind
                 && item.kind == ContextKind::SkillListing
+                && (counts(e) || last_request.is_some_and(|last| last > i))
             {
                 let tokens = item
                     .tokens
@@ -293,7 +351,9 @@ fn traced(
                 listing_measured &= tokens.measured;
                 has_listing = true;
             }
-            if let EventKind::Usage(u) = &e.kind {
+            if let EventKind::Usage(u) = &e.kind
+                && counts(e)
+            {
                 let totals = &mut report.totals;
                 totals.requests += 1;
                 totals.subagent_requests += u64::from(u.subagent);
@@ -314,16 +374,13 @@ fn traced(
                 average_context: average,
             });
         }
-        let requests = se
-            .events
-            .iter()
-            .filter(|e| matches!(e.kind, EventKind::Usage(_)))
-            .count() as u64;
-        *report
-            .requests_by_source
-            .entry(se.session.source)
-            .or_default() += requests;
-        for e in &se.events {
+        if session_counts {
+            *report
+                .requests_by_source
+                .entry(se.session.source)
+                .or_default() += session_requests;
+        }
+        for e in se.events.iter().filter(|e| counts(e)) {
             if let Some(at) = e.at {
                 report.first_event = Some(report.first_event.map_or(at, |f| f.min(at)));
                 report.last_event = Some(report.last_event.map_or(at, |l| l.max(at)));
@@ -344,17 +401,19 @@ fn traced(
             };
             let known = inventory.skills.iter().any(|s| s.name == skill.name);
             if skill.trigger == SkillTrigger::User && !known {
-                *ignored.entry(skill.name.clone()).or_default() += 1;
+                if counts(e) {
+                    *ignored.entry(skill.name.clone()).or_default() += 1;
+                }
                 continue;
             }
             let acc = accs
                 .entry(skill.name.clone())
                 .or_insert_with(|| Acc::new(&skill.name, false, Vec::new()));
-            acc.record(si, se, i, (e.at, tz), skill, inventory, estimator);
+            acc.record(si, se, i, period, tz, skill, inventory, estimator);
             if !skill.subagent {
                 let repeat = !in_context.insert(skill.name.as_str());
                 let loops = loops.get_or_insert_with(|| retry_loops(&se.events));
-                let window = acc.record_quality(se, i, skill, repeat, loops);
+                let window = acc.record_quality(se, i, period, skill, repeat, loops);
                 windows.entry(skill.name.as_str()).or_default().push(window);
             }
         }
@@ -362,6 +421,7 @@ fn traced(
             let (mut calls, mut errors) = (0, 0);
             for (k, e) in se.events.iter().enumerate() {
                 if let EventKind::ToolCall(c) = &e.kind
+                    && counts(e)
                     && !spans.iter().any(|&(a, b)| (a..b).contains(&k))
                 {
                     calls += 1;
@@ -385,7 +445,7 @@ fn traced(
                 _ => None,
             })
             .collect();
-        for e in &se.events {
+        for e in se.events.iter().filter(|e| counts(e)) {
             if let EventKind::SkillFileUse(name) = &e.kind
                 && !edited.contains(name.as_str())
                 && let Some(acc) = accs.get_mut(name)
@@ -395,7 +455,7 @@ fn traced(
             }
         }
 
-        for e in &se.events {
+        for e in se.events.iter().filter(|e| counts(e)) {
             if let EventKind::Usage(u) = &e.kind
                 && let Some(name) = &u.skill
             {
@@ -415,8 +475,10 @@ fn traced(
             .iter()
             .filter(|s| &s.name == name)
             .collect();
-        acc.stats.baseline = baseline(&entries, sessions, &mut acc.shares);
+        acc.stats.baseline = baseline(&entries, sessions, period, &mut acc.shares);
     }
+    // A skill that is not installed and was only loaded before the period has nothing to show.
+    accs.retain(|_, acc| acc.stats.in_inventory || acc.stats.has_figures());
 
     report.totals.measured = report.totals.requests > 0 && all_measured;
     report.totals.listing_tokens.measured = report.totals.listing_sessions > 0 && listing_measured;
@@ -465,6 +527,7 @@ impl Acc {
                     tokens: Tokens::estimated(0),
                 },
                 quality: QualitySignals::default(),
+                earlier_loads: EarlierLoads::default(),
             },
             sessions: BTreeSet::new(),
             projects: BTreeSet::new(),
@@ -473,36 +536,26 @@ impl Acc {
         }
     }
 
+    /// The load at event `i`: its use and size if it counts in the period, and what the counted
+    /// requests after it carried and used.
     #[allow(clippy::too_many_arguments)]
     fn record(
         &mut self,
         si: usize,
         se: &SessionEvents,
         i: usize,
-        (at, tz): (Option<Timestamp>, &TimeZone),
+        period: &Period,
+        tz: &TimeZone,
         skill: &SkillInvoked,
         inventory: &Inventory,
         estimator: &dyn TokenEstimator,
     ) {
+        let counts = |k: usize| period.counts(&se.session, &se.events[k]);
+        let load_counts = counts(i);
+        if load_counts {
+            self.record_use(se, se.events[i].at, tz, skill.trigger);
+        }
         let s = &mut self.stats;
-        s.invocations += 1;
-        match skill.trigger {
-            SkillTrigger::Model => s.triggers.model += 1,
-            SkillTrigger::User => s.triggers.user += 1,
-            SkillTrigger::Nested => s.triggers.nested += 1,
-        }
-        *s.by_source.entry(se.session.source).or_default() += 1;
-        self.sessions
-            .insert(format!("{}:{}", se.session.source.id(), se.session.id));
-        if let Some(dir) = &se.session.project_dir {
-            self.projects.insert(dir.clone());
-        }
-        if let Some(at) = at {
-            s.first_used = Some(s.first_used.map_or(at, |f| f.min(at)));
-            s.last_used = Some(s.last_used.map_or(at, |l| l.max(at)));
-            let day = crate::zone::day(at, tz);
-            *s.uses_by_day.entry(day).or_default() += 1;
-        }
 
         let window_end = se.events[i + 1..]
             .iter()
@@ -545,25 +598,27 @@ impl Acc {
             (None, Some(bytes), _) => estimator.count_bytes(bytes),
             (None, None, Some(entry)) => entry.body_tokens,
             (None, None, None) => {
-                s.unknown_loads += 1;
+                s.unknown_loads += u32::from(load_counts);
                 Tokens::estimated(0)
             }
         };
-        s.load.count += load.count;
-        self.all_loads_measured &= load.measured;
+        if load_counts {
+            s.load.count += load.count;
+            self.all_loads_measured &= load.measured;
+            self.shares.push(RequestShare {
+                session: si,
+                event: first_after.map(|(k, _)| k),
+                tokens: load.count,
+            });
+        }
 
         // Carry: every request after the first one that saw the content.
-        self.shares.push(RequestShare {
-            session: si,
-            event: first_after.map(|(k, _)| k),
-            counted_at: i,
-            tokens: load.count,
-        });
-        for (k, u) in after {
+        let mut in_context = first_after.is_some_and(|(k, _)| counts(k));
+        for (k, u) in after.filter(|(k, _)| counts(*k)) {
+            in_context = true;
             self.shares.push(RequestShare {
                 session: si,
                 event: Some(k),
-                counted_at: k,
                 tokens: load.count,
             });
             let total = u.total_input();
@@ -577,40 +632,80 @@ impl Acc {
             s.carry.cache_read_tokens += cached;
             s.carry.uncached_tokens += load.count - cached;
         }
+        if in_context && !load_counts {
+            s.earlier_loads.count += 1;
+            s.earlier_loads.tokens += load.count;
+        }
 
         // Follow-on: until the next turn, skill or compaction.
         let end = follow_on_end(se, i);
         for e in &se.events[i + 1..end] {
-            if let EventKind::Usage(u) = &e.kind {
+            if let EventKind::Usage(u) = &e.kind
+                && period.counts(&se.session, e)
+            {
                 s.follow_on.add(u);
             }
         }
     }
 
+    /// One use of the skill: a load in the period.
+    fn record_use(
+        &mut self,
+        se: &SessionEvents,
+        at: Option<Timestamp>,
+        tz: &TimeZone,
+        trigger: SkillTrigger,
+    ) {
+        let s = &mut self.stats;
+        s.invocations += 1;
+        match trigger {
+            SkillTrigger::Model => s.triggers.model += 1,
+            SkillTrigger::User => s.triggers.user += 1,
+            SkillTrigger::Nested => s.triggers.nested += 1,
+        }
+        *s.by_source.entry(se.session.source).or_default() += 1;
+        self.sessions
+            .insert(format!("{}:{}", se.session.source.id(), se.session.id));
+        if let Some(dir) = &se.session.project_dir {
+            self.projects.insert(dir.clone());
+        }
+        if let Some(at) = at {
+            s.first_used = Some(s.first_used.map_or(at, |f| f.min(at)));
+            s.last_used = Some(s.last_used.map_or(at, |l| l.max(at)));
+            let day = crate::zone::day(at, tz);
+            *s.uses_by_day.entry(day).or_default() += 1;
+        }
+    }
+
     /// Quality signals of one main-agent load at event `i`; returns its follow-on window `i + 1 .. end`.
+    /// The signals of the load itself count with it, the calls and loops after it by their own time.
     fn record_quality(
         &mut self,
         se: &SessionEvents,
         i: usize,
+        period: &Period,
         skill: &SkillInvoked,
         repeat: bool,
         loops: &[LoopSpan],
     ) -> (usize, usize) {
         let q = &mut self.stats.quality;
+        let counts = |k: usize| period.counts(&se.session, &se.events[k]);
         let end = follow_on_end(se, i);
         let window = &se.events[i + 1..end];
-        q.repeat_loads += u32::from(repeat);
-        let ender = se.events.get(end).map(|e| &e.kind);
-        q.compactions_soon += u32::from(matches!(ender, Some(EventKind::Compaction)));
-        let worked = window
-            .iter()
-            .any(|e| matches!(e.kind, EventKind::ToolCall(_) | EventKind::SkillFileUse(_)));
-        q.misfires += u32::from(
-            skill.trigger == SkillTrigger::Model
-                && matches!(ender, Some(EventKind::UserTurn))
-                && !worked,
-        );
-        for e in window {
+        if counts(i) {
+            q.repeat_loads += u32::from(repeat);
+            let ender = se.events.get(end).map(|e| &e.kind);
+            q.compactions_soon += u32::from(matches!(ender, Some(EventKind::Compaction)));
+            let worked = window
+                .iter()
+                .any(|e| matches!(e.kind, EventKind::ToolCall(_) | EventKind::SkillFileUse(_)));
+            q.misfires += u32::from(
+                skill.trigger == SkillTrigger::Model
+                    && matches!(ender, Some(EventKind::UserTurn))
+                    && !worked,
+            );
+        }
+        for e in window.iter().filter(|e| period.counts(&se.session, e)) {
             if let EventKind::ToolCall(c) = &e.kind {
                 q.follow_on_calls += 1;
                 q.follow_on_errors += u64::from(c.status == ToolStatus::Error);
@@ -618,7 +713,7 @@ impl Acc {
         }
         q.follow_on_retry_loops += loops
             .iter()
-            .filter(|l| (i + 1..end).contains(&l.first))
+            .filter(|l| (i + 1..end).contains(&l.first) && counts(l.completed))
             .count() as u32;
         (i + 1, end)
     }
@@ -645,17 +740,22 @@ fn follow_on_end(se: &SessionEvents, i: usize) -> usize {
         .map_or(se.events.len(), |p| i + 1 + p)
 }
 
-/// Listing tokens × the requests of every session in which the skill is listed.
+/// Listing tokens × the counted requests of every session in which the skill is listed.
 /// Per session the first visible copy (sorted by file) decides the listing size.
 /// The result is measured only if every listing size that went into it was.
 fn baseline(
     entries: &[&SkillEntry],
     sessions: &[SessionEvents],
+    period: &Period,
     shares: &mut Vec<RequestShare>,
 ) -> BaselineCost {
     let (mut requests, mut tokens) = (0u64, 0u64);
     let (mut counted, mut all_measured) = (false, true);
-    for (si, se) in sessions.iter().enumerate() {
+    for (si, se) in sessions
+        .iter()
+        .enumerate()
+        .filter(|(_, se)| period.has_counted(se))
+    {
         let visible = entries.iter().find(|entry| {
             entry.locations.iter().any(|loc| {
                 loc.kind.clients().contains(&se.session.source)
@@ -668,17 +768,13 @@ fn baseline(
             })
         });
         if let Some(entry) = visible {
-            let n = se
-                .events
-                .iter()
-                .filter(|e| matches!(e.kind, EventKind::Usage(_)))
-                .count() as u64;
+            let mut n = 0;
             for (k, e) in se.events.iter().enumerate() {
-                if matches!(e.kind, EventKind::Usage(_)) {
+                if matches!(e.kind, EventKind::Usage(_)) && period.counts(&se.session, e) {
+                    n += 1;
                     shares.push(RequestShare {
                         session: si,
                         event: Some(k),
-                        counted_at: k,
                         tokens: entry.baseline_tokens.count,
                     });
                 }
@@ -1460,6 +1556,194 @@ mod tests {
             call(ToolStatus::Error),
         ]);
         assert_eq!(q, QualitySignals::default());
+    }
+
+    /// The report of [`measured_session`] for the period from its event `since` to before `until`.
+    fn period_report(since: Option<usize>, until: Option<usize>) -> SkillReport {
+        analyze_period(measured_session(), since, until)
+    }
+
+    fn analyze_period(
+        se: SessionEvents,
+        since: Option<usize>,
+        until: Option<usize>,
+    ) -> SkillReport {
+        let at = |i: usize| se.events[i].at.unwrap();
+        let period = Period {
+            since: since.map(at),
+            until: until.map(at),
+        };
+        let listed = entry(
+            "demo",
+            20,
+            100,
+            LocationKind::UserClaude,
+            "/home/u/.claude/skills",
+        );
+        analyze_in(
+            &inventory(vec![listed]),
+            &period.up_to_end(std::slice::from_ref(&se)),
+            &period,
+            &CharsPerToken,
+            &TimeZone::UTC,
+        )
+    }
+
+    #[test]
+    fn a_skill_loaded_before_the_period_has_the_carry_of_its_requests_and_no_use() {
+        // From event 4 on: the requests of 2,405 (cached 2,400), 7 (a subagent) and 2,001 tokens.
+        let r = period_report(Some(4), None);
+        let s = find(&r, "demo");
+        assert_eq!((s.invocations, s.sessions, s.first_used), (0, 0, None));
+        assert!(s.uses_by_day.is_empty() && s.by_source.is_empty() && s.projects.is_empty());
+        assert_eq!(s.load.count, 0);
+        assert_eq!((s.carry.requests, s.carry.tokens.count), (2, 2_800));
+        assert_eq!(s.carry.cache_read_tokens, 2_796);
+        assert_eq!((s.follow_on.requests, s.follow_on.output), (2, 53));
+        assert_eq!((s.baseline.requests, s.baseline.tokens.count), (3, 60));
+        assert_eq!(
+            s.earlier_loads,
+            EarlierLoads {
+                count: 1,
+                tokens: 1_400
+            }
+        );
+        assert!(!s.is_unused());
+        assert_eq!((r.sessions, r.totals.requests), (1, 3));
+    }
+
+    #[test]
+    fn the_first_request_after_an_earlier_load_is_no_carry_but_keeps_the_skill_in_use() {
+        let r = period_report(Some(3), Some(4));
+        let s = find(&r, "demo");
+        assert_eq!((s.invocations, s.load.count, s.carry.requests), (0, 0, 0));
+        assert!(!s.is_unused());
+    }
+
+    #[test]
+    fn a_compaction_before_the_period_ends_the_carry() {
+        let mut se = measured_session();
+        se.events[4].kind = EventKind::Compaction;
+        let r = analyze_period(se, Some(5), None);
+        let s = find(&r, "demo");
+        assert_eq!((s.carry.requests, s.earlier_loads.count), (0, 0));
+        assert!(s.is_unused());
+    }
+
+    #[test]
+    fn a_load_without_a_request_before_the_end_is_estimated() {
+        // 4,000 bytes; the request that would measure the growth lies after the period.
+        let s = find(&period_report(None, Some(3)), "demo").clone();
+        assert_eq!((s.invocations, s.load), (1, Tokens::estimated(1_000)));
+    }
+
+    #[test]
+    fn adjacent_periods_add_up_to_the_whole_session() {
+        let whole = period_report(None, None);
+        let sums = |r: &SkillReport| {
+            let s = find(r, "demo");
+            [
+                u64::from(s.invocations),
+                s.overhead_tokens(),
+                s.carry.requests,
+                s.follow_on.requests,
+                s.baseline.requests,
+                r.totals.tokens,
+            ]
+        };
+        // 1 use; 1,400 load + 2,800 carry + 5 × 20 baseline.
+        assert_eq!(sums(&whole)[..2], [1, 4_300]);
+        for split in [4, 5, 6, 7] {
+            let (a, b) = (
+                sums(&period_report(None, Some(split))),
+                sums(&period_report(Some(split), None)),
+            );
+            let added: Vec<u64> = a.iter().zip(b).map(|(a, b)| a + b).collect();
+            assert_eq!(added, sums(&whole), "split at event {split}");
+        }
+    }
+
+    #[test]
+    fn signals_count_with_their_load_and_calls_by_their_own_time() {
+        let fail = || call(ToolStatus::Error);
+        let kinds = vec![
+            model("demo"),
+            EventKind::UserTurn, // a misfire
+            model("demo"),       // 2: a repeat of a load before the period
+            fail(),
+            fail(), // 4
+            fail(), // 5: completes the loop
+            EventKind::Compaction,
+        ];
+        let of = |since| {
+            let se = session("s", Source::ClaudeCode, "/p", kinds.clone());
+            find(&analyze_period(se, Some(since), None), "demo")
+                .quality
+                .clone()
+        };
+        let q = of(2);
+        assert_eq!((q.repeat_loads, q.misfires, q.compactions_soon), (1, 0, 1));
+        assert_eq!((q.follow_on_calls, q.follow_on_retry_loops), (3, 1));
+        let q = of(4);
+        assert_eq!((q.repeat_loads, q.compactions_soon), (0, 0));
+        assert_eq!((q.follow_on_calls, q.follow_on_errors), (2, 2));
+        assert_eq!(q.follow_on_retry_loops, 1);
+        assert_eq!(of(6).follow_on_retry_loops, 0);
+    }
+
+    #[test]
+    fn file_uses_and_ignored_commands_count_by_their_own_time() {
+        let kinds = |edit: bool| {
+            vec![
+                if edit {
+                    EventKind::SkillFileEdit("demo".into())
+                } else {
+                    EventKind::UserTurn
+                },
+                EventKind::SkillFileUse("demo".into()),
+                skill("custom", SkillTrigger::User, None),
+                skill("gone", SkillTrigger::Model, Some(40)),
+                EventKind::SkillFileUse("demo".into()),
+                skill("custom", SkillTrigger::User, None),
+            ]
+        };
+        let of = |edit| {
+            let se = session("s", Source::ClaudeCode, "/p", kinds(edit));
+            analyze_period(se, Some(4), None)
+        };
+        let r = of(false);
+        assert_eq!(find(&r, "demo").file_uses, 1);
+        assert_eq!(r.ignored_commands[0].count, 1);
+        assert_eq!(
+            r.skills.len(),
+            1,
+            "`gone` is not installed and has nothing in the period"
+        );
+        assert_eq!(
+            find(&of(true), "demo").file_uses,
+            0,
+            "the edit before the period is known"
+        );
+    }
+
+    #[test]
+    fn a_listing_sent_before_the_period_counts_with_the_requests_after_it() {
+        use crate::model::ContextItem;
+        let listing = || {
+            EventKind::ContextItem(ContextItem {
+                kind: ContextKind::SkillListing,
+                name: None,
+                bytes: 400,
+                tokens: None,
+            })
+        };
+        let of = |since| {
+            let kinds = vec![listing(), usage(1, 0, 0, 0, false), EventKind::UserTurn];
+            let se = session("s", Source::ClaudeCode, "/p", kinds);
+            let t = analyze_period(se, Some(since), None).totals;
+            (t.listing_sessions, t.listing_tokens.count)
+        };
+        assert_eq!((of(1), of(2)), ((1, 100), (0, 0)));
     }
 }
 

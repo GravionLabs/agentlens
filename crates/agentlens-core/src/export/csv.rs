@@ -251,6 +251,7 @@ pub fn unused(items: &[&UnusedItem]) -> Result<String, CsvError> {
         "requests",
         "overhead_tokens",
         "overhead_measured",
+        "carried",
     ];
     let rows = items
         .iter()
@@ -272,6 +273,7 @@ pub fn unused(items: &[&UnusedItem]) -> Result<String, CsvError> {
                 i.overhead_tokens
                     .map(|t| t.measured.to_string())
                     .unwrap_or_default(),
+                i.carried.to_string(),
             ]
         })
         .collect();

@@ -10,6 +10,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
+use crate::adapter::Period;
 use crate::analyzers::context::{ContextReport, mcp_server};
 use crate::analyzers::skills::SkillReport;
 use crate::catalog::Catalog;
@@ -34,6 +35,10 @@ pub struct UnusedItem {
     /// Uses in the analyzed period. For a skill: the times it was loaded plus the tool calls that read
     /// or ran files in its folder.
     pub uses: u32,
+    /// For a skill: a request of the period still had its content in the context from a load before the
+    /// period. Such a skill has no use in the period, but it is not unused.
+    #[serde(default)]
+    pub carried: bool,
     /// Requests that carried the item.
     pub requests: u64,
     /// Baseline tokens over the period (estimated unless the client reported the sizes); `None` if unknown.
@@ -42,6 +47,13 @@ pub struct UnusedItem {
     /// does not prove that it is used.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub referenced_by: Vec<Reference>,
+}
+
+impl UnusedItem {
+    /// `true` if the period neither used the item nor still carried it from an earlier load.
+    pub fn is_unused(&self) -> bool {
+        self.uses == 0 && !self.carried
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -79,19 +91,23 @@ fn applies(session: &SessionEvents, clients: &[Source], project: &Option<PathBuf
         && (project.is_none() || *project == session.session.project_dir)
 }
 
-fn main_requests(session: &SessionEvents) -> u64 {
+fn main_requests(session: &SessionEvents, period: &Period) -> u64 {
     session
         .events
         .iter()
         .filter(|e| matches!(&e.kind, EventKind::Usage(u) if !u.subagent))
+        .filter(|e| period.counts(&session.session, e))
         .count() as u64
 }
 
+/// `skills` and `context` are the reports of the same `sessions` and `period`; the uses and requests of
+/// agents and MCP servers count by their own time.
 pub fn analyze(
     skills: &SkillReport,
     catalog: &Catalog,
     context: &ContextReport,
     sessions: &[SessionEvents],
+    period: &Period,
     references: &References,
 ) -> UnusedReport {
     let mut items = Vec::new();
@@ -103,9 +119,10 @@ pub fn analyze(
             project: None,
             clients: s.clients.clone(),
             uses: s.invocations + s.file_uses,
+            carried: s.earlier_loads.count > 0,
             requests: s.baseline.requests,
             overhead_tokens: Some(s.baseline.tokens),
-            referenced_by: if s.invocations + s.file_uses == 0 {
+            referenced_by: if s.is_unused() {
                 references.get(&s.name).cloned().unwrap_or_default()
             } else {
                 Vec::new()
@@ -119,12 +136,13 @@ pub fn analyze(
             .iter()
             .filter(|se| applies(se, &a.clients, &a.project))
         {
-            requests += main_requests(se);
+            requests += main_requests(se, period);
             uses += se
                 .events
                 .iter()
                 .filter(|e| matches!(&e.kind, EventKind::ToolCall(c)
                     if is_agent_tool(&c.name) && c.input_summary.as_deref() == Some(a.name.as_str())))
+                .filter(|e| period.counts(&se.session, e))
                 .count() as u32;
         }
         items.push(UnusedItem {
@@ -133,6 +151,7 @@ pub fn analyze(
             project: a.project.clone(),
             clients: a.clients.clone(),
             uses,
+            carried: false,
             requests,
             overhead_tokens: Some(Tokens {
                 count: a.listing_tokens.count * requests,
@@ -155,6 +174,7 @@ pub fn analyze(
                 .filter(
                     |e| matches!(&e.kind, EventKind::ToolCall(c) if calls_server(&c.name, &server)),
                 )
+                .filter(|e| period.counts(&se.session, e))
                 .count() as u32;
         }
         let rows: Vec<_> = context
@@ -176,6 +196,7 @@ pub fn analyze(
             project: m.project.clone(),
             clients: m.clients.clone(),
             uses,
+            carried: false,
             requests: rows.iter().map(|r| r.requests).sum(),
             overhead_tokens: (!rows.is_empty()).then(|| Tokens {
                 count: rows.iter().map(|r| r.overhead_tokens.count).sum(),
@@ -195,7 +216,7 @@ pub fn analyze(
             .then_with(|| a.name.cmp(&b.name))
     });
     UnusedReport {
-        sessions: sessions.len() as u32,
+        sessions: sessions.iter().filter(|se| period.has_counted(se)).count() as u32,
         items,
     }
 }
@@ -252,6 +273,7 @@ mod tests {
             follow_on: Default::default(),
             attributed: Default::default(),
             quality: Default::default(),
+            earlier_loads: Default::default(),
             baseline: BaselineCost {
                 requests: 4,
                 tokens: Tokens::estimated(baseline),
@@ -344,7 +366,14 @@ mod tests {
                 request(),
             ],
         )];
-        let r = analyze(&skills, &catalog, &context, &sessions, &References::new());
+        let r = analyze(
+            &skills,
+            &catalog,
+            &context,
+            &sessions,
+            &Period::default(),
+            &References::new(),
+        );
         let find = |kind, name: &str| {
             r.items
                 .iter()
@@ -431,6 +460,7 @@ mod tests {
             &Catalog::default(),
             &ContextReport::default(),
             &[],
+            &Period::default(),
             &refs,
         );
         let names: Vec<&str> = r.items.iter().map(|i| i.name.as_str()).collect();
@@ -443,11 +473,85 @@ mod tests {
             &Catalog::default(),
             &ContextReport::default(),
             &[],
+            &Period::default(),
             &refs,
         );
         let names: Vec<&str> = r.items.iter().map(|i| i.name.as_str()).collect();
         assert_eq!(names, ["used", "idle", "other"]);
         assert_eq!(r.items[2].referenced_by, [reference]);
         assert!(r.items[0].referenced_by.is_empty());
+    }
+
+    #[test]
+    fn uses_and_requests_count_by_their_own_time_and_a_carried_skill_is_not_unused() {
+        let mut early = skill("early", 0, 100);
+        early.earlier_loads.count = 1;
+        let skills = SkillReport {
+            skills: vec![early, skill("idle", 0, 50)],
+            ..SkillReport::default()
+        };
+        let catalog = Catalog {
+            agents: vec![AgentEntry {
+                name: "reviewer".into(),
+                file: "a.md".into(),
+                project: None,
+                clients: vec![Source::ClaudeCode],
+                listing_tokens: Tokens::estimated(10),
+            }],
+            mcp_servers: vec![McpServer {
+                name: "srv".into(),
+                file: "c.json".into(),
+                project: None,
+                clients: vec![Source::ClaudeCode],
+            }],
+            warnings: vec![],
+        };
+        let mut se = session(
+            Source::ClaudeCode,
+            "/work/demo",
+            vec![
+                call("Task", Some("reviewer")),
+                call("mcp__srv__a", None),
+                request(),
+                request(),
+                call("mcp__srv__a", None),
+            ],
+        );
+        let second = |i: usize| jiff::Timestamp::from_second(1_790_000_000 + i as i64).ok();
+        for (i, e) in se.events.iter_mut().enumerate() {
+            e.at = second(i);
+        }
+        let refs: References = ["early", "idle"]
+            .into_iter()
+            .map(|name| {
+                let by = Reference {
+                    kind: crate::references::ReferenceKind::Agent,
+                    name: "reviewer".into(),
+                };
+                (name.to_owned(), vec![by])
+            })
+            .collect();
+        let period = Period {
+            since: second(3),
+            until: None,
+        };
+        let context = ContextReport::default();
+        let r = analyze(&skills, &catalog, &context, &[se], &period, &refs);
+        assert_eq!(r.sessions, 1);
+        let get = |name: &str| r.items.iter().find(|i| i.name == name).unwrap();
+        let early = get("early");
+        assert_eq!(
+            (early.uses, early.carried, early.is_unused()),
+            (0, true, false)
+        );
+        assert_eq!(early.referenced_by, [], "only for unused skills");
+        assert!(get("idle").is_unused() && !get("idle").referenced_by.is_empty());
+        let reviewer = get("reviewer");
+        assert_eq!(
+            (reviewer.uses, reviewer.requests),
+            (0, 1),
+            "called before the period"
+        );
+        assert_eq!(get("srv").uses, 1);
     }
 }

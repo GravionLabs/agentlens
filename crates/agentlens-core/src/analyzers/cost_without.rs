@@ -107,15 +107,18 @@ fn input_price(prices: &PriceTable, se: &SessionEvents, u: &crate::model::Usage)
     Some(per_million / 1_000_000.0 / total as f64)
 }
 
-/// The (session, event) positions of the main-agent requests of the sessions the filter accepts.
+/// The (session, event) positions of the main-agent requests of `period` in the sessions the filter accepts.
 fn main_requests(
     sessions: &[SessionEvents],
+    period: &Period,
     applies: impl Fn(&SessionEvents) -> bool,
 ) -> Vec<(usize, usize)> {
     let mut out = Vec::new();
     for (si, se) in sessions.iter().enumerate().filter(|(_, se)| applies(se)) {
         for (k, e) in se.events.iter().enumerate() {
-            if matches!(&e.kind, EventKind::Usage(u) if !u.subagent) {
+            if matches!(&e.kind, EventKind::Usage(u) if !u.subagent)
+                && period.counts(&se.session, e)
+            {
                 out.push((si, k));
             }
         }
@@ -123,10 +126,11 @@ fn main_requests(
     out
 }
 
-/// The tokens an MCP server adds to the main-agent requests after the first appearance of each of its
+/// The tokens an MCP server adds to the main-agent requests of `period` after the first appearance of each of its
 /// context items, like the context analysis counts them.
 fn mcp_shares(
     sessions: &[SessionEvents],
+    period: &Period,
     server: &str,
     clients: &[crate::model::Source],
     estimator: &dyn TokenEstimator,
@@ -158,11 +162,12 @@ fn mcp_shares(
         for (first, bytes, reported) in seen.into_values() {
             let tokens = reported.unwrap_or_else(|| estimator.count_bytes(bytes).count);
             for (k, e) in se.events.iter().enumerate().skip(first + 1) {
-                if matches!(&e.kind, EventKind::Usage(u) if !u.subagent) {
+                if matches!(&e.kind, EventKind::Usage(u) if !u.subagent)
+                    && period.counts(&se.session, e)
+                {
                     shares.push(RequestShare {
                         session: si,
                         event: Some(k),
-                        counted_at: k,
                         tokens,
                     });
                 }
@@ -182,7 +187,8 @@ pub fn analyze(
     catalog: &Catalog,
     estimator: &dyn TokenEstimator,
 ) -> WithoutReport {
-    let (skill_report, skill_shares) = skills::analyze_traced(inventory, sessions, estimator);
+    let (skill_report, skill_shares) =
+        skills::analyze_traced(inventory, sessions, period, estimator);
     let mut rows = Vec::new();
     let mut warnings = Vec::new();
     for spec in items {
@@ -215,7 +221,7 @@ pub fn analyze(
                     for a in &found {
                         let project_level = a.project.is_some();
                         let tokens = a.listing_tokens.count;
-                        for key in main_requests(sessions, |se| {
+                        for key in main_requests(sessions, period, |se| {
                             a.clients.contains(&se.session.source)
                                 && (a.project.is_none() || a.project == se.session.project_dir)
                         }) {
@@ -229,7 +235,6 @@ pub fn analyze(
                         |((session, event), (_, tokens))| RequestShare {
                             session,
                             event: Some(event),
-                            counted_at: event,
                             tokens,
                         },
                     ));
@@ -250,7 +255,7 @@ pub fn analyze(
                             clients.push(*c);
                         }
                     }
-                    mcp_shares(sessions, &server, &clients, estimator, &mut shares);
+                    mcp_shares(sessions, period, &server, &clients, estimator, &mut shares);
                     found.len() as u32
                 }
             };
@@ -262,10 +267,6 @@ pub fn analyze(
             ));
             continue;
         }
-        shares.retain(|s| {
-            let se = &sessions[s.session];
-            period.counts(&se.session, &se.events[s.counted_at])
-        });
         rows.push(price_row(sessions, prices, spec, installations, &shares));
     }
     rows.sort_by(|a, b| {

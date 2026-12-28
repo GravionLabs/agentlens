@@ -236,6 +236,7 @@ export function unused(): UnusedReport {
         project: null,
         clients: CLIENTS,
         uses: loadsOf(skill).length,
+        carried: false,
         requests: requests(),
         overhead_tokens: estimate(skill.listing * requests()),
       })),
@@ -245,6 +246,7 @@ export function unused(): UnusedReport {
         project: null,
         clients: ["claude-code" as const],
         uses: server.calls,
+        carried: false,
         requests: requests(),
         overhead_tokens: estimate(
           (server.definitionTokens + server.instructionTokens) * requests(),

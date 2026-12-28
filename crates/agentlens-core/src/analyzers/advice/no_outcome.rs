@@ -1,5 +1,6 @@
 //! Sessions without an outcome.
 
+use crate::adapter::Period;
 use crate::analyzers::advice::Inputs;
 use crate::analyzers::advice::common::{TOP, finding, n, session_label, share};
 use crate::analyzers::advice::types::{Finding, FindingKind, Item};
@@ -26,13 +27,13 @@ pub struct NoOutcomeSession {
     pub id: String,
     pub source: Source,
     pub project: Option<PathBuf>,
-    /// Requests of the main agent.
+    /// Requests of the main agent in the whole session.
     pub main_requests: u64,
     /// Distinct files the session wrote ([`flow::files`]).
     pub files_written: u64,
-    /// Input, output and cache tokens of all requests of the session, subagents included.
+    /// Input, output and cache tokens of its requests in the period, subagents included.
     pub tokens: u64,
-    /// Whether every request of the session was measured.
+    /// Whether every one of those requests was measured.
     pub measured: bool,
 }
 
@@ -48,11 +49,11 @@ pub struct NoOutcomeUse {
     pub unjudged: Vec<Source>,
 }
 
-/// The input of the NoOutcome finding. A session is judged by itself: a later session that commits
-/// its work does not clear it.
-pub fn no_outcome_use(sessions: &[SessionEvents]) -> NoOutcomeUse {
+/// The input of the NoOutcome finding. The sessions that end in the period are judged, each by all its
+/// events and by itself: a later session that commits its work does not clear it.
+pub fn no_outcome_use(sessions: &[SessionEvents], period: &Period) -> NoOutcomeUse {
     let mut out = NoOutcomeUse::default();
-    for se in sessions {
+    for se in sessions.iter().filter(|se| period.ends_in(&se.session)) {
         let (Some(outcome), Some(files)) = (cost::session_outcome(se), flow::files(se)) else {
             if !out.unjudged.contains(&se.session.source) {
                 out.unjudged.push(se.session.source);
@@ -68,8 +69,10 @@ pub fn no_outcome_use(sessions: &[SessionEvents]) -> NoOutcomeUse {
                 if !u.subagent {
                     main_requests += 1;
                 }
-                tokens += u.total_input() + u.output;
-                measured &= u.measured;
+                if period.counts(&se.session, e) {
+                    tokens += u.total_input() + u.output;
+                    measured &= u.measured;
+                }
             }
         }
         if main_requests >= NO_OUTCOME_MIN_REQUESTS && files.written >= NO_OUTCOME_MIN_FILES_WRITTEN
@@ -172,6 +175,7 @@ mod tests {
     use crate::analyzers::advice::retry_loops::RetryLoopUse;
     use crate::analyzers::advice::stuck_session::StuckUse;
     use crate::analyzers::advice::test_support::Req;
+    use crate::analyzers::advice::test_support::{before_event, by_the_minute, from_event};
 
     use crate::analyzers::advice::test_support::{find, find_none, report, requests};
     use crate::analyzers::advice::types::{AdviceReport, Impact};
@@ -236,7 +240,7 @@ mod tests {
             &ModelMixUse::default(),
             &ContextHygieneUse::default(),
             &DelegationUse::default(),
-            &no_outcome_use(sessions),
+            &no_outcome_use(sessions, &Period::default()),
             &CacheExpiryUse::default(),
             &StuckUse::default(),
             &Pricing::default(),
@@ -293,7 +297,7 @@ mod tests {
             outcome_session("short", Source::ClaudeCode, 19, &["/p/a.rs"], &[]),
             outcome_session("reader", Source::ClaudeCode, 25, &[], &[]),
         ];
-        let ids: Vec<String> = no_outcome_use(&sessions)
+        let ids: Vec<String> = no_outcome_use(&sessions, &Period::default())
             .sessions
             .into_iter()
             .map(|s| s.id)
@@ -305,9 +309,12 @@ mod tests {
     fn subagent_requests_do_not_count_towards_the_minimum() {
         // 19 main-agent requests and one subagent request: not judged.
         let s = outcome_session("a", Source::ClaudeCode, 19, &["/p/a.rs"], &[]);
-        assert!(no_outcome_use(&[s]).sessions.is_empty());
+        assert!(no_outcome_use(&[s], &Period::default()).sessions.is_empty());
         let s = outcome_session("a", Source::ClaudeCode, 20, &["/p/a.rs"], &[]);
-        assert_eq!(no_outcome_use(&[s]).sessions[0].main_requests, 20);
+        assert_eq!(
+            no_outcome_use(&[s], &Period::default()).sessions[0].main_requests,
+            20
+        );
     }
 
     #[test]
@@ -360,7 +367,7 @@ mod tests {
             outcome_session("v", Source::VsCodeCopilot, 50, &["/p/a.rs"], &[]),
             outcome_session("o", Source::Otel, 50, &["/p/a.rs"], &[]),
         ];
-        let used = no_outcome_use(&sessions);
+        let used = no_outcome_use(&sessions, &Period::default());
         assert_eq!(used.sessions.len(), 3);
         assert_eq!(used.unjudged, [Source::Otel, Source::VsCodeCopilot]);
         let a = no_outcome_advice(&sessions, 200_000);
@@ -387,5 +394,17 @@ mod tests {
         let f = find(&a, FindingKind::NoOutcome);
         assert_eq!(f.impact.saving.count, 0);
         assert_eq!(f.impact.saving_usd, None);
+    }
+
+    #[test]
+    fn a_session_is_judged_whole_in_the_period_in_which_it_ends() {
+        // 20 main-agent requests, one of a subagent, a written and a read file. The last three
+        // requests, of 1,000 tokens each, lie in the period.
+        let se = by_the_minute(open_session("s"));
+        let of = |p: Period| no_outcome_use(&p.up_to_end(std::slice::from_ref(&se)), &p);
+        let ended = of(from_event(18));
+        let s = &ended.sessions[0];
+        assert_eq!((s.main_requests, s.files_written, s.tokens), (20, 1, 3_000));
+        assert_eq!(of(before_event(22)), NoOutcomeUse::default(), "it goes on");
     }
 }
