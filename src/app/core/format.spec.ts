@@ -1,20 +1,37 @@
-import { afterEach, describe, expect, it } from "vitest";
+// @vitest-environment jsdom
+import { TestBed } from "@angular/core/testing";
+import { BrowserTestingModule, platformBrowserTesting } from "@angular/platform-browser/testing";
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
   compact,
+  dateTime,
   day,
   exactTokens,
+  fromPicker,
   timeOfDay,
   minutes,
   number,
   pathLabel,
   percent,
+  shortDay,
   shortId,
   shortPath,
   sourceLabel,
   tokens,
+  toPicker,
   usd,
 } from "./format";
+import { TimeZoneService } from "./time-zone.service";
 import { tokenFormat } from "./token-format.service";
+
+beforeAll(() => {
+  TestBed.initTestEnvironment(BrowserTestingModule, platformBrowserTesting());
+});
+
+function useZone(name: string): void {
+  TestBed.resetTestingModule();
+  TestBed.inject(TimeZoneService).set(name);
+}
 
 describe("format", () => {
   it("groups thousands and marks missing values as n/a", () => {
@@ -39,6 +56,7 @@ describe("format", () => {
   });
 
   it("formats rates, durations, days and ids", () => {
+    useZone("UTC");
     expect(percent(0.3460207)).toBe("34.6%");
     expect(minutes(90_000)).toBe("1.5");
     expect(day("2026-10-02T09:00:00Z")).toBe("2026-10-02");
@@ -104,5 +122,49 @@ describe("tokens in rounded mode", () => {
 
   it("leaves full mode unchanged", () => {
     expect(tokens(1_550_000)).toBe("1,550,000");
+  });
+});
+
+describe("times and days in the chosen zone", () => {
+  beforeEach(() => localStorage.clear());
+  afterEach(() => useZone(""));
+
+  it("is a day later east of UTC just before midnight", () => {
+    useZone("Europe/Zurich");
+    const at = "2026-10-01T22:30:05.123456789Z";
+    expect(day(at)).toBe("2026-10-02");
+    expect(timeOfDay(at)).toBe("00:30:05");
+    expect(dateTime(at)).toBe("2026-10-02 00:30:05");
+    expect(shortDay(at, new Date("2026-12-28T12:00:00Z"))).toBe("Oct 2");
+  });
+
+  it("is a day earlier west of UTC just after midnight", () => {
+    useZone("America/Los_Angeles");
+    const at = "2027-01-01T03:30:00Z";
+    expect(day(at)).toBe("2026-12-31");
+    expect(timeOfDay(at)).toBe("19:30:00");
+    expect(shortDay(at, new Date("2027-03-01T12:00:00Z"))).toBe("Dec 31, 2026");
+  });
+
+  it("marks a missing or unreadable instant", () => {
+    useZone("Europe/Zurich");
+    for (const bad of [null, undefined, "", "never"]) {
+      expect([day(bad), timeOfDay(bad), dateTime(bad)]).toEqual(["-", "-", "-"]);
+    }
+  });
+
+  it("gives the picker the clock of the zone and reads it back", () => {
+    useZone("Asia/Kolkata");
+    const at = new Date("2026-10-01T20:00:00.250Z");
+    const shown = toPicker(at);
+    expect([shown.getDate(), shown.getHours(), shown.getMinutes()]).toEqual([2, 1, 30]);
+    expect(fromPicker(shown).toISOString()).toBe(at.toISOString());
+  });
+
+  it("reads a picked clock time on the other side of a clock change", () => {
+    useZone("America/Los_Angeles");
+    // 2026-11-01 is the day the clocks go back there.
+    expect(fromPicker(new Date(2026, 10, 1, 12, 0)).toISOString()).toBe("2026-11-01T20:00:00.000Z");
+    expect(fromPicker(new Date(2026, 9, 31, 12, 0)).toISOString()).toBe("2026-10-31T19:00:00.000Z");
   });
 });

@@ -10,6 +10,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ### Changed
 - **core**: A date (`--since 2026-10-01`, also `--until`, `--against` and `--changed-at`) is now midnight in the time zone of the system, not midnight UTC, and the uses per day of the skills are days of that zone. A date in an existing script means another instant, by the offset of the zone; pass an instant or `--tz UTC` for the old meaning
 - **core**: `--tz <IANA name>` on the command line and `tz` in the MCP tools choose the time zone
+- **app**: Times and days are shown in the time zone of the system, not in UTC; the setting **Time zone** on **Display** chooses another one
 - **cost**: With `--since` or `--until`, `cost` counts the requests made in the period, not all requests of the sessions that ended in it. The figures of a bounded period change; without a bound they stay the same. Commits, pull requests and the cost per result stay with the period in which the session ends. New fields `ended_in_period` and `outcome_cost_estimated` (schema version 2, compatible)
 
 ### Documentation

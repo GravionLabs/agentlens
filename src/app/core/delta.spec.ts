@@ -69,8 +69,8 @@ describe("deltaValue", () => {
 });
 
 const windows = (current: number, against: number, normalized = false): TrendWindows => ({
-  current: { since: "2026-10-16T00:00:00Z", until: "2026-10-30T00:00:00Z", sessions: current },
-  against: { since: "2026-10-02T00:00:00Z", until: "2026-10-16T00:00:00Z", sessions: against },
+  current: { since: "2026-10-16T09:00:00Z", until: "2026-10-30T09:00:00Z", sessions: current },
+  against: { since: "2026-10-02T09:00:00Z", until: "2026-10-16T09:00:00Z", sessions: against },
   normalized,
 });
 

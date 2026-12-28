@@ -38,6 +38,17 @@ fn from_system(detected: Option<TimeZone>) -> Zone {
     }
 }
 
+/// The IANA names the time zone database of the system knows, sorted; empty if it cannot be read.
+pub fn names() -> Vec<String> {
+    let mut names: Vec<String> = jiff::tz::db()
+        .available()
+        .map(|name| name.to_string())
+        .collect();
+    names.sort_unstable();
+    names.dedup();
+    names
+}
+
 /// The calendar day (`YYYY-MM-DD`) of `at` in `tz`.
 pub fn day(at: Timestamp, tz: &TimeZone) -> String {
     at.to_zoned(tz.clone()).date().to_string()
@@ -72,6 +83,17 @@ mod tests {
             let zone = from_system(detected);
             assert_eq!(zone.tz, TimeZone::UTC);
             assert_eq!(zone.warning.as_deref(), Some(SYSTEM_WARNING));
+        }
+    }
+
+    #[test]
+    fn every_listed_name_resolves() {
+        let names = names();
+        assert!(names.iter().any(|n| n == "Europe/Zurich"));
+        for name in &names {
+            if name != "Etc/Unknown" {
+                assert!(resolve(Some(name), "tz").is_ok(), "{name}");
+            }
         }
     }
 

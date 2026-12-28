@@ -1,4 +1,6 @@
 import { Injectable, computed, signal } from "@angular/core";
+import { shortDay } from "./format";
+import { activeZone } from "./time-zone.service";
 import type { Filters, SourceId } from "./types";
 
 const KEY = "agentlens.filters";
@@ -74,12 +76,6 @@ export function validateRange(from: Date | null, to: Date | null): string | null
   return null;
 }
 
-function day(iso: string, now: Date): string {
-  const d = new Date(iso);
-  const year = d.getFullYear() === now.getFullYear() ? {} : { year: "numeric" as const };
-  return d.toLocaleDateString("en-US", { month: "short", day: "numeric", ...year });
-}
-
 /** The filter bar state, shared by every view and remembered between runs. */
 @Injectable({ providedIn: "root" })
 export class FiltersService {
@@ -124,7 +120,7 @@ export class FiltersService {
     const range = this.range();
     if (range) {
       const now = new Date(this.now());
-      return `${day(range.from, now)} \u2013 ${day(range.to, now)}`;
+      return `${shortDay(range.from, now)} \u2013 ${shortDay(range.to, now)}`;
     }
     return PERIODS.find((p) => p.value === this.since())?.label.toLowerCase() ?? this.since();
   });
@@ -147,6 +143,7 @@ export class FiltersService {
       sources: this.sources(),
       project: this.project().trim() || null,
       roles: this.roles(),
+      tz: activeZone(),
     };
   });
 

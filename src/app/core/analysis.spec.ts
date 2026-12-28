@@ -11,6 +11,7 @@ describe("filters", () => {
     expect(f.payload()).toEqual({
       since: "7d",
       until: null,
+      tz: null,
       sources: ["opencode"],
       project: "/work/demo",
       roles: [],
@@ -24,6 +25,7 @@ describe("filters", () => {
     expect(f.payload()).toEqual({
       since: null,
       until: null,
+      tz: null,
       sources: [],
       project: null,
       roles: [],
