@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
+use crate::adapter::Period;
 use crate::model::{EventKind, SessionEvents, Source, Usage};
 use crate::prices::PriceTable;
 use crate::tokens::Tokens;
@@ -116,8 +117,14 @@ pub struct EfficiencyReport {
 
 #[derive(Default)]
 struct RunAcc {
+    /// Requests of the period.
     requests: u64,
-    first_context: u64,
+    /// The run made a request before the end of the period.
+    made_requests: bool,
+    /// The run started in the period (from its `AgentRun` event).
+    started: bool,
+    /// Of the run's first request, if it was made in the period.
+    first_context: Option<u64>,
     later_uncached: u64,
     measured: bool,
 }
@@ -127,6 +134,8 @@ struct RoleAcc {
     runs: u64,
     /// Runs with at least one request; the denominator of the two context means.
     runs_with_requests: u64,
+    /// Runs whose first request counts; the denominator of the first request context.
+    first_requests: u64,
     requests: u64,
     input: u64,
     cache_read: u64,
@@ -222,7 +231,9 @@ pub fn session_roles(se: &SessionEvents) -> BTreeSet<String> {
         .collect()
 }
 
-fn roles(sessions: &[SessionEvents], prices: &PriceTable) -> Vec<RoleRow> {
+/// A run counts with a request in the period, a run without any request at its start. The requests
+/// count by their own time; the first request of a run is the real first one.
+fn roles(sessions: &[SessionEvents], period: &Period, prices: &PriceTable) -> Vec<RoleRow> {
     let mut acc: BTreeMap<(RoleKind, String), RoleAcc> = BTreeMap::new();
     let fresh = || RoleAcc {
         all_measured: true,
@@ -233,34 +244,37 @@ fn roles(sessions: &[SessionEvents], prices: &PriceTable) -> Vec<RoleRow> {
         // Requests per run in event order; `None` is the main agent.
         let mut runs: BTreeMap<Option<&str>, RunAcc> = BTreeMap::new();
         let mut seen: Vec<(Option<&str>, &Usage)> = Vec::new();
+        let fresh_run = || RunAcc {
+            measured: true,
+            ..RunAcc::default()
+        };
         for e in &se.events {
+            if !period.reads(&se.session, e) {
+                continue;
+            }
             match &e.kind {
                 EventKind::AgentRun { agent_id, .. } => {
-                    // A run without requests still counts.
-                    runs.entry(Some(agent_id)).or_insert_with(|| RunAcc {
-                        measured: true,
-                        ..RunAcc::default()
-                    });
+                    runs.entry(Some(agent_id)).or_insert_with(fresh_run).started =
+                        period.counts(&se.session, e);
                 }
                 EventKind::Usage(u) => {
                     let id = u.agent.as_ref().and_then(|a| a.agent_id.as_deref());
+                    let r = runs.entry(id).or_insert_with(fresh_run);
+                    let first = !std::mem::replace(&mut r.made_requests, true);
+                    if !period.counts(&se.session, e) {
+                        continue;
+                    }
+                    if first {
+                        r.first_context = Some(u.total_input());
+                    } else {
+                        r.later_uncached += u.input + u.cache_write;
+                    }
+                    r.requests += 1;
+                    r.measured &= u.measured;
                     seen.push((id, u));
                 }
                 _ => {}
             }
-        }
-        for (id, u) in &seen {
-            let r = runs.entry(*id).or_insert_with(|| RunAcc {
-                measured: true,
-                ..RunAcc::default()
-            });
-            if r.requests == 0 {
-                r.first_context = u.total_input();
-            } else {
-                r.later_uncached += u.input + u.cache_write;
-            }
-            r.requests += 1;
-            r.measured &= u.measured;
         }
         let key_of = |id: Option<&str>| match id {
             None => (RoleKind::Main, MAIN_ROLE.to_owned()),
@@ -270,11 +284,17 @@ fn roles(sessions: &[SessionEvents], prices: &PriceTable) -> Vec<RoleRow> {
             }
         };
         for (id, run) in runs {
+            if run.requests == 0 && (run.made_requests || !run.started) {
+                continue;
+            }
             let a = acc.entry(key_of(id)).or_insert_with(fresh);
             a.runs += 1;
             if run.requests > 0 {
                 a.runs_with_requests += 1;
-                a.first_context += run.first_context;
+                if let Some(context) = run.first_context {
+                    a.first_requests += 1;
+                    a.first_context += context;
+                }
                 a.later_uncached += run.later_uncached;
                 a.all_measured &= run.measured;
             }
@@ -309,6 +329,7 @@ fn roles(sessions: &[SessionEvents], prices: &PriceTable) -> Vec<RoleRow> {
             let runs = a.runs.max(1) as f64;
             let with_requests = a.runs_with_requests.max(1) as f64;
             let mean = |n: u64| (n as f64 / with_requests).round() as u64;
+            let firsts = a.first_requests.max(1) as f64;
             let total_input = a.input + a.cache_read + a.cache_write;
             let usd = (a.priced > 0).then_some(a.usd);
             let measured = a.runs_with_requests > 0 && a.all_measured;
@@ -328,8 +349,8 @@ fn roles(sessions: &[SessionEvents], prices: &PriceTable) -> Vec<RoleRow> {
                 unpriced_requests: a.unpriced,
                 models: a.models.into_iter().collect(),
                 first_request_context: Tokens {
-                    count: mean(a.first_context),
-                    measured,
+                    count: (a.first_context as f64 / firsts).round() as u64,
+                    measured: measured && a.first_requests > 0,
                 },
                 uncached_after_first: Tokens {
                     count: mean(a.later_uncached),
@@ -350,6 +371,16 @@ fn roles(sessions: &[SessionEvents], prices: &PriceTable) -> Vec<RoleRow> {
 }
 
 pub fn analyze(sessions: &[SessionEvents], prices: &PriceTable, by: CacheBy) -> EfficiencyReport {
+    analyze_in(sessions, &Period::default(), prices, by)
+}
+
+/// [`analyze`] of the requests made in `period`. `sessions` are whole.
+pub fn analyze_in(
+    sessions: &[SessionEvents],
+    period: &Period,
+    prices: &PriceTable,
+    by: CacheBy,
+) -> EfficiencyReport {
     let mut rows: BTreeMap<(Source, String), CacheRow> = BTreeMap::new();
     let mut shares: BTreeMap<Source, SubagentShare> = BTreeMap::new();
     for se in sessions {
@@ -368,6 +399,9 @@ pub fn analyze(sessions: &[SessionEvents], prices: &PriceTable, by: CacheBy) -> 
             let EventKind::Usage(u) = &e.kind else {
                 continue;
             };
+            if !period.counts(&se.session, e) {
+                continue;
+            }
             let row = rows
                 .entry((source, key.clone()))
                 .or_insert_with(|| CacheRow {
@@ -432,7 +466,7 @@ pub fn analyze(sessions: &[SessionEvents], prices: &PriceTable, by: CacheBy) -> 
     EfficiencyReport {
         cache,
         subagents: shares.into_values().collect(),
-        roles: roles(sessions, prices),
+        roles: roles(sessions, period, prices),
     }
 }
 

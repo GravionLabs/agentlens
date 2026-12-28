@@ -12,7 +12,8 @@
       "peak_tokens": 1060,
       "files_written": 0,
       "files_read": 0,
-      "files_measured": false
+      "files_measured": false,
+      "ended_in_period": true
     },
     {
       "source": "copilot-cli",
@@ -25,7 +26,8 @@
       "peak_tokens": 99999,
       "files_written": 0,
       "files_read": 1,
-      "files_measured": false
+      "files_measured": false,
+      "ended_in_period": true
     }
   ],
   "warnings": 0,

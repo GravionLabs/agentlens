@@ -18,7 +18,8 @@
           "near_limit": false,
           "files_written": 0,
           "files_read": 0,
-          "files_measured": false
+          "files_measured": false,
+          "ended_in_period": true
         }
       ]
     },

@@ -664,7 +664,7 @@ fn flow_csv_and_table_have_one_row_per_session() {
         text.lines()
             .next()
             .unwrap()
-            .ends_with("files_written,files_read,files_measured")
+            .ends_with("files_written,files_read,files_measured,ended_in_period")
     );
     agentlens(&home)
         .arg("flow")

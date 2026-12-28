@@ -247,12 +247,14 @@ pub fn overview(ctx: &Context, f: &Filters) -> Result<Answer<Vec<SourceOverview>
         })
         .collect();
     let mut errors = Vec::new();
-    for r in ctx.registry.sessions(&ctx.env, &filter, &only) {
+    let period = filter.period();
+    for r in ctx.registry.sessions_with_events(&ctx.env, &filter, &only) {
         match r {
             Ok(se) => {
                 if let Some(row) = rows.iter_mut().find(|row| row.source == se.session.source) {
-                    row.sessions += 1;
-                    row.events += se.events.len() as u64;
+                    let (sessions, events) = pipeline::source_counts(&period, &se);
+                    row.sessions += sessions;
+                    row.events += events;
                     row.warnings += se.warnings.len() as u64;
                 }
             }

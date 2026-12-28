@@ -8,12 +8,14 @@ use std::collections::BTreeMap;
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
+use crate::adapter::Period;
 use crate::model::{EventKind, SessionEvents, Source, ToolStatus};
 use crate::tokens::Tokens;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SourceStats {
     pub source: Source,
+    /// Sessions with something in the period.
     pub sessions: u64,
     /// Main-agent and subagent requests; `None` if no usage was recorded.
     pub requests: Option<u64>,
@@ -29,7 +31,7 @@ pub struct SourceStats {
     pub skill_invocations: u64,
     /// Baseline + load + carry of the skills (from the skill analysis); an estimate.
     pub skill_overhead_tokens: Option<Tokens>,
-    /// Sum of the time between the first and last event of each session.
+    /// Sum of the time between the first and last event of each session that ends in the period.
     pub total_duration_ms: Option<u64>,
     /// Mean over the sessions that have timestamps.
     pub mean_session_ms: Option<u64>,
@@ -44,6 +46,16 @@ pub struct CompareReport {
 /// `skill_overhead` holds the skill overhead per source if it was computed.
 pub fn analyze(
     sessions: &[SessionEvents],
+    skill_overhead: &BTreeMap<Source, u64>,
+) -> CompareReport {
+    analyze_in(sessions, &Period::default(), skill_overhead)
+}
+
+/// [`analyze`] for `period`: requests, tool calls and skill loads count by their own time, session
+/// times are those of the whole sessions that end in it.
+pub fn analyze_in(
+    sessions: &[SessionEvents],
+    period: &Period,
     skill_overhead: &BTreeMap<Source, u64>,
 ) -> CompareReport {
     #[derive(Default)]
@@ -64,12 +76,15 @@ pub fn analyze(
     let mut accs: BTreeMap<Source, Acc> = BTreeMap::new();
     for se in sessions {
         let a = accs.entry(se.session.source).or_default();
-        a.sessions += 1;
+        a.sessions += u64::from(period.has_counted(se));
         let (mut first, mut last): (Option<Timestamp>, Option<Timestamp>) = (None, None);
         for e in &se.events {
             if let Some(at) = e.at {
                 first = Some(first.map_or(at, |f| f.min(at)));
                 last = Some(last.map_or(at, |l| l.max(at)));
+            }
+            if !period.counts(&se.session, e) {
+                continue;
             }
             match &e.kind {
                 EventKind::Usage(u) => {
@@ -94,7 +109,9 @@ pub fn analyze(
                 _ => {}
             }
         }
-        if let (Some(f), Some(l)) = (first, last) {
+        if let (Some(f), Some(l)) = (first, last)
+            && period.ends_in(&se.session)
+        {
             a.duration += u64::try_from(l.as_millisecond() - f.as_millisecond()).unwrap_or(0);
             a.timed += 1;
         }
