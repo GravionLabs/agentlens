@@ -1,16 +1,36 @@
-// The text of the values the commands show, in the form of the command line (`n/a` is unknown, not 0).
+// The text of the values the commands show, in the form of the command line, following `money` and
+// `session_money` in `crates/agentlens-cli/src/commands/cost.rs`: `~` marks a computed amount and
+// `n/a` an unknown one, which is not 0.
 
 export const NOT_AVAILABLE = "n/a";
 
-export function usd(value: number): string {
+function dollars(value: number): string {
   return `$${value.toFixed(2)}`;
+}
+
+/** What an amount is made of, as every row of a cost report has it. */
+export interface Amount {
+  measured_usd: number;
+  estimated_usd: number;
+  requests: number;
+  unpriced_requests: number;
+}
+
+/**
+ * The measured plus the estimated amount, `~` when a part is estimated. `n/a`, never `$0.00`, when
+ * no request is priced, which includes no request at all.
+ */
+export function usd({ measured_usd, estimated_usd, requests, unpriced_requests }: Amount): string {
+  if (requests === unpriced_requests) return NOT_AVAILABLE;
+  const tilde = estimated_usd > 0 ? "~" : "";
+  return `${tilde}${dollars(measured_usd + estimated_usd)}`;
 }
 
 /** A cost that has a price: `~` marks the part computed from the price table. */
 export function cost(measuredUsd: number, estimatedUsd: number): string {
-  if (estimatedUsd <= 0) return usd(measuredUsd);
-  const estimated = `~${usd(estimatedUsd)}`;
-  return measuredUsd > 0 ? `${usd(measuredUsd)} + ${estimated}` : estimated;
+  if (estimatedUsd <= 0) return dollars(measuredUsd);
+  const estimated = `~${dollars(estimatedUsd)}`;
+  return measuredUsd > 0 ? `${dollars(measuredUsd)} + ${estimated}` : estimated;
 }
 
 export function count(value: number): string {
