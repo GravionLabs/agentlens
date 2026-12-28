@@ -1,5 +1,7 @@
 // The text of the values the commands show, in the form of the command line (`n/a` is unknown, not 0).
 
+import type { Tokens } from "./types";
+
 export const NOT_AVAILABLE = "n/a";
 
 export function usd(value: number): string {
@@ -32,4 +34,10 @@ export function localTime(instant: string | null): string {
   const two = (value: number) => String(value).padStart(2, "0");
   const day = `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}`;
   return `${day} ${two(date.getHours())}:${two(date.getMinutes())}`;
+}
+
+/** A token count as the application shows it in full: `~` marks an estimate, null is unknown. */
+export function tokens(value: Tokens | null): string {
+  if (value === null) return NOT_AVAILABLE;
+  return `${value.measured ? "" : "~"}${count(Math.round(value.count))}`;
 }
