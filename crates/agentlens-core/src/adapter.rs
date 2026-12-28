@@ -339,7 +339,7 @@ impl Registry {
         only: &'a [Source],
     ) -> SessionIter<'a> {
         let Some(cache) = &self.cache else {
-            return self.read_sessions(env, filter, only);
+            return self.sessions_uncached(env, filter, only);
         };
         let mut sources = only.to_vec();
         sources.sort();
@@ -359,7 +359,7 @@ impl Registry {
         };
         let all = fresh.unwrap_or_else(|| {
             let read: Vec<Result<SessionEvents, String>> = self
-                .read_sessions(env, filter, only)
+                .sessions_uncached(env, filter, only)
                 .map(|r| r.map_err(|e| e.to_string()))
                 .collect();
             let read = std::sync::Arc::new(read);
@@ -376,7 +376,9 @@ impl Registry {
         Box::new((0..all.len()).map(move |i| all[i].clone().map_err(AdapterError::Other)))
     }
 
-    fn read_sessions<'a>(
+    /// Like [`Registry::sessions`], but reads the files at the moment of the call: the cache is neither
+    /// used nor filled, so what other analyses get from it does not change.
+    pub fn sessions_uncached<'a>(
         &'a self,
         env: &'a Env,
         filter: &'a SessionFilter,

@@ -724,3 +724,59 @@ fn the_json_of_the_budgets_keeps_its_shape() {
         insta::assert_snapshot!("budget", text(&home, &answer));
     });
 }
+
+#[test]
+fn the_json_of_the_live_sessions_keeps_its_shape() {
+    let (home, ctx) = setup();
+    // Moved to the day of the sessions with context sizes: a Claude Code session with a subagent that
+    // is still active, on a priced model, and a Copilot CLI session with an open run and no request.
+    let move_to = |rel: &str, from: &str, to: &str| {
+        let path = home.path().join(rel);
+        let text = std::fs::read_to_string(&path).unwrap();
+        home.write(rel, text.replace(from, to));
+    };
+    let slug = ".claude/projects/-work-demo";
+    let (main, sub) = (
+        format!("{slug}/main.jsonl"),
+        format!("{slug}/main/subagents/agent-a1.jsonl"),
+    );
+    home.copy_fixture("claude_code/main_with_subagent.jsonl", &main);
+    home.copy_fixture("claude_code/subagent.jsonl", &sub);
+    home.copy_fixture(
+        "claude_code/agent_depth1.meta.json",
+        &format!("{slug}/main/subagents/agent-a1.meta.json"),
+    );
+    for rel in [&main, &sub] {
+        move_to(rel, "2026-10-01T", "2026-10-03T");
+        move_to(rel, "claude-test-1", "claude-opus-4-8");
+    }
+    let copilot = ".copilot/session-state/cp-1/events.jsonl";
+    let events = std::fs::read_to_string(home.path().join(copilot)).unwrap();
+    let running: Vec<String> = events
+        .lines()
+        .filter(|l| !l.contains("session.shutdown"))
+        .map(|l| l.replace("2026-07-15T04", "2026-10-03T11") + "\n")
+        .collect();
+    home.write(copilot, running.concat());
+    home.write(
+        ".config/agentlens/prices.json",
+        r#"{"claude-test": {"context_window": 200000},
+            "claude-opus-4-8": {"input": 10, "output": 10, "cache_write": 10, "cache_read": 10, "context_window": 200000}}"#,
+    );
+    let now = "2026-10-03T12:01:00Z".parse().unwrap();
+    // The home also has a session after this instant, so the sessions are named.
+    let expected = ["main", "near_limit", "two_compactions", "cp-1"];
+    let filters = Filters {
+        session: expected.map(str::to_owned).to_vec(),
+        ..Filters::default()
+    };
+    let answer = api::live_at(&ctx, &filters, 90, now).unwrap();
+    let ids: Vec<&str> = answer.data.sessions.iter().map(|s| s.id.as_str()).collect();
+    assert_eq!(ids, expected);
+    insta::with_settings!({
+        description => "A new analysis (compatible). A change here changes every client of it: see the top of tests/it/output_contract.rs.",
+        omit_expression => true,
+    }, {
+        insta::assert_snapshot!("live", text(&home, &answer));
+    });
+}

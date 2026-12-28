@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use jiff::{Timestamp, tz::TimeZone};
 
-use crate::adapter::{Detection, Period, Registry, SessionFilter};
+use crate::adapter::{Detection, Period, Registry, SessionFilter, SessionIter};
 use crate::adapters::poimen;
 use crate::analyzers::advice::{self, AdviceReport};
 use crate::analyzers::budget::{self, BudgetReport};
@@ -15,6 +15,7 @@ use crate::analyzers::cost::{self, CostReport, Grouping, WhatIfReport};
 use crate::analyzers::cost_without::{self, ItemSpec, WithoutReport};
 use crate::analyzers::efficiency::{self, CacheBy, EfficiencyReport};
 use crate::analyzers::flow::{self, ErrorReport, GrowthReport, HooksReport};
+use crate::analyzers::live::{self, LiveReport};
 use crate::analyzers::resources::{self, ResourceReport};
 use crate::analyzers::skills::{self, SkillReport};
 use crate::analyzers::timeline::{self, SessionSummary, Timeline};
@@ -225,9 +226,13 @@ pub fn read_sessions(
     filter: &SessionFilter,
     only: &[Source],
 ) -> (Vec<SessionEvents>, Vec<String>) {
+    collect(registry.sessions(env, filter, only))
+}
+
+fn collect(read: SessionIter) -> (Vec<SessionEvents>, Vec<String>) {
     let mut sessions: Vec<SessionEvents> = Vec::new();
     let mut errors = Vec::new();
-    for r in registry.sessions(env, filter, only) {
+    for r in read {
         match r {
             Ok(se) => sessions.push(se),
             Err(e) => errors.push(e.to_string()),
@@ -661,6 +666,37 @@ pub fn compare_run(
     CompareRun {
         warnings: sessions.iter().map(|s| s.warnings.len() as u64).sum(),
         report: compare::analyze_in(&sessions, &period, &skill_overhead),
+        errors,
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct LiveRun {
+    pub report: LiveReport,
+    pub warnings: u64,
+    pub errors: Vec<String>,
+}
+
+/// Reads the sessions with activity since `since` past the cache of the registry and says how they are
+/// at `now`. `filter` selects by project and session id; its period is replaced.
+pub fn live_run(
+    registry: &Registry,
+    env: &Env,
+    filter: SessionFilter,
+    only: &[Source],
+    prices: &crate::prices::PriceTable,
+    since: Timestamp,
+    now: Timestamp,
+) -> LiveRun {
+    let filter = SessionFilter {
+        since: Some(since),
+        until: None,
+        ..filter
+    };
+    let (sessions, errors) = collect(registry.sessions_uncached(env, &filter, only));
+    LiveRun {
+        warnings: sessions.iter().map(|s| s.warnings.len() as u64).sum(),
+        report: live::analyze(&sessions, prices, since, now),
         errors,
     }
 }
