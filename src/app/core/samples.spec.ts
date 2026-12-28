@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type {
   AdviceReport,
   Answer,
+  BudgetReport,
   CliTools,
   CompareReport,
   ContextReport,
@@ -19,6 +20,7 @@ import type {
   UnusedReport,
 } from "./types";
 import advice from "./samples/advice.json";
+import budget from "./samples/budget.json";
 import callTree from "./samples/call_tree.json";
 import calls from "./samples/calls.json";
 import cliTools from "./samples/cli_tools.json";
@@ -49,6 +51,7 @@ describe("samples from the backend", () => {
       unused as unknown as Answer<UnusedReport>,
       flow as unknown as Answer<FlowData>,
       cost as unknown as Answer<CostData>,
+      budget as unknown as Answer<BudgetReport>,
       efficiency as unknown as Answer<EfficiencyReport>,
       cliTools as unknown as Answer<CliTools>,
       resources as unknown as Answer<ResourceReport>,

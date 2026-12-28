@@ -1,6 +1,6 @@
 # Budgets
 
-A budget says what a day, a week or a month may cost. `agentlens budget` shows how much of each is used, `agentlens budget --check` tells a script by its exit status, and the MCP tool `budget` lets an agent ask how much is left.
+A budget says what a day, a week or a month may cost. The Cost view of the [desktop application](#in-the-application) and `agentlens budget` show how much of each is used, `agentlens budget --check` tells a script by its exit status, and the MCP tool `budget` lets an agent ask how much is left.
 
 The cost is a **list price**: tokens times the price table, or what a client reports. It is not the bill of a subscription, which does not change with your use.
 
@@ -59,6 +59,10 @@ The table has one row per budget: name, window, amount, cost so far, the share u
 | `unknown`  | the window has requests and none has a price: the cost is not known    |
 
 The projected cost is always an estimate (`~`), and `n/a` while less than 5 % of the window has passed or the cost is unknown.
+
+## In the application
+
+The [Cost view](application.md#budgets) of the desktop application shows every budget above the cost table. A budget is set in the file only: the application does not edit it.
 
 ## Exit statuses
 

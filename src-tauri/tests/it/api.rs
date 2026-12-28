@@ -359,6 +359,30 @@ fn resources_group_as_asked_and_export_as_json_and_csv() {
     assert!(csv.contains("work/demo"), "{csv}");
 }
 
+/// The home of [`setup`] with budgets: a month that the Claude Code session exceeds and a week of
+/// Copilot CLI without a request.
+fn budget_setup() -> (TempDir, Context) {
+    let (dir, ctx) = setup();
+    let budgets = agentlens_core::budgets::user_file(&ctx.env);
+    fs::create_dir_all(budgets.parent().unwrap()).unwrap();
+    fs::write(
+        budgets,
+        r#"{"budgets":[
+            {"name":"all agents","amount_usd":0.001,"per":"month"},
+            {"amount_usd":25,"per":"week","source":"copilot-cli"}
+        ]}"#,
+    )
+    .unwrap();
+    (dir, ctx)
+}
+
+fn budget_sample() -> String {
+    let (_dir, ctx) = budget_setup();
+    // Inside the month of the Claude Code fixture.
+    let now = "2026-10-15T00:00:00Z".parse().unwrap();
+    serde_json::to_string_pretty(&api::budget_at(&ctx, Some("UTC"), now).unwrap()).unwrap()
+}
+
 /// The JSON the frontend receives is a contract: the TypeScript types mirror it
 /// and its unit tests read these samples. Run with `UPDATE_SAMPLES=1` to rewrite them.
 #[test]
@@ -428,6 +452,7 @@ fn json_samples_for_the_frontend_are_up_to_date() {
             )
             .unwrap(),
         ),
+        ("budget", budget_sample()),
         (
             "efficiency",
             serde_json::to_string_pretty(&api::efficiency(&ctx, &all, "source").unwrap()).unwrap(),

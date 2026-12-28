@@ -218,6 +218,13 @@ export const GLOSSARY: GlossaryEntry[] = [
     long: "Reported cost is shown as is. Otherwise the tokens are priced with the price table. Cache writes are priced as 5-minute writes, except the part a client reports as written with the 1-hour lifetime (Claude Code), which is priced at the 1-hour price where the price table has one. Add prices for unknown models to ~/.config/agentlens/prices.json.",
   },
   {
+    id: "budget",
+    term: "Budget",
+    group: "Cost",
+    short: "What a day, a week or a month may cost, as set in budgets.json.",
+    long: "An amount in USD per calendar day, week (from Monday) or month, for everything or for one source or project, set in ~/.config/agentlens/budgets.json (AgentLens only reads it). It counts the measured and estimated cost of the current window; requests without a price are not in it. “warning” means the share of the amount in warn_at_percent (default 80) is reached, “exceeded” that the amount is. “unknown” means the window has requests and none has a price. The projected cost assumes the window goes on as so far. `agentlens budget`, the MCP tool `budget` and the Cost view show it.",
+  },
+  {
     id: "delivered",
     term: "Delivered",
     group: "Cost",

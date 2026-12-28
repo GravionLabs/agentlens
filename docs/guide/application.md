@@ -15,7 +15,7 @@ The sidebar lists the views in three groups, Data, Optimize and Analyze, followe
 | Unused     | installed skills, agents and MCP servers nobody used, and their idle cost     |
 | Context    | what the clients add to every request, by owner or by project                 |
 | Advice     | what to change to save tokens, with the numbers behind each suggestion        |
-| Cost       | cost per model, project, branch, issue, session or day, with a what-if model  |
+| Cost       | budgets, and cost per model, project, branch, issue, session or day           |
 | Efficiency | cache hit rate and the share of subagents                                     |
 | Compare    | the agents side by side                                                       |
 | Resources  | peak memory and CPU time, and the commands with the highest use               |
@@ -40,6 +40,10 @@ The [analyses](analyses.md) page explains what each one means.
 The Advice view opens with **Top tips**: one card per change that would save at least 0.5 % of the period's cost, in rank order. A card shows the headline, the saving (`~$` with its share of the cost, or the tokens when no prices are known), the confidence (measured, estimated or inferred, with a link to the glossary), the action and the targets with "+N more" when the list is cut. Where the client documents the syntax, a target lists ready steps (client, file and change) with a **Copy** button that puts the file and the change on the clipboard and shows "Copied" for two seconds; if the clipboard is refused, the text is shown selected instead. The application never writes the file itself. **See the finding** scrolls to the finding below. Findings under the threshold are counted in one line and stay listed below; without any tip the view says so.
 
 The Sources view shows the top tip in a card above the source cards (headline, saving and a link to the Advice view). It shows nothing when there is no tip, and stays silent when the tips fail; the error appears on the Advice view.
+
+### Budgets
+
+With a [`budgets.json`](budgets.md), the Cost view starts with a section **Budgets**: one entry per budget with its name, the first and last day of its current window, the cost so far of the amount, a bar with the share used and the cost projected to the end of the window. `~` marks an estimate (the projection always is one) and `n/a` a value that is not known. A budget in `warning` or `exceeded` carries a tag with that word; above 100 % the bar stays full and the text shows the real share. The entry also names the unpriced requests, premium requests and AI credits of the budget. The period, sources, project and roles of the filter bar do not apply to budgets; **Refresh** reads the file and the sessions again. A budget is set in the file, not in the application. A broken file shows its error in the place of the section, and the cost table below still works. Without a budget there is no section.
 
 ### Cost per day
 
