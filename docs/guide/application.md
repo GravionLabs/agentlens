@@ -15,7 +15,7 @@ The sidebar lists the views in three groups, Data, Optimize and Analyze, followe
 | Unused     | installed skills, agents and MCP servers nobody used, and their idle cost     |
 | Context    | what the clients add to every request, by owner or by project                 |
 | Advice     | what to change to save tokens, with the numbers behind each suggestion        |
-| Cost       | cost per model, project, branch or issue, with a what-if model                |
+| Cost       | cost per model, project, branch, issue, session or day, with a what-if model  |
 | Efficiency | cache hit rate and the share of subagents                                     |
 | Compare    | the agents side by side                                                       |
 | Resources  | peak memory and CPU time, and the commands with the highest use               |
@@ -40,6 +40,10 @@ The [analyses](analyses.md) page explains what each one means.
 The Advice view opens with **Top tips**: one card per change that would save at least 0.5 % of the period's cost, in rank order. A card shows the headline, the saving (`~$` with its share of the cost, or the tokens when no prices are known), the confidence (measured, estimated or inferred, with a link to the glossary), the action and the targets with "+N more" when the list is cut. Where the client documents the syntax, a target lists ready steps (client, file and change) with a **Copy** button that puts the file and the change on the clipboard and shows "Copied" for two seconds; if the clipboard is refused, the text is shown selected instead. The application never writes the file itself. **See the finding** scrolls to the finding below. Findings under the threshold are counted in one line and stay listed below; without any tip the view says so.
 
 The Sources view shows the top tip in a card above the source cards (headline, saving and a link to the Advice view). It shows nothing when there is no tip, and stays silent when the tips fail; the error appears on the Advice view.
+
+### Cost per day
+
+**Group by › Day** on the Cost view shows one bar per day, oldest first: the measured cost is solid, the estimated cost hatched, and the total of the day stands at the end of the bar. A day without requests is a bar without length. The table below lists the same days with the requests, the input, cache read, cache write and output tokens, the cost and, where a day has them, premium requests and AI credits; the export writes these rows. The days are those of the [time zone](#time-zone), and the rows are those of [`agentlens cost --by day`](analyses.md#cost). A day has no commits or pull requests: they belong to sessions.
 
 ### Flow: Calls
 

@@ -144,6 +144,24 @@ describe("DemoIpc", () => {
     expect(cost.without!.warnings).toEqual(["`skill:gone` matched nothing installed"]);
   });
 
+  it("lists every day in order for the grouping by day, one without requests as zeros", async () => {
+    const { report } = await data<CostData>("cost", { by: "day" });
+    const days = report.rows.map((r) => r.key);
+    expect([days[0], days.at(-1)]).toEqual([
+      expect.stringMatching(/^2026-0\d-\d\d$/),
+      "2026-10-01",
+    ]);
+    expect(days).toEqual([...days].sort());
+    expect(days.length).toBe((Date.parse("2026-10-01") - Date.parse(days[0])) / 86_400_000 + 1);
+    expect(report.rows.find((r) => r.key === "2026-09-28")).toMatchObject({
+      requests: 0,
+      measured_usd: 0,
+      estimated_usd: 0,
+    });
+    expect(report.rows.reduce((n, r) => n + r.requests, 0)).toBe(report.total.requests);
+    expect(report.total.commits).toBeUndefined();
+  });
+
   it("rejects a what-if model it has no price for, with the message the view knows", async () => {
     await expect(data("cost", { by: "model", whatIf: "nope" })).rejects.toThrow(
       /^no price for the what-if model/,
