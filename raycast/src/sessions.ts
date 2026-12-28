@@ -46,7 +46,9 @@ export function sessionItem(session: SessionCost): SessionItem {
   const costText = known ? cost(session.measured_usd, session.estimated_usd) : NOT_AVAILABLE;
   const share =
     known && total > 0 ? `${Math.round((session.subagent_usd / total) * 100)}%` : NOT_AVAILABLE;
-  const durationText = duration(session.duration_ms);
+  // Figures of the whole session belong to the period in which it ends.
+  const ended = session.ended_in_period !== false;
+  const durationText = ended ? duration(session.duration_ms) : NOT_AVAILABLE;
   const pricedAs = [...new Set(Object.values(session.priced_as ?? {}))].sort();
 
   return {
@@ -69,7 +71,7 @@ export function sessionItem(session: SessionCost): SessionItem {
       { label: "Subagent Share", value: share },
       { label: "Requests", value: count(session.requests) },
       { label: "Main-Thread Requests", value: count(session.main_requests) },
-      { label: "Peak Context", value: count(session.peak_context) },
+      { label: "Peak Context", value: ended ? count(session.peak_context) : NOT_AVAILABLE },
       { label: "Input", value: count(session.input) },
       { label: "Output", value: count(session.output) },
       { label: "Cache Read", value: count(session.cache_read) },

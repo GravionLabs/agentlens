@@ -81,6 +81,7 @@ const session = (over: Partial<SessionCost>): SessionCost => ({
   commits: 2,
   pull_requests: 1,
   outcome_measured: false,
+  ended_in_period: true,
   ...over,
 });
 
@@ -123,7 +124,13 @@ describe("cost per result", () => {
     );
     expect([fromTools.commitsText, fromTools.perCommitText]).toEqual(["~1", "~$3.00"]);
     const estimated = outcomeView(
-      row({ estimated_usd: 3, commits: 1, outcome_measured: true, usd_per_commit: 3 }),
+      row({
+        measured_usd: 3,
+        commits: 1,
+        outcome_measured: true,
+        usd_per_commit: 3,
+        outcome_cost_estimated: true,
+      }),
     );
     expect([estimated.commitsText, estimated.perCommitText]).toEqual(["1", "~$3.00"]);
   });
@@ -148,9 +155,38 @@ describe("cost per result", () => {
 
   it("gives a session the two cost columns", () => {
     const v = sessionView(
-      session({ estimated_usd: 4, commits: 2, outcome_measured: true, usd_per_commit: 2 }),
+      session({
+        commits: 2,
+        outcome_measured: true,
+        usd_per_commit: 2,
+        outcome_cost_estimated: true,
+      }),
     );
     expect([v.perCommitText, v.perPullRequestText]).toEqual(["~$2.00", "n/a"]);
+  });
+
+  it("has no results for a session that does not end in the period, only its cost", () => {
+    const v = sessionView(
+      session({
+        estimated_usd: 1,
+        usd_per_commit: 2,
+        usd_per_pull_request: 4,
+        ended_in_period: false,
+      }),
+    );
+    expect(v.costText).toBe("~$1.00");
+    expect([v.commits, v.pullRequests, v.perCommit, v.perPullRequest]).toEqual([
+      null,
+      null,
+      null,
+      null,
+    ]);
+    expect([v.commitsText, v.pullRequestsText, v.perCommitText, v.perPullRequestText]).toEqual([
+      "n/a",
+      "n/a",
+      "n/a",
+      "n/a",
+    ]);
   });
 
   it("marks the cost of a session priced as another version", () => {
@@ -531,6 +567,7 @@ describe("Cost table on helix", () => {
         outcome_measured: true,
         usd_per_commit: 1.5,
         usd_per_pull_request: 3,
+        outcome_cost_estimated: true,
       }),
       session({
         session: "s-estimated",
@@ -600,6 +637,25 @@ describe("Cost table on helix", () => {
     );
     expect(cells.slice(-4)).toEqual(["3", "1", "$2.00", "$6.00"]);
     expect(view.el.textContent).toContain("leave out sessions of sources without commit data");
+  });
+
+  it("marks a session that did not end in the period and explains its missing results", async () => {
+    sessions = [
+      session({ session: "s-ended" }),
+      session({ session: "s-open", ended_in_period: false }),
+    ];
+    const view = await render();
+    view.el.querySelector<HTMLElement>('hx-select [role="combobox"]')!.click();
+    await settle(view);
+    [...document.querySelectorAll<HTMLElement>('[role="option"]')]
+      .find((o) => o.textContent!.trim() === "Session")!
+      .click();
+    await settle(view);
+    const rows = [...view.el.querySelectorAll("hx-data-table tbody tr")].map((r) => r.textContent!);
+    const marked = rows.filter((r) => r.includes("did not end in the period"));
+    expect(marked).toHaveLength(1);
+    expect(marked[0]).toContain("s-open");
+    expect(view.el.textContent).toContain("belong to the period in which it ends");
   });
 
   it("has no outcome columns when grouped by model", async () => {

@@ -78,6 +78,16 @@ describe("sessionItem", () => {
     });
   });
 
+  it("shows no duration and peak context of a session that did not end in the period", async () => {
+    const session = { ...(await snapshotSession("cache_expiry")), ended_in_period: false };
+    expect(sessionItem(session).accessories).toEqual(["claude-code", "n/a", "~$0.27"]);
+    expect(details(session)).toMatchObject({
+      Requests: "3",
+      Duration: "n/a",
+      "Peak Context": "n/a",
+    });
+  });
+
   it("shows the issue, hours and both parts of a mixed cost", async () => {
     const session = {
       ...(await snapshotSession("cache_expiry")),

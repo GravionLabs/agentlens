@@ -447,8 +447,8 @@ export interface CostRow {
   /** Only when grouped by issue; the weakest source of the row's sessions. */
   issue_source?: IssueSource;
   /**
-   * Commits of the row's sessions. Absent when grouped by model and when no session of the row
-   * comes from a source that records them (n/a, never 0).
+   * Commits of the row's sessions that end in the period. Absent when grouped by model and when none
+   * of them comes from a source that records them (n/a, never 0).
    */
   commits?: number | null;
   pull_requests?: number | null;
@@ -456,9 +456,14 @@ export interface CostRow {
   outcome_measured?: boolean | null;
   /** Sessions of sources without commit data were left out of the counts. */
   outcome_partial?: boolean;
-  /** Cost per commit; absent without a commit or without a price (n/a, never 0). */
+  /**
+   * The whole cost of the sessions that end in the period, per commit; absent without a commit or
+   * without a price (n/a, never 0).
+   */
   usd_per_commit?: number | null;
   usd_per_pull_request?: number | null;
+  /** A part of the cost behind the two cost per result values is estimated; absent when not. */
+  outcome_cost_estimated?: boolean;
   /** Models whose computed cost used another version's price, with its key; absent without one. */
   priced_as?: Record<string, string>;
 }
@@ -497,6 +502,10 @@ export interface WithoutReport {
   warnings: string[];
 }
 
+/**
+ * What the requests of one session in the period cost. Duration, peak context, commits, pull requests
+ * and the cost per result are those of the whole session.
+ */
 export interface SessionCost {
   source: SourceId;
   session: string;
@@ -526,6 +535,10 @@ export interface SessionCost {
   outcome_measured: boolean;
   usd_per_commit?: number | null;
   usd_per_pull_request?: number | null;
+  /** As `CostRow.outcome_cost_estimated`. */
+  outcome_cost_estimated?: boolean;
+  /** The session ends in the period; otherwise its session-level figures are shown as n/a. */
+  ended_in_period: boolean;
   /** As `CostRow.priced_as`. */
   priced_as?: Record<string, string>;
 }

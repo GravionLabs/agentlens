@@ -404,7 +404,7 @@ pub struct CostRun {
     pub errors: Vec<String>,
 }
 
-/// Reads the sessions and prices their usage.
+/// Reads the sessions with an event in the period and prices the requests made in it.
 #[allow(clippy::too_many_arguments)]
 pub fn cost_run(
     registry: &Registry,
@@ -419,13 +419,14 @@ pub fn cost_run(
 ) -> CostRun {
     let mut sessions: Vec<SessionEvents> = Vec::new();
     let mut errors = Vec::new();
-    for r in registry.sessions(env, filter, only) {
+    for r in registry.sessions_with_events(env, filter, only) {
         match r {
             Ok(se) => sessions.push(se),
             Err(e) => errors.push(e.to_string()),
         }
     }
     retain_roles(&mut sessions, roles);
+    let period = filter.period();
     let mut warnings: u64 = sessions.iter().map(|s| s.warnings.len() as u64).sum();
     let without = (!without.is_empty()).then(|| {
         let estimator = CharsPerToken;
@@ -437,15 +438,22 @@ pub fn cost_run(
         let inventory = inventory::scan(&inventory::locations(env, &projects), &estimator);
         let catalog = catalog::scan(env, &projects, &estimator);
         warnings += inventory.warnings.len() as u64 + catalog.warnings.len() as u64;
-        let report =
-            cost_without::analyze(&sessions, prices, without, &inventory, &catalog, &estimator);
+        let report = cost_without::analyze(
+            &period.up_to_end(&sessions),
+            &period,
+            prices,
+            without,
+            &inventory,
+            &catalog,
+            &estimator,
+        );
         warnings += report.warnings.len() as u64;
         report
     });
     CostRun {
         warnings,
-        report: cost::analyze(&sessions, prices, group),
-        what_if: what_if.map(|m| cost::what_if(&sessions, prices, m)),
+        report: cost::analyze(&sessions, &period, prices, group),
+        what_if: what_if.map(|m| cost::what_if(&sessions, &period, prices, m)),
         without,
         errors,
     }
