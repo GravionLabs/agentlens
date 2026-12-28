@@ -13,6 +13,36 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ### Features
 - **raycast**: The Raycast extension in `raycast/`: cost in the menu bar, sessions by cost and skill usage (local import)
 
+## [0.22.0] — 2026-12-27
+
+### Bug Fixes
+- **adapters**: Leave out a half-written last line and skip a line with invalid UTF-8 (#747)
+- **prices**: Price 1-hour cache writes at the 1-hour price (#748)
+- **adapters**: A new built-in slash command is no user-loaded skill (#750)
+- **prices**: Price Claude Opus 5.6, Sonnet 5.6, Fable 5.2 and Mythos 5.2 with their own prices (#751)
+- **build**: Report a development version with the commit for a source build (#752)
+- **cli-tools**: Windows clippy fails on main (chunks_exact_to_as_chunks) (#754)
+- **core**: Build the exact-count cache key with sha2 0.11 (#755)
+- **release**: List only commit subjects in the changelog (#756)
+- **flow**: Take the context window per model, overridable in prices.json (#757)
+- **prices**: Say when a model was priced as another version (#764)
+
+
+### Documentation
+- **guide**: Name every command and MCP tool on the compatibility page (#749)
+- Social preview image for the repository (#687) (#744)
+- **adr**: Propose how to sign the Windows installer (#761)
+- AGENTS.md holds only what every task needs, and CI keeps it small (#765)
+
+
+### Features
+- **app**: Flow tab Calls: table of the calls of a period with export (#760)
+- **app**: Session call tree tab in the Flow view (#762)
+
+
+### Refactoring
+- **analyzers**: Split advice.rs into one module per finding (#758)
+
 
 ## [0.21.0] — 2026-12-25
 
@@ -175,22 +205,13 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ### Bug Fixes
 - **advice**: Name Context size rows by project and session id, head the column Session (#491)
-- Count an MCP server installed twice once per request
-- Count each request once when several agent entries match
 
 
 ### Features
 - Cost --without estimates the tokens and cost saved by removing an item (#342) (#492)
-- Cost --without estimates the tokens and cost saved by removing an item (#342)
 - A ModelMix finding, with the model on every timeline point (#345) (#493)
-- **core**: A ModelMix advice finding and the model on timeline points (#345)
-- **app**: Model mix finding, model in the timeline tooltip and switch marker (#345)
 - A ContextHygiene finding, with a count of /clear per session (#346) (#494)
-- **core**: A ContextHygiene advice finding and EventKind::Clear (#346)
-- **app**: Context hygiene finding in types, advice view, glossary and docs (#346)
 - A Delegation finding (#347) (#495)
-- **core**: A Delegation advice finding (#347)
-- **app**: Delegation finding in types, advice view, glossary and docs (#347)
 - What-if removal in the application and the MCP server (#343) (#496)
 
 
@@ -200,44 +221,30 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - **app**: Role filter in the filter bar (#466) (#486)
 - **app**: Vs. previous period deltas in the overview, skills, cost and efficiency views (#341) (#487)
 - A RetryLoops finding (#344) (#488)
-- **core**: A RetryLoops advice finding (#344)
-- **app**: Retry loops finding in types, glossary and docs (#344)
 
 
 ## [0.12.0] — 2026-10-30
 
 ### Bug Fixes
-- **advice**: Fail soft on the price file and price unpriced context at the average (#445)
 - **adapters**: One summary warning for Claude Code subagents without a meta file (#468) (#471)
-- **adapters**: One summary warning for Claude Code subagents without a meta file (#468)
-- **adapters**: Summarize missing subagent meta files once per scan (#468)
-- **analyzers**: Efficiency roles per --section, runs without requests, order-independent run info (#402)
-- Allow many arguments in the two run functions that got --role (#415)
 - Windows: Installation ändert PATH bzw. PATH ist nach der Installation ungültig (#443) (#481)
-- NSIS hook leaves an unreadable user PATH untouched and backs up the old value (#457)
 - **app**: Windows setup leaves PATH alone, uninstall removes the entry (#463) (#484)
 
 
 ### Documentation
-- Restore PATH on Windows from the backup (#459)
 - **adr**: ADR 0008 puts the CLI on the Windows PATH from the application (#482)
 
 
 ### Features
 - Impact per advice finding, findings ranked by it (#445) (#452)
-- **advice**: Rank the findings by what they could save (#445)
-- **app**: Show rank and saving per advice finding (#445)
 - **core**: Resolve git worktree paths to their main repository (#423) (#453)
 - --session filter for one session in the CLI and the MCP server (#437) (#454)
-- --session filter for one session in the CLI and the MCP server (#437)
 - **analyzers**: Cost --by session with peak context and subagent share (#400) (#455)
 - Issue number from commit messages when the branch has none (#401) (#464)
 - **core**: Agent runs with parent, caller and depth in the model (#387) (#467)
 - **adapters**: Agent runs for Copilot CLI, OpenCode and OTel (#465) (#469)
 - **analyzers**: Efficiency --section roles: cost, requests and cache per agent type (#402) (#473)
-- **analyzers**: Efficiency roles table per skill, workflow phase and agent type (#402)
 - --role filter on cost, efficiency, flow and compare (#415) (#475)
-- --role filter for cost, efficiency, flow and compare (#415)
 - **app**: Custom period with last N hours or days and a date range (#337) (#477)
 - **analyzers**: Trend analysis of the period against the previous one (#339) (#478)
 - **cli**: Trend command and MCP tool (#340) (#479)
@@ -249,8 +256,6 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ### Documentation
 - Integrate on release/next and run CI on pull requests into it (#425)
 - Roadmap for 0.12 to 1.0 after the move to apm-hub 3 (#438)
-- Roadmap for 0.12 to 1.0 after the move to apm-hub 3
-- Keep 0.12 small, periods and trends move to 0.13
 
 
 ## [0.11.0] — 2026-10-28
@@ -258,19 +263,12 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ### Bug Fixes
 - Show a sample data label, guard the period and cover the helix views (#349)
 - Address review of until filter (#336)
-- Keep n/a last in both directions in the flow tables (#351)
-- Match column filters against the text shown (#351)
-- Show Refreshing while an analysis loads instead of a dead Refresh (#351)
-- Drop the source column filters, the filter bar filters by source (#351)
 - Hide the custom window preview in the filter bar (#428) (#429)
 
 
 ### Documentation
 - Add ADR 0007 on helix-ui and chart.js (#348)
 - Address review of ADR 0007 (#348)
-- List the remaining hand-written components in ADR 0007 (#351)
-- Describe the new toolbar, tables and Refresh placement (#351)
-- Bring AGENTS.md, ADR 0007 and the chart spike to the state after #351 (#351)
 
 
 ### Features
@@ -295,43 +293,18 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ### Bug Fixes
 - Tell a failed update installation from a failed check (#300) (#308)
-- Tell a failed update installation from a failed check (#300)
-- Harden the update failure states (#300)
-- Address review findings for rounded token counts (#301)
-- Address review findings for installer sidecars (#304)
-- NSIS PATH hook skips near-limit values and works in every install mode (#315)
-- Compile the PATH hooks for the uninstaller and guard machine PATH edits (#305)
-- Recognize old copies and write the command line tools atomically (#306)
-- **app**: Show each command line tools error once and label old copies (#306)
-- **docs**: Describe the update of AppImage copies and propose ADR 0006 (#306)
 
 
 ### Documentation
-- The installers include the CLI and the MCP server (#314)
-- Describe the Windows installer PATH entry (#317)
-- Describe the install command line tools action (#321)
 - Accept ADR 0006 and name the second write exception in AGENTS.md (#306) (#327)
 
 
 ### Features
 - Magnifier icons instead of A+ and A- for the zoom buttons (#302)
 - Show token counts rounded on request (#301) (#323)
-- Rounded token format and persisted setting (#309)
-- Token format switch in the status bar (#311)
-- **cli**: --rounded shows token counts as 1.55 M in text tables (#322)
 - Ship the CLI and MCP server in every installer (#304) (#324)
-- List the CLI and MCP server in bundle.externalBin (#312)
 - Windows installer puts the install directory on the user PATH (#305) (#325)
-- NSIS installer adds the install directory to PATH (#315)
-- MSI WiX fragment adds the install directory to the user PATH (#316)
 - Install the command line tools from the application (#306) (#326)
-- **core**: Install and remove the command line tool links (#318)
-- **app**: Commands and types for the command line tools (#319)
-- **app**: Install command line tools action in the status bar (#320)
-
-
-### Refactoring
-- Route all token values through tokens() (#310)
 
 
 ## [0.10.0] — 2026-10-12
