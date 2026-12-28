@@ -412,9 +412,15 @@ fn a_run_counts_with_a_request_in_the_period_or_without_any_at_its_start() {
 }
 
 #[test]
-fn a_session_without_a_request_before_the_end_is_not_listed() {
-    let se = session("s", vec![(IN, hook("only")), (AFTER, usage(1))]);
-    assert!(timeline::list_in(&[se], &october_2()).is_empty());
+fn a_session_whose_first_request_is_after_the_period_is_listed_without_requests() {
+    let later = session("later", vec![(IN, hook("only")), (AFTER, usage(1))]);
+    let never = session("never", vec![(IN, hook("only"))]);
+    let listed = timeline::list_in(&[later, never], &october_2());
+    let rows: Vec<_> = listed
+        .iter()
+        .map(|s| (s.id.as_str(), s.requests, s.ended_in_period))
+        .collect();
+    assert_eq!(rows, [("later", 0, false)]);
 }
 
 #[test]

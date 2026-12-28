@@ -142,19 +142,19 @@ pub fn list(sessions: &[SessionEvents]) -> Vec<SessionSummary> {
 }
 
 /// [`list`] for `period`: the request count is that of the period (it can be 0), everything else is
-/// of the whole session. A session without a request before the end of the period is left out.
+/// of the whole session. A session without any main-agent request is left out.
 pub fn list_in(sessions: &[SessionEvents], period: &Period) -> Vec<SessionSummary> {
     let mut out: Vec<SessionSummary> = sessions
         .iter()
         .filter_map(|se| {
-            let (mut read, mut counted) = (false, 0);
+            let (mut requested, mut counted) = (false, 0);
             for e in &se.events {
                 if matches!(&e.kind, EventKind::Usage(u) if !u.subagent) {
-                    read |= period.reads(&se.session, e);
+                    requested = true;
                     counted += u64::from(period.counts(&se.session, e));
                 }
             }
-            read.then(|| SessionSummary {
+            requested.then(|| SessionSummary {
                 requests: counted,
                 ended_in_period: period.ends_in(&se.session),
                 ..summary(se)
