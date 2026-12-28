@@ -2,11 +2,13 @@ name: App
 
 # Checks for the desktop application. On pull requests the `changes` job decides
 # from the diff whether the frontend, the Tauri crate or this workflow changed
-# (scripts/app-changes.mjs), and whether the Windows installer did. A push to a
+# (scripts/app-changes.mjs), whether the Windows installer did, and whether
+# Windows-only code did (job `windows-code`, for the CLI crates; it is here and
+# not in ci.yml so that `app` reports it). A push to a
 # release branch follows the same list, compared with the newest ancestor whose
 # run here ended green; a push to main and a run by hand run everything;
 # the `app` job always runs last and is the single check to require on a branch
-# (it is green when the checks passed or were skipped for lack of app changes).
+# (it is green when the checks passed or were skipped for lack of changes).
 # The rulesets `main` and `release` (`release/**`) require it.
 # The CLI workflow (ci.yml) excludes the app crate and needs no system libraries.
 on:
@@ -33,6 +35,7 @@ jobs:
     outputs:
       app: ${{ steps.diff.outputs.app }}
       windows: ${{ steps.diff.outputs.windows }}
+      windows_code: ${{ steps.diff.outputs.windows_code }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -103,13 +106,30 @@ jobs:
     if: needs.changes.outputs.windows == 'true'
     uses: ./.github/workflows/windows-installer.yml # zizmor: ignore[self-repository] actionlint 1.7 does not know $/ yet
 
-  # The one check to require: green when frontend and tauri passed or were
-  # skipped because no app files changed; red when any of them (or `changes`)
-  # failed or was cancelled.
+  # What ci.yml runs on Linux, for a change of Windows-only code: the rule is in
+  # scripts/app-changes.mjs. ci.yml checks the format.
+  windows-code:
+    name: windows (clippy, test)
+    needs: changes
+    if: needs.changes.outputs.windows_code == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: GravionLabs/ci/rust/ci@v1
+        with:
+          exclude: agentlens-app
+          run-fmt: 'false'
+
+  # The one check to require: green when the jobs it needs passed or were
+  # skipped because nothing of theirs changed; red when any of them (or
+  # `changes`) failed or was cancelled.
   app:
     name: app
     if: always()
-    needs: [changes, frontend, tauri, windows]
+    needs: [changes, frontend, tauri, windows, windows-code]
     runs-on: ubuntu-24.04
     steps:
       - env:
