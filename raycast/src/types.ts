@@ -46,6 +46,8 @@ export interface SessionCost {
   estimated_usd: number;
   unpriced_requests: number;
   subagent_usd: number;
+  /** Model to the price key that stood in for it; absent when there is none. */
+  priced_as?: Record<string, string>;
 }
 
 /** `agentlens cost`. */
