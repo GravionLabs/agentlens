@@ -1,0 +1,30 @@
+# Fails when the bundled price table was not checked against the vendor's price list for 90 days
+# (crates/agentlens-core/src/prices.rs, `check_age`). It depends on today's date, so it is a workflow of
+# its own and no test: the release run on `main` and a build of an old tag never fail because of it.
+# Not a required check.
+name: Price age
+
+on:
+  pull_request:
+    branches: [main, "release/**"]
+  schedule:
+    - cron: "0 5 * * 1"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: price-age-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  price-age:
+    name: Price age
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      # rustup installs the toolchain of rust-toolchain.toml on the first cargo call.
+      - run: cargo run --locked -p agentlens-core --example price_age
