@@ -146,8 +146,7 @@ fn the_list_has_the_session_with_the_requests_of_the_period_and_its_timeline_sta
 fn sources_count_the_events_of_the_period() {
     let (_h, ctx) = setup();
     let claude = |filter: &SessionFilter| {
-        pipeline::scan_sources(&ctx.registry, &ctx.env, filter, &[Source::ClaudeCode])
-            .remove(0)
+        pipeline::scan_sources(&ctx.registry, &ctx.env, filter, &[Source::ClaudeCode]).remove(0)
     };
     let all = claude(&SessionFilter::default());
     let day = claude(&filter());
@@ -317,10 +316,7 @@ fn a_source_with_hooks_outside_the_period_still_records_them() {
 
 #[test]
 fn compare_takes_session_times_from_the_sessions_that_end_in_the_period() {
-    let ends = session(
-        "ends",
-        vec![(BEFORE, usage(1)), (IN, failed("Bash"))],
-    );
+    let ends = session("ends", vec![(BEFORE, usage(1)), (IN, failed("Bash"))]);
     let goes_on = session(
         "on",
         vec![
