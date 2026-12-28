@@ -218,6 +218,9 @@ pub struct RequestShare {
     /// Index of the `Usage` event in the events of that session; `None` for a load that no
     /// request followed.
     pub event: Option<usize>,
+    /// Index of the event whose time decides the period the tokens count in: the load for the tokens
+    /// of a load, else the request.
+    pub counted_at: usize,
     pub tokens: u64,
 }
 
@@ -533,12 +536,14 @@ impl Acc {
         self.shares.push(RequestShare {
             session: si,
             event: first_after.map(|(k, _)| k),
+            counted_at: i,
             tokens: load.count,
         });
         for (k, u) in after {
             self.shares.push(RequestShare {
                 session: si,
                 event: Some(k),
+                counted_at: k,
                 tokens: load.count,
             });
             let total = u.total_input();
@@ -653,6 +658,7 @@ fn baseline(
                     shares.push(RequestShare {
                         session: si,
                         event: Some(k),
+                        counted_at: k,
                         tokens: entry.baseline_tokens.count,
                     });
                 }

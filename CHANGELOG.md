@@ -10,6 +10,9 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ### Documentation
 - **raycast**: Guide page for the Raycast extension, its README and changelog
 
+### Changed
+- **cost**: With `--since` or `--until`, `cost` counts the requests made in the period, not all requests of the sessions that ended in it. The figures of a bounded period change; without a bound they stay the same. Commits, pull requests and the cost per result stay with the period in which the session ends. New fields `ended_in_period` and `outcome_cost_estimated` (schema version 2, compatible)
+
 ### Features
 - **raycast**: The Raycast extension in `raycast/`: cost in the menu bar, sessions by cost and skill usage (local import)
 

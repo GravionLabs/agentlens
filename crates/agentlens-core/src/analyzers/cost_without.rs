@@ -9,6 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
+use crate::adapter::Period;
 use crate::analyzers::context::owner;
 use crate::analyzers::skills::{self, RequestShare};
 use crate::analyzers::unused::{UnusedKind, norm};
@@ -161,6 +162,7 @@ fn mcp_shares(
                     shares.push(RequestShare {
                         session: si,
                         event: Some(k),
+                        counted_at: k,
                         tokens,
                     });
                 }
@@ -169,9 +171,11 @@ fn mcp_shares(
     }
 }
 
-/// Prices the tokens of the named items. `sessions` are those of the period.
+/// Prices the tokens the named items added to the requests of `period`. `sessions` hold no event at or
+/// after its end ([`Period::up_to_end`]); earlier events are context, such as a skill loaded before it.
 pub fn analyze(
     sessions: &[SessionEvents],
+    period: &Period,
     prices: &PriceTable,
     items: &[ItemSpec],
     inventory: &Inventory,
@@ -225,6 +229,7 @@ pub fn analyze(
                         |((session, event), (_, tokens))| RequestShare {
                             session,
                             event: Some(event),
+                            counted_at: event,
                             tokens,
                         },
                     ));
@@ -257,6 +262,10 @@ pub fn analyze(
             ));
             continue;
         }
+        shares.retain(|s| {
+            let se = &sessions[s.session];
+            period.counts(&se.session, &se.events[s.counted_at])
+        });
         rows.push(price_row(sessions, prices, spec, installations, &shares));
     }
     rows.sort_by(|a, b| {
@@ -414,9 +423,20 @@ mod tests {
         skills: Vec<SkillEntry>,
         catalog: Catalog,
     ) -> WithoutReport {
+        run_in(&Period::default(), sessions, specs, skills, catalog)
+    }
+
+    fn run_in(
+        period: &Period,
+        sessions: &[SessionEvents],
+        specs: &[&str],
+        skills: Vec<SkillEntry>,
+        catalog: Catalog,
+    ) -> WithoutReport {
         let specs: Vec<String> = specs.iter().map(|s| (*s).to_owned()).collect();
         analyze(
-            sessions,
+            &period.up_to_end(sessions),
+            period,
             &PriceTable::bundled(),
             &parse_items(&specs).unwrap(),
             &Inventory {
@@ -718,5 +738,62 @@ mod tests {
         for bad in ["demo", "tool:x", "skill:", ":x"] {
             assert!(parse_items(&[bad.to_owned()]).is_err(), "{bad}");
         }
+    }
+
+    /// Four requests, one per hour from 10:00, with a skill load and an MCP listing before the second.
+    fn hourly() -> SessionEvents {
+        let mut se = SessionEvents::new(Session::new("s", Source::ClaudeCode));
+        se.session.project_dir = Some("/p".into());
+        let at = |t: &str| Some(format!("2026-10-01T{t}:00Z").parse().unwrap());
+        se.session.ended_at = at("13:00");
+        se.push(at("10:00"), fresh());
+        let mut load = SkillInvoked::new("demo", SkillTrigger::Model);
+        load.content_bytes = Some(400); // 100 tokens
+        se.push(at("10:30"), EventKind::SkillInvoked(load));
+        se.push(
+            at("10:30"),
+            EventKind::ContextItem(ContextItem {
+                kind: ContextKind::McpInstructions,
+                name: Some("github".into()),
+                bytes: 0,
+                tokens: Some(7),
+            }),
+        );
+        for t in ["11:00", "12:00", "13:00"] {
+            se.push(at(t), fresh());
+        }
+        se
+    }
+
+    #[test]
+    fn a_period_split_inside_a_session_divides_the_tokens_of_every_kind_of_item() {
+        let of = |since: Option<&str>, until: Option<&str>| {
+            let period = Period {
+                since: since.map(|t| t.parse().unwrap()),
+                until: until.map(|t| t.parse().unwrap()),
+            };
+            let r = run_in(
+                &period,
+                &[hourly()],
+                &["skill:demo", "agent:reviewer", "mcp-server:github"],
+                vec![skill_entry("demo", 10, "/p")],
+                catalog(vec![agent("reviewer", 5)], vec!["github"]),
+            );
+            let row = |item: &str| {
+                let row = r.rows.iter().find(|r| r.item == item).unwrap();
+                (row.requests, row.tokens.count)
+            };
+            (row("demo"), row("reviewer"), row("github"))
+        };
+        // Listing 10 x 4, the load of 100 with the second request, carried by the last two.
+        assert_eq!(of(None, None), ((4, 340), (4, 20), (3, 21)));
+        let noon = Some("2026-10-01T12:00:00Z");
+        assert_eq!(of(None, noon), ((2, 120), (2, 10), (1, 7)));
+        // Loaded and announced before the period: carried in it, but not loaded again.
+        assert_eq!(of(noon, None), ((2, 220), (2, 10), (2, 14)));
+        // The load counts with its use, not with the request that followed it.
+        let eleven = Some("2026-10-01T11:00:00Z");
+        assert_eq!(of(eleven, None), ((3, 230), (3, 15), (3, 21)));
+        assert_eq!(of(None, eleven).0.1, 110);
     }
 }

@@ -23,6 +23,14 @@ The layout is guarded by snapshots of the JSON of every analysis (`crates/agentl
 - **Values of an enumeration can grow:** the `kind` of a finding of `advise`, the kind of a context item, a source id. Handle an unknown one gracefully.
 - **A missing value is `null` or `n/a`, not 0.** A client that does not record something has no number for it.
 
+### Changes of meaning
+
+A figure can change its meaning while its field stays the same, which does not raise the schema version. Such a change is named here and in the changelog.
+
+| Release | What changed |
+| ------- | ------------ |
+| next    | `cost` with `--since` or `--until` counts the requests made in the period. Before, it counted all requests of the sessions that ended in it. Commits, pull requests and the cost per result are still those of the sessions that end in the period, with their whole cost, so `usd_per_commit` is no longer always the cost of the row divided by its commits. The new field `ended_in_period` of a session (`--by session`) says whether its session-level figures belong to the period. Without a period nothing changes. |
+
 ## What is not promised
 
 - The text of the tables of the command line, their column widths and the order of their rows.

@@ -1,5 +1,8 @@
 //! What the sessions cost.
 //!
+//! A period counts the requests made in it (ADR 0014). What only a whole session has (duration, peak
+//! context, commits, pull requests and the cost per result) belongs to the period in which it ends.
+//!
 //! Cost reported by the client is measured; cost computed from the price table
 //! is estimated; requests of models without a price are counted as unpriced and
 //! never contribute zero dollars silently.
@@ -10,8 +13,9 @@ use std::path::PathBuf;
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
+use crate::adapter::Period;
 use crate::model::{DeliveredKind, EventKind, SessionEvents, Source};
-use crate::prices::PriceTable;
+use crate::prices::{PriceTable, RequestCost};
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct CostRow {
@@ -35,8 +39,9 @@ pub struct CostRow {
     /// sources, the weakest of them (`commit` before `branch`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub issue_source: Option<IssueSource>,
-    /// Commits of the sessions of the row ([`session_outcome`], summed); `None` when no session of
-    /// the row comes from a source that records them, and always for the grouping by model.
+    /// Commits of the sessions of the row that end in the period ([`session_outcome`], summed);
+    /// `None` when none of them comes from a source that records them, and always for the grouping by
+    /// model.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub commits: Option<u64>,
     /// Pull requests of the sessions of the row; `None` as `commits`.
@@ -49,12 +54,17 @@ pub struct CostRow {
     /// Sessions from sources without the data were left out of `commits` and `pull_requests`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub outcome_partial: bool,
-    /// `total_usd` per commit; `None` when there is no commit or no request has a price.
+    /// The whole cost of the sessions that end in the period, per commit: not the cost of the row
+    /// when a session reaches beyond the period. `None` when there is no commit or no request has a
+    /// price.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub usd_per_commit: Option<f64>,
-    /// `total_usd` per pull request; `None` as `usd_per_commit`.
+    /// As `usd_per_commit`, per pull request.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub usd_per_pull_request: Option<f64>,
+    /// A part of the cost behind `usd_per_commit` and `usd_per_pull_request` is estimated.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub outcome_cost_estimated: bool,
     /// Models of the row whose computed cost used the price of another version, each with the key
     /// of that price ([`PriceTable::lookup_match`]).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -68,7 +78,39 @@ fn per_result(usd: f64, count: Option<u64>, cost_known: bool) -> Option<f64> {
         .map(|c| usd / c as f64)
 }
 
-/// The commits and pull requests summed over the sessions of one row.
+/// What whole sessions cost, whatever the period: the dividend of the cost per result.
+#[derive(Debug, Clone, Copy, Default)]
+struct WholeCost {
+    measured_usd: f64,
+    estimated_usd: f64,
+    /// At least one request has a price.
+    known: bool,
+}
+
+impl WholeCost {
+    fn add(&mut self, request: Option<&RequestCost>) {
+        let Some(c) = request else { return };
+        self.known = true;
+        if c.measured {
+            self.measured_usd += c.usd;
+        } else {
+            self.estimated_usd += c.usd;
+        }
+    }
+
+    fn merge(&mut self, other: &WholeCost) {
+        self.measured_usd += other.measured_usd;
+        self.estimated_usd += other.estimated_usd;
+        self.known |= other.known;
+    }
+
+    fn per(&self, count: Option<u64>) -> Option<f64> {
+        per_result(self.measured_usd + self.estimated_usd, count, self.known)
+    }
+}
+
+/// The commits and pull requests summed over the sessions of one row that end in the
+/// period, and their whole cost.
 #[derive(Debug, Clone, Copy)]
 struct OutcomeSum {
     supported: u64,
@@ -78,6 +120,7 @@ struct OutcomeSum {
     /// Sessions that delivered something, and whether all of them were measured.
     delivering: u64,
     all_measured: bool,
+    cost: WholeCost,
 }
 
 impl Default for OutcomeSum {
@@ -89,6 +132,7 @@ impl Default for OutcomeSum {
             pull_requests: 0,
             delivering: 0,
             all_measured: true,
+            cost: WholeCost::default(),
         }
     }
 }
@@ -115,6 +159,7 @@ impl OutcomeSum {
         self.pull_requests += other.pull_requests;
         self.delivering += other.delivering;
         self.all_measured &= other.all_measured;
+        self.cost.merge(&other.cost);
     }
 
     /// Writes the sums and the two quotients into the row.
@@ -126,9 +171,10 @@ impl OutcomeSum {
         row.pull_requests = Some(self.pull_requests);
         row.outcome_measured = Some(self.delivering > 0 && self.all_measured);
         row.outcome_partial = self.unsupported > 0;
-        let known = row.cost_known();
-        row.usd_per_commit = per_result(row.total_usd(), row.commits, known);
-        row.usd_per_pull_request = per_result(row.total_usd(), row.pull_requests, known);
+        row.usd_per_commit = self.cost.per(row.commits);
+        row.usd_per_pull_request = self.cost.per(row.pull_requests);
+        row.outcome_cost_estimated = self.cost.estimated_usd > 0.0
+            && (row.usd_per_commit.is_some() || row.usd_per_pull_request.is_some());
     }
 }
 
@@ -152,7 +198,7 @@ impl CostRow {
     /// The cost per result is an estimate: a part of the cost is estimated, or the counts come
     /// from tool calls.
     pub fn outcome_estimated(&self) -> bool {
-        self.estimated_usd > 0.0 || self.outcome_measured != Some(true)
+        self.outcome_cost_estimated || self.outcome_measured != Some(true)
     }
 
     fn add(&mut self, other: &CostRow) {
@@ -194,7 +240,13 @@ pub struct PricedAs {
     pub requests: u64,
 }
 
-/// What one session cost.
+fn yes() -> bool {
+    true
+}
+
+/// What the requests of one session in the period cost. `duration_ms`, `peak_context`, `commits`,
+/// `pull_requests` and the cost per result are those of the whole session; a table or CSV shows them
+/// as not available when the session does not end in the period (`ended_in_period`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SessionCost {
     pub source: Source,
@@ -210,7 +262,7 @@ pub struct SessionCost {
     pub requests: u64,
     /// Requests of the main agent (not made by subagents).
     pub main_requests: u64,
-    /// Largest `input + cache_read + cache_write` of a main-agent request.
+    /// Largest `input + cache_read + cache_write` of a main-agent request of the whole session.
     pub peak_context: u64,
     pub input: u64,
     pub cache_read: u64,
@@ -237,12 +289,19 @@ pub struct SessionCost {
     /// tool calls and are a lower bound.
     #[serde(default)]
     pub outcome_measured: bool,
-    /// `total_usd` per commit; `None` when there is no commit or the cost is unknown.
+    /// The cost of the whole session per commit; `None` when there is no commit or the cost is
+    /// unknown.
     #[serde(default)]
     pub usd_per_commit: Option<f64>,
-    /// `total_usd` per pull request; `None` as `usd_per_commit`.
+    /// As `usd_per_commit`, per pull request.
     #[serde(default)]
     pub usd_per_pull_request: Option<f64>,
+    /// As [`CostRow::outcome_cost_estimated`].
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub outcome_cost_estimated: bool,
+    /// Whether the session ends in the period, so that its session-level figures belong to it.
+    #[serde(default = "yes")]
+    pub ended_in_period: bool,
     /// As [`CostRow::priced_as`].
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub priced_as: BTreeMap<String, String>,
@@ -290,7 +349,7 @@ impl SessionCost {
         self.measured_usd + self.estimated_usd
     }
 
-    /// No request has a price: the cost is unknown, not zero.
+    /// At least one request in the period has a price. Otherwise the cost is unknown, not zero.
     pub fn cost_known(&self) -> bool {
         self.requests > self.unpriced_requests
     }
@@ -298,7 +357,7 @@ impl SessionCost {
     /// The cost per result is an estimate: a part of the cost is estimated, or the counts come
     /// from tool calls.
     pub fn outcome_estimated(&self) -> bool {
-        self.estimated_usd > 0.0 || !self.outcome_measured
+        self.outcome_cost_estimated || !self.outcome_measured
     }
 
     /// The part of the cost that subagents caused (0 to 1); `None` if the cost is unknown or zero.
@@ -405,20 +464,28 @@ pub(crate) fn group_key(se: &SessionEvents, group: Grouping) -> Option<String> {
     }
 }
 
-/// Cost per model.
+/// Cost per model of all requests of the sessions.
 pub fn by_model(sessions: &[SessionEvents], prices: &PriceTable) -> CostReport {
-    analyze(sessions, prices, Grouping::Model)
+    analyze(sessions, &Period::default(), prices, Grouping::Model)
 }
 
-/// Cost grouped by model, project, branch, issue or session.
-pub fn analyze(sessions: &[SessionEvents], prices: &PriceTable, group: Grouping) -> CostReport {
+/// Cost of the requests in `period`, grouped by model, project, branch, issue or session. `sessions`
+/// are whole: the figures of a session that ends in the period need its earlier requests too.
+pub fn analyze(
+    sessions: &[SessionEvents],
+    period: &Period,
+    prices: &PriceTable,
+    group: Grouping,
+) -> CostReport {
     let mut rows: BTreeMap<String, CostRow> = BTreeMap::new();
     let mut unpriced: BTreeMap<String, u64> = BTreeMap::new();
     let mut priced_as: BTreeMap<String, PricedAs> = BTreeMap::new();
     let mut per_session: Vec<SessionCost> = Vec::new();
     let mut outcomes: BTreeMap<String, OutcomeSum> = BTreeMap::new();
     for se in sessions {
-        let mut sc = (group == Grouping::Session).then(|| session_cost(se));
+        let ended = period.ends_in(&se.session);
+        let mut whole = WholeCost::default();
+        let mut sc = (group == Grouping::Session).then(|| session_cost(se, ended));
         let mut models: BTreeSet<String> = BTreeSet::new();
         let key = group_key(se, group);
         let issue_source = (group == Grouping::Issue)
@@ -433,11 +500,34 @@ pub fn analyze(sessions: &[SessionEvents], prices: &PriceTable, group: Grouping)
                 .clone()
                 .or_else(|| se.session.model.clone())
                 .unwrap_or_else(|| "unknown".into());
-            let key = key.clone().unwrap_or_else(|| model.clone());
+            let mut usage = u.clone();
+            usage.model = Some(model.clone());
+            let cost = prices.cost(&usage);
+            if let Some(sc) = sc.as_mut() {
+                whole.add(cost.as_ref());
+                if !u.subagent {
+                    sc.peak_context = sc.peak_context.max(u.total_input());
+                }
+            }
+            let counted = period.counts(&se.session, e);
+            let ended_key = key.as_ref().filter(|_| ended);
+            if let Some(key) = ended_key {
+                let outcome = outcomes.entry(key.clone()).or_default();
+                outcome.cost.add(cost.as_ref());
+            }
+            // A session that ends in the period has a row for its results, also when it made no
+            // request in the period.
+            if !counted && ended_key.is_none() {
+                continue;
+            }
+            let row_key = key.clone().unwrap_or_else(|| model.clone());
             let row = rows
-                .entry(key.clone())
-                .or_insert_with(|| CostRow::new(&key));
+                .entry(row_key)
+                .or_insert_with_key(|key| CostRow::new(key));
             row.issue_source = row.issue_source.max(issue_source);
+            if !counted {
+                continue;
+            }
             row.requests += 1;
             row.input += u.input;
             row.output += u.output;
@@ -445,9 +535,6 @@ pub fn analyze(sessions: &[SessionEvents], prices: &PriceTable, group: Grouping)
             row.cache_write += u.cache_write;
             row.premium_requests += u.premium_requests.unwrap_or(0.0);
             row.ai_credits += u.ai_credits.unwrap_or(0.0);
-            let mut usage = u.clone();
-            usage.model = Some(model.clone());
-            let cost = prices.cost(&usage);
             // Only a computed cost came from the table: a reported one is never marked.
             let other_version = cost
                 .filter(|c| !c.measured)
@@ -485,7 +572,6 @@ pub fn analyze(sessions: &[SessionEvents], prices: &PriceTable, group: Grouping)
                 sc.ai_credits += u.ai_credits.unwrap_or(0.0);
                 if !u.subagent {
                     sc.main_requests += 1;
-                    sc.peak_context = sc.peak_context.max(u.total_input());
                 }
                 match cost {
                     Some(c) => {
@@ -503,16 +589,17 @@ pub fn analyze(sessions: &[SessionEvents], prices: &PriceTable, group: Grouping)
             }
         }
         // A session delivers once, whatever models it used: the grouping by model has no outcome.
-        if let Some(key) = key.filter(|k| rows.contains_key(k)) {
+        if let Some(key) = key.filter(|k| ended && rows.contains_key(k)) {
             outcomes
                 .entry(key)
                 .or_default()
                 .add_session(session_outcome(se));
         }
         if let Some(mut sc) = sc {
-            let known = sc.cost_known();
-            sc.usd_per_commit = per_result(sc.total_usd(), sc.commits, known);
-            sc.usd_per_pull_request = per_result(sc.total_usd(), sc.pull_requests, known);
+            sc.usd_per_commit = whole.per(sc.commits);
+            sc.usd_per_pull_request = whole.per(sc.pull_requests);
+            sc.outcome_cost_estimated = whole.estimated_usd > 0.0
+                && (sc.usd_per_commit.is_some() || sc.usd_per_pull_request.is_some());
             sc.models = models.into_iter().collect();
             per_session.push(sc);
         }
@@ -553,7 +640,7 @@ pub fn analyze(sessions: &[SessionEvents], prices: &PriceTable, group: Grouping)
     }
 }
 
-fn session_cost(se: &SessionEvents) -> SessionCost {
+fn session_cost(se: &SessionEvents, ended_in_period: bool) -> SessionCost {
     let s = &se.session;
     let issue = session_issue(se);
     let outcome = session_outcome(se);
@@ -586,6 +673,8 @@ fn session_cost(se: &SessionEvents) -> SessionCost {
         outcome_measured: outcome.is_some_and(|o| o.measured),
         usd_per_commit: None,
         usd_per_pull_request: None,
+        outcome_cost_estimated: false,
+        ended_in_period,
         priced_as: BTreeMap::new(),
     }
 }
@@ -611,12 +700,17 @@ pub struct WhatIfReport {
     pub total: WhatIfRow,
 }
 
-/// Recomputes the usage with the prices of `target`. The caller checks that
+/// Recomputes the usage of the requests in `period` with the prices of `target`. The caller checks that
 /// `target` has a price; without one every request is excluded.
-pub fn what_if(sessions: &[SessionEvents], prices: &PriceTable, target: &str) -> WhatIfReport {
+pub fn what_if(
+    sessions: &[SessionEvents],
+    period: &Period,
+    prices: &PriceTable,
+    target: &str,
+) -> WhatIfReport {
     let mut rows: BTreeMap<String, WhatIfRow> = BTreeMap::new();
     for se in sessions {
-        for e in &se.events {
+        for e in se.events.iter().filter(|e| period.counts(&se.session, e)) {
             let EventKind::Usage(u) = &e.kind else {
                 continue;
             };
@@ -731,7 +825,12 @@ mod tests {
             credits("mystery", None),
             credits("other", Some(1.0)),
         ]);
-        let r = analyze(&[se], &PriceTable::bundled(), Grouping::Model);
+        let r = analyze(
+            &[se],
+            &Period::default(),
+            &PriceTable::bundled(),
+            Grouping::Model,
+        );
         let mystery = r.rows.iter().find(|x| x.key == "mystery").unwrap();
         assert!((mystery.ai_credits - 0.75).abs() < 1e-9);
         assert_eq!(mystery.unpriced_requests, 3);
@@ -739,7 +838,12 @@ mod tests {
         assert!((r.total.ai_credits - 1.75).abs() < 1e-9);
         assert_eq!(r.total.total_usd(), 0.0, "credits are not USD");
         let se = session(vec![credits("mystery", Some(2.0))]);
-        let r = analyze(&[se], &PriceTable::bundled(), Grouping::Session);
+        let r = analyze(
+            &[se],
+            &Period::default(),
+            &PriceTable::bundled(),
+            Grouping::Session,
+        );
         assert!((r.sessions[0].ai_credits - 2.0).abs() < 1e-9);
     }
 
@@ -781,7 +885,7 @@ mod tests {
             Grouping::Issue,
             Grouping::Session,
         ] {
-            let r = analyze(&sessions, &family_table(), group);
+            let r = analyze(&sessions, &Period::default(), &family_table(), group);
             let counts: Vec<(&str, &str, u64)> = r
                 .priced_as_models
                 .iter()
@@ -797,7 +901,12 @@ mod tests {
             );
             assert_eq!(r.total.priced_as, both, "{group:?}");
         }
-        let projects = analyze(&sessions, &family_table(), Grouping::Project);
+        let projects = analyze(
+            &sessions,
+            &Period::default(),
+            &family_table(),
+            Grouping::Project,
+        );
         let row = |key: &str| {
             &projects
                 .rows
@@ -809,7 +918,12 @@ mod tests {
         assert_eq!(*row("/a"), one("claude-opus-5-9"));
         assert_eq!(*row("/b"), one("claude-opus-5-8"));
         assert!(row("/c").is_empty(), "only a reported cost");
-        let r = analyze(&sessions, &family_table(), Grouping::Session);
+        let r = analyze(
+            &sessions,
+            &Period::default(),
+            &family_table(),
+            Grouping::Session,
+        );
         let of = |id: &str| {
             &r.sessions
                 .iter()
@@ -825,7 +939,12 @@ mod tests {
     #[test]
     fn the_fields_of_another_version_are_absent_when_there_is_none() {
         let se = session(vec![usage(Some("claude-opus-5-5"), 1_000, 0, None)]);
-        let r = analyze(&[se], &family_table(), Grouping::Session);
+        let r = analyze(
+            &[se],
+            &Period::default(),
+            &family_table(),
+            Grouping::Session,
+        );
         let json = serde_json::to_string(&r).unwrap();
         assert!(!json.contains("priced_as"), "{json}");
     }
@@ -850,7 +969,12 @@ mod tests {
         let mut b = SessionEvents::new(Session::new("b", Source::OpenCode));
         b.push(None, usage(Some("mystery"), 10, 10, None));
         let idle = SessionEvents::new(Session::new("c", Source::CopilotCli));
-        let r = analyze(&[b, idle, a], &PriceTable::bundled(), Grouping::Session);
+        let r = analyze(
+            &[b, idle, a],
+            &Period::default(),
+            &PriceTable::bundled(),
+            Grouping::Session,
+        );
         let ids: Vec<&str> = r.sessions.iter().map(|s| s.session.as_str()).collect();
         assert_eq!(ids, ["s", "b", "c"], "known cost first, then unknown");
         let s = &r.sessions[0];
@@ -918,6 +1042,7 @@ mod tests {
         }
         let r = analyze(
             &[measured, make(Source::Otel, Vec::new())],
+            &Period::default(),
             &PriceTable::bundled(),
             Grouping::Session,
         );
@@ -999,13 +1124,23 @@ mod tests {
             on("/a", Some("feat/13-y"), vec![u()]),
             on("/a", None, vec![u()]),
         ];
-        let r = analyze(&sessions, &PriceTable::bundled(), Grouping::Issue);
+        let r = analyze(
+            &sessions,
+            &Period::default(),
+            &PriceTable::bundled(),
+            Grouping::Issue,
+        );
         let source = |key: &str| r.rows.iter().find(|r| r.key == key).unwrap().issue_source;
         assert_eq!(source("#12"), Some(IssueSource::Commit));
         assert_eq!(source("#13"), Some(IssueSource::Branch));
         assert_eq!(source(UNASSIGNED), None);
         assert_eq!(r.total.issue_source, None);
-        let by_branch = analyze(&sessions, &PriceTable::bundled(), Grouping::Branch);
+        let by_branch = analyze(
+            &sessions,
+            &Period::default(),
+            &PriceTable::bundled(),
+            Grouping::Branch,
+        );
         assert!(by_branch.rows.iter().all(|r| r.issue_source.is_none()));
     }
 
@@ -1026,21 +1161,21 @@ mod tests {
             on("/b", None, vec![u()]),
         ];
         let prices = PriceTable::bundled();
-        let total = analyze(&sessions, &prices, Grouping::Model)
+        let total = analyze(&sessions, &Period::default(), &prices, Grouping::Model)
             .total
             .total_usd();
         assert!((total - 10.0).abs() < 1e-9);
         for g in [Grouping::Project, Grouping::Branch, Grouping::Issue] {
-            let r = analyze(&sessions, &prices, g);
+            let r = analyze(&sessions, &Period::default(), &prices, g);
             let sum: f64 = r.rows.iter().map(CostRow::total_usd).sum();
             assert!((sum - total).abs() < 1e-9, "{g:?}");
             assert!((r.total.total_usd() - total).abs() < 1e-9);
         }
-        let issues = analyze(&sessions, &prices, Grouping::Issue);
+        let issues = analyze(&sessions, &Period::default(), &prices, Grouping::Issue);
         assert_eq!(issues.rows[0].key, "#12");
         assert!((issues.rows[0].total_usd() - 6.0).abs() < 1e-9);
         assert_eq!(issues.rows[1].key, UNASSIGNED);
-        let projects = analyze(&sessions, &prices, Grouping::Project);
+        let projects = analyze(&sessions, &Period::default(), &prices, Grouping::Project);
         assert_eq!(
             projects
                 .rows
@@ -1049,7 +1184,7 @@ mod tests {
                 .collect::<Vec<_>>(),
             ["/a", "/b"]
         );
-        let branches = analyze(&sessions, &prices, Grouping::Branch);
+        let branches = analyze(&sessions, &Period::default(), &prices, Grouping::Branch);
         assert!(branches.rows.iter().any(|r| r.key == NO_BRANCH));
     }
 
@@ -1061,7 +1196,12 @@ mod tests {
             usage(Some("claude-opus-5-5"), 1_000_000, 0, Some(9.0)), // reported $9, haiku $1
             usage(Some("mystery"), 5, 5, None),                   // no actual price: excluded
         ]);
-        let r = what_if(&[se], &PriceTable::bundled(), "claude-haiku-4-5");
+        let r = what_if(
+            &[se],
+            &Period::default(),
+            &PriceTable::bundled(),
+            "claude-haiku-4-5",
+        );
         let sonnet = r
             .rows
             .iter()
@@ -1089,6 +1229,7 @@ mod tests {
         });
         let r = what_if(
             &[session(vec![write])],
+            &Period::default(),
             &PriceTable::bundled(),
             "claude-haiku-4-5",
         );
@@ -1100,7 +1241,12 @@ mod tests {
     #[test]
     fn a_target_without_a_price_excludes_everything() {
         let se = session(vec![usage(Some("claude-sonnet-5-5"), 1_000_000, 0, None)]);
-        let r = what_if(&[se], &PriceTable::bundled(), "unknown-model");
+        let r = what_if(
+            &[se],
+            &Period::default(),
+            &PriceTable::bundled(),
+            "unknown-model",
+        );
         assert_eq!((r.total.requests, r.total.excluded_requests), (0, 1));
         assert_eq!(r.total.what_if_usd, 0.0);
     }
@@ -1155,7 +1301,12 @@ mod tests {
             delivering("a", Source::CopilotCli, "/p", Some(4.0), 2, 1, true),
             delivering("b", Source::CopilotCli, "/p", Some(2.0), 1, 0, true),
         ];
-        let r = analyze(&sessions, &PriceTable::bundled(), Grouping::Project);
+        let r = analyze(
+            &sessions,
+            &Period::default(),
+            &PriceTable::bundled(),
+            Grouping::Project,
+        );
         let p = row(&r, "/p");
         assert_eq!((p.commits, p.pull_requests), (Some(3), Some(1)));
         assert_eq!(p.outcome_measured, Some(true));
@@ -1182,7 +1333,12 @@ mod tests {
             ),
             delivering("c", Source::CopilotCli, "/unpriced", None, 2, 1, true),
         ];
-        let r = analyze(&sessions, &PriceTable::bundled(), Grouping::Project);
+        let r = analyze(
+            &sessions,
+            &Period::default(),
+            &PriceTable::bundled(),
+            Grouping::Project,
+        );
         let none = row(&r, "/none");
         assert_eq!(none.commits, Some(0), "0 commits are known, not n/a");
         assert_eq!(
@@ -1207,7 +1363,12 @@ mod tests {
             delivering("a", Source::ClaudeCode, "/tools", Some(2.0), 1, 0, false),
             delivering("b", Source::CopilotCli, "/priced", None, 0, 0, true),
         ];
-        let r = analyze(&sessions, &PriceTable::bundled(), Grouping::Project);
+        let r = analyze(
+            &sessions,
+            &Period::default(),
+            &PriceTable::bundled(),
+            Grouping::Project,
+        );
         let tools = row(&r, "/tools");
         assert_eq!(tools.outcome_measured, Some(false));
         assert!(tools.outcome_estimated(), "a lower bound from tool calls");
@@ -1216,7 +1377,12 @@ mod tests {
             None,
             usage(Some("claude-sonnet-5-5"), 1_000_000, 0, None), // estimated $3
         );
-        let r = analyze(&[estimated], &PriceTable::bundled(), Grouping::Project);
+        let r = analyze(
+            &[estimated],
+            &Period::default(),
+            &PriceTable::bundled(),
+            Grouping::Project,
+        );
         let est = row(&r, "/est");
         assert_eq!(est.outcome_measured, Some(true));
         assert!(est.estimated_usd > 0.0 && est.outcome_estimated());
@@ -1233,7 +1399,12 @@ mod tests {
             1,
             true,
         )];
-        let r = analyze(&sessions, &PriceTable::bundled(), Grouping::Model);
+        let r = analyze(
+            &sessions,
+            &Period::default(),
+            &PriceTable::bundled(),
+            Grouping::Model,
+        );
         for x in r.rows.iter().chain([&r.total]) {
             assert_eq!((x.commits, x.pull_requests), (None, None));
             assert_eq!(x.outcome_measured, None);
@@ -1250,7 +1421,12 @@ mod tests {
             delivering("b", Source::VsCodeCopilot, "/mixed", Some(1.0), 0, 0, false),
             delivering("c", Source::CopilotCli, "/mixed", Some(3.0), 2, 0, true),
         ];
-        let r = analyze(&sessions, &PriceTable::bundled(), Grouping::Project);
+        let r = analyze(
+            &sessions,
+            &Period::default(),
+            &PriceTable::bundled(),
+            Grouping::Project,
+        );
         let only = row(&r, "/only");
         assert_eq!((only.commits, only.usd_per_commit), (None, None));
         assert!(!only.outcome_partial);
@@ -1271,7 +1447,12 @@ mod tests {
             1,
             true,
         )];
-        let r = analyze(&sessions, &PriceTable::bundled(), Grouping::Session);
+        let r = analyze(
+            &sessions,
+            &Period::default(),
+            &PriceTable::bundled(),
+            Grouping::Session,
+        );
         let s = &r.sessions[0];
         assert_eq!(s.usd_per_commit, Some(2.0));
         assert_eq!(s.usd_per_pull_request, Some(6.0));
@@ -1284,7 +1465,170 @@ mod tests {
             0,
             false,
         )];
-        let r = analyze(&unsupported, &PriceTable::bundled(), Grouping::Session);
+        let r = analyze(
+            &unsupported,
+            &Period::default(),
+            &PriceTable::bundled(),
+            Grouping::Session,
+        );
         assert_eq!(r.sessions[0].usd_per_commit, None);
+    }
+
+    fn time(text: &str) -> Timestamp {
+        text.parse().unwrap()
+    }
+
+    fn period(since: Option<&str>, until: Option<&str>) -> Period {
+        Period {
+            since: since.map(time),
+            until: until.map(time),
+        }
+    }
+
+    const SPLIT: &str = "2026-10-02T00:00:00Z";
+
+    /// A session of October 1st and 2nd with a commit on each day. Its requests: an estimated $2.00
+    /// (large context) and a reported $1.00 on the first day, a reported $3.00 exactly at [`SPLIT`],
+    /// and one without a price.
+    fn two_days() -> SessionEvents {
+        let mut s = Session::new("long", Source::CopilotCli);
+        s.project_dir = Some("/p".into());
+        s.branch = Some("feat/12-x".into());
+        s.started_at = Some(time("2026-10-01T10:00:00Z"));
+        s.ended_at = Some(time("2026-10-02T10:00:00Z"));
+        let mut se = SessionEvents::new(s);
+        let mut at = |t: &str, kind| se.push(Some(time(t)), kind);
+        let commit = || EventKind::Delivered {
+            kind: DeliveredKind::Commit,
+            measured: true,
+        };
+        let sonnet = Some("claude-sonnet-5-5");
+        at("2026-10-01T10:00:00Z", usage(sonnet, 1_000_000, 0, None));
+        at("2026-10-01T11:00:00Z", commit());
+        at("2026-10-01T23:59:59Z", usage(sonnet, 20, 2, Some(1.0)));
+        at(SPLIT, usage(Some("claude-opus-5-5"), 30, 3, Some(3.0)));
+        at("2026-10-02T09:00:00Z", commit());
+        at("2026-10-02T10:00:00Z", usage(Some("mystery"), 40, 4, None));
+        se
+    }
+
+    const GROUPINGS: [Grouping; 5] = [
+        Grouping::Model,
+        Grouping::Project,
+        Grouping::Branch,
+        Grouping::Issue,
+        Grouping::Session,
+    ];
+
+    #[test]
+    fn a_period_split_inside_a_session_adds_up_to_the_whole_in_every_grouping() {
+        let sessions = [two_days()];
+        let prices = PriceTable::bundled();
+        let (first, second) = (period(None, Some(SPLIT)), period(Some(SPLIT), None));
+        for group in GROUPINGS {
+            let of = |p: &Period| analyze(&sessions, p, &prices, group).total;
+            let (whole, a, b) = (of(&Period::default()), of(&first), of(&second));
+            assert_eq!((a.requests, b.requests), (2, 2), "{group:?}");
+            assert_eq!((a.input, b.input), (1_000_020, 70), "{group:?}");
+            assert_eq!((whole.requests, whole.input), (4, 1_000_090), "{group:?}");
+            assert_eq!(a.output + b.output, whole.output, "{group:?}");
+            assert_eq!((a.unpriced_requests, b.unpriced_requests), (0, 1));
+            assert!((a.total_usd() - 3.0).abs() < 1e-9, "{group:?}");
+            assert!((b.total_usd() - 3.0).abs() < 1e-9, "{group:?}");
+            assert!((whole.total_usd() - 6.0).abs() < 1e-9, "{group:?}");
+        }
+    }
+
+    #[test]
+    fn what_if_compares_the_requests_of_the_period_only() {
+        let sessions = [two_days()];
+        let prices = PriceTable::bundled();
+        let of = |p: &Period| what_if(&sessions, p, &prices, "claude-haiku-4-5").total;
+        let first = of(&period(None, Some(SPLIT)));
+        assert_eq!((first.requests, first.excluded_requests), (2, 0));
+        assert!((first.actual_usd - 3.0).abs() < 1e-9);
+        let second = of(&period(Some(SPLIT), None));
+        assert_eq!((second.requests, second.excluded_requests), (1, 1));
+        assert!((second.actual_usd - 3.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_session_row_has_the_requests_of_the_period_and_the_figures_of_the_whole_session() {
+        let sessions = [two_days()];
+        let row = |p: &Period| {
+            let r = analyze(&sessions, p, &PriceTable::bundled(), Grouping::Session);
+            r.sessions[0].clone()
+        };
+        let (first, second) = (
+            row(&period(None, Some(SPLIT))),
+            row(&period(Some(SPLIT), None)),
+        );
+        assert!(!first.ended_in_period, "it goes on after the period");
+        assert!(second.ended_in_period);
+        assert_eq!(first.models, ["claude-sonnet-5-5"]);
+        assert_eq!(second.models, ["claude-opus-5-5", "mystery"]);
+        assert_eq!((second.requests, second.input), (2, 70));
+        for s in [&first, &second] {
+            assert_eq!(s.duration_ms, Some(24 * 3_600_000));
+            assert_eq!(s.peak_context, 1_000_000);
+            assert_eq!(s.commits, Some(2));
+            assert_eq!(s.usd_per_commit, Some(3.0), "$6.00 over two commits");
+        }
+        assert_eq!(second.estimated_usd, 0.0);
+        assert!(
+            second.outcome_estimated(),
+            "the $2.00 estimated before the period are in the cost per commit"
+        );
+    }
+
+    #[test]
+    fn the_cost_per_commit_of_a_group_is_the_whole_cost_of_the_sessions_that_end_in_the_period() {
+        let mut other = delivering("b", Source::CopilotCli, "/p", Some(4.0), 1, 0, true);
+        other.session.ended_at = Some(time("2026-10-01T12:00:00Z"));
+        let sessions = [two_days(), other];
+        let of = |p: &Period| {
+            let r = analyze(&sessions, p, &PriceTable::bundled(), Grouping::Project);
+            (row(&r, "/p").clone(), r.total)
+        };
+        let (first, total) = of(&period(None, Some(SPLIT)));
+        assert!((first.total_usd() - 7.0).abs() < 1e-9, "$3.00 and $4.00");
+        for r in [&first, &total] {
+            assert_eq!(r.commits, Some(1), "only the session that ended");
+            assert_eq!(r.usd_per_commit, Some(4.0));
+            assert!(!r.outcome_estimated());
+        }
+        let (second, total) = of(&period(Some(SPLIT), None));
+        assert!((second.total_usd() - 3.0).abs() < 1e-9);
+        for r in [&second, &total] {
+            assert_eq!(r.commits, Some(2));
+            assert_eq!(r.usd_per_commit, Some(3.0), "the whole $6.00");
+            assert!(r.outcome_estimated(), "a part of it is estimated");
+        }
+    }
+
+    #[test]
+    fn a_group_without_a_session_that_ends_in_the_period_has_no_results() {
+        let r = analyze(
+            &[two_days()],
+            &period(None, Some(SPLIT)),
+            &PriceTable::bundled(),
+            Grouping::Issue,
+        );
+        let issue = row(&r, "#12");
+        assert_eq!(issue.requests, 2);
+        assert_eq!((issue.commits, issue.usd_per_commit), (None, None));
+        assert_eq!(r.total.commits, None);
+    }
+
+    #[test]
+    fn a_session_that_only_ends_in_the_period_brings_its_results_and_no_cost() {
+        // The recorded end is later than the last request.
+        let after = period(Some("2026-10-02T10:00:00.5Z"), None);
+        let mut se = two_days();
+        se.session.ended_at = Some(time("2026-10-02T10:00:01Z"));
+        let r = analyze(&[se], &after, &PriceTable::bundled(), Grouping::Project);
+        let p = row(&r, "/p");
+        assert_eq!((p.requests, p.total_usd()), (0, 0.0));
+        assert_eq!((p.commits, p.usd_per_commit), (Some(2), Some(3.0)));
     }
 }

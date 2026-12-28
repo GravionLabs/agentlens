@@ -12,11 +12,11 @@ use jiff::Timestamp;
     about = "Analyze the local sessions of coding agents"
 )]
 pub struct Cli {
-    /// Only sessions active since this point: a duration (`12h`, `30d`, `4w`) or a date (`2026-10-01`)
+    /// Only sessions active since this point: a duration (`12h`, `30d`, `4w`) or a date (`2026-10-01`); `cost` counts the requests made since then
     #[arg(long, global = true, value_name = "WHEN")]
     pub since: Option<String>,
 
-    /// Only sessions that ended before this point (same forms as --since); with --since a closed period
+    /// Only sessions that ended before this point (same forms as --since); with --since a closed period; `cost` counts the requests made before it
     #[arg(long, global = true, value_name = "WHEN")]
     pub until: Option<String>,
 

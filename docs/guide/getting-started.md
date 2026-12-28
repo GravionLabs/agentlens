@@ -33,7 +33,7 @@ Every command takes the same filters:
 | `--otel <FILE>`     | Add an [OpenTelemetry export](../telemetry.md) to the analysis (repeatable).                                       |
 | `--rounded`         | Token counts in text tables as `1.55 M`, `2.11 k` or `3.20 B` instead of the full number; JSON and CSV stay exact. |
 
-A period is `[since, until)`: a session counts when it ended at or after `--since` and before `--until`. A duration counts back from now, a date is midnight UTC, and an RFC 3339 instant is taken as given. `--until` must be later than `--since`. For example, `agentlens cost --since 2026-10-01 --until 2026-11-01` is the cost of October.
+A period is `[since, until)`. `cost` counts the requests made in it, also of a session that started earlier or goes on afterwards, so the cost of adjacent periods adds up. In the other analyses a session counts as a whole when it ended at or after `--since` and before `--until`. A duration counts back from now, a date is midnight UTC, and an RFC 3339 instant is taken as given. `--until` must be later than `--since`. For example, `agentlens cost --since 2026-10-01 --until 2026-11-01` is the cost of October.
 
 ### Roles
 

@@ -355,6 +355,7 @@ pub fn cost(rows: &[CostRow], label: &str) -> Result<String, CsvError> {
             "outcome_measured",
             "usd_per_commit",
             "usd_per_pull_request",
+            "outcome_cost_estimated",
         ]);
     }
     let body = rows
@@ -386,6 +387,10 @@ pub fn cost(rows: &[CostRow], label: &str) -> Result<String, CsvError> {
                     x.usd_per_pull_request
                         .map(|v| format!("{v:.6}"))
                         .unwrap_or_default(),
+                    x.usd_per_commit
+                        .or(x.usd_per_pull_request)
+                        .map(|_| x.outcome_cost_estimated.to_string())
+                        .unwrap_or_default(),
                 ]);
             }
             cells
@@ -395,7 +400,8 @@ pub fn cost(rows: &[CostRow], label: &str) -> Result<String, CsvError> {
 }
 
 /// `cost --by session`: one row per session; an unknown cost, and the commits and pull requests of a
-/// source that does not record them, are empty fields, never 0.
+/// source that does not record them, are empty fields, never 0. A session that does not end in the
+/// period (`ended_in_period`) also has no duration, peak context or results: they are not of the period.
 pub fn session_cost(rows: &[SessionCost]) -> Result<String, CsvError> {
     let header = [
         "session",
@@ -423,11 +429,15 @@ pub fn session_cost(rows: &[SessionCost]) -> Result<String, CsvError> {
         "outcome_measured",
         "usd_per_commit",
         "usd_per_pull_request",
+        "outcome_cost_estimated",
+        "ended_in_period",
     ];
     let body = rows
         .iter()
         .map(|s| {
             let known = s.cost_known();
+            // Session-level figures belong to the period in which the session ends.
+            let whole = |v: Option<String>| v.filter(|_| s.ended_in_period).unwrap_or_default();
             let usd = |v: f64| {
                 if known {
                     format!("{v:.6}")
@@ -443,12 +453,12 @@ pub fn session_cost(rows: &[SessionCost]) -> Result<String, CsvError> {
                     .map(|p| p.display().to_string())
                     .unwrap_or_default(),
                 s.started_at.map(|t| t.to_string()).unwrap_or_default(),
-                s.duration_ms.map(|v| v.to_string()).unwrap_or_default(),
+                whole(s.duration_ms.map(|v| v.to_string())),
                 s.issue.clone().unwrap_or_default(),
                 s.models.join(";"),
                 s.requests.to_string(),
                 s.main_requests.to_string(),
-                s.peak_context.to_string(),
+                whole(Some(s.peak_context.to_string())),
                 s.input.to_string(),
                 s.cache_read.to_string(),
                 s.cache_write.to_string(),
@@ -461,18 +471,18 @@ pub fn session_cost(rows: &[SessionCost]) -> Result<String, CsvError> {
                     .map(|v| format!("{v:.4}"))
                     .unwrap_or_default(),
                 credits(s.ai_credits),
-                s.commits.map(|v| v.to_string()).unwrap_or_default(),
-                s.pull_requests.map(|v| v.to_string()).unwrap_or_default(),
+                whole(s.commits.map(|v| v.to_string())),
+                whole(s.pull_requests.map(|v| v.to_string())),
                 // Empty for a source that records neither: no data, not "estimated".
-                s.commits
-                    .map(|_| s.outcome_measured.to_string())
-                    .unwrap_or_default(),
-                s.usd_per_commit
-                    .map(|v| format!("{v:.6}"))
-                    .unwrap_or_default(),
-                s.usd_per_pull_request
-                    .map(|v| format!("{v:.6}"))
-                    .unwrap_or_default(),
+                whole(s.commits.map(|_| s.outcome_measured.to_string())),
+                whole(s.usd_per_commit.map(|v| format!("{v:.6}"))),
+                whole(s.usd_per_pull_request.map(|v| format!("{v:.6}"))),
+                whole(
+                    s.usd_per_commit
+                        .or(s.usd_per_pull_request)
+                        .map(|_| s.outcome_cost_estimated.to_string()),
+                ),
+                s.ended_in_period.to_string(),
             ]
         })
         .collect();

@@ -10,8 +10,9 @@
       Cost the client reported is shown as is; <span class="est">~</span> was computed from the
       price table. On commits and pull requests a <span class="est">~</span> means they were read
       from the session's <code>git commit</code> and <code>gh pr create</code> tool calls, so at
-      least that many (<app-term id="delivered">delivered</app-term>). Cache writes are priced as
-      5-minute writes, except 1-hour writes that the client reports.
+      least that many (<app-term id="delivered">delivered</app-term>). They count for the sessions
+      that ended in the period, and the cost per result is the whole cost of these sessions. Cache
+      writes are priced as 5-minute writes, except 1-hour writes that the client reports.
       <app-term id="premium">Premium requests</app-term> are a plan allowance, not money.
       <app-term id="ai-credits">AI credits</app-term> are measured and shown apart from the cost.
     </p>
@@ -102,6 +103,9 @@
   >
     <ng-template hxCell="key" let-row>
       <span [attr.title]="row.key">{{ row.label }}</span>
+      @if (row.endedInPeriod === false) {
+        <span class="muted"> (did not end in the period)</span>
+      }
     </ng-template>
     <ng-template hxCell="requests" let-value="value">{{ n(value) }}</ng-template>
     <ng-template hxCell="input" let-value="value">
@@ -139,6 +143,12 @@
   @if (partialOutcome()) {
     <p class="muted">
       The counts leave out sessions of sources without commit data (VS Code Copilot, OpenTelemetry).
+    </p>
+  }
+  @if (hasUnended()) {
+    <p class="muted">
+      A session that did not end in the period shows the cost of its requests in the period. Its
+      commits and pull requests belong to the period in which it ends.
     </p>
   }
   @if (total(); as t) {
