@@ -29,11 +29,13 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct Query {
     /// A duration (`30d`, `12h`, `4w`), a date (`2026-10-01`) or an RFC 3339 instant. Empty: all sessions.
-    /// Selects sessions by their end; `cost` counts the requests made in the period instead.
+    /// `sources`, `cost`, `efficiency`, `flow`, `compare`, `resources` and `sessions` count what happened in
+    /// the period (requests, events, samples), also of a session that ends after it; `timeline` and `call_tree`
+    /// find a session with an event in it and show it complete. The other tools take the sessions that ended in it.
     pub since: Option<String>,
-    /// Only sessions that ended before this point: `30d`, `12h`, `4w` count back from now, a date
+    /// The end of the period, excluded: `30d`, `12h`, `4w` count back from now, a date
     /// (`2026-10-01`) is midnight in the zone `tz`, or an RFC 3339 instant. With `since` this is a closed period
-    /// (`until` must be later); `cost` counts the requests made before it. Empty: no upper bound.
+    /// (`until` must be later). What the end selects in each tool is said at `since`. Empty: no upper bound.
     pub until: Option<String>,
     /// IANA time zone name (`Europe/Zurich`) of dates and days. Empty: the zone of the system.
     pub tz: Option<String>,

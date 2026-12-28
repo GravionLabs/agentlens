@@ -23,8 +23,8 @@ Every command takes the same filters:
 
 | Flag                | Meaning                                                                                                            |
 | ------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| `--since <WHEN>`    | Only sessions active since a point in time: a duration (`12h`, `30d`, `4w`) or a date (`2026-10-01`).              |
-| `--until <WHEN>`    | Only sessions that ended before this point, same forms as `--since`; with `--since` the period is closed.          |
+| `--since <WHEN>`    | Start of the period: a duration (`12h`, `30d`, `4w`) or a date (`2026-10-01`); what it selects is said below.      |
+| `--until <WHEN>`    | End of the period, excluded, same forms as `--since`; with `--since` the period is closed.                         |
 | `--tz <NAME>`       | Time zone of dates and days, as an IANA name (`Europe/Zurich`); default: the zone of the system.                  |
 | `--source <ID>`     | Only this source (repeatable): `claude-code`, `opencode`, `copilot-cli`, `vscode-copilot`.                         |
 | `--project <DIR>`   | Only sessions that ran in this project directory or below it, including its git worktrees (see below).             |
