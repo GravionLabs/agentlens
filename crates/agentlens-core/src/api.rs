@@ -36,7 +36,8 @@ use crate::prices::{self, PriceTable};
 use crate::report::Report;
 use crate::since::{parse_window, window_start};
 use crate::tokens::CharsPerToken;
-use jiff::Timestamp;
+use crate::zone::{self, Zone};
+use jiff::{Timestamp, tz::TimeZone};
 use serde::{Deserialize, Serialize};
 
 /// Where the data comes from: the home directory and the adapters.
@@ -66,6 +67,8 @@ pub struct Filters {
     pub since: Option<String>,
     /// The end of the period (exclusive), in the same forms as `since`.
     pub until: Option<String>,
+    /// IANA name of the zone of dates and days; empty means the zone of the system.
+    pub tz: Option<String>,
     /// Source ids (`claude-code`, `opencode`, ...); empty means all.
     pub sources: Vec<String>,
     /// Only sessions that ran in this directory or below it.
@@ -84,31 +87,52 @@ pub const DEFAULT_PERIOD_DAYS: u32 = 30;
 #[deprecated(note = "use DEFAULT_PERIOD_DAYS")]
 pub const DEFAULT_UNUSED_DAYS: u32 = DEFAULT_PERIOD_DAYS;
 
+/// What [`Filters`] select, with the zone resolved once for the whole analysis.
+#[derive(Debug)]
+pub struct Selection {
+    pub filter: SessionFilter,
+    pub sources: Vec<Source>,
+    pub tz: TimeZone,
+    /// Set if the zone of the system could not be read; every answer carries it in its errors.
+    pub warning: Option<String>,
+}
+
 impl Filters {
-    fn resolve(&self, now: Timestamp) -> Result<(SessionFilter, Vec<Source>), String> {
-        self.resolve_named(now, ("since", "until"))
+    fn resolve(&self, now: Timestamp) -> Result<Selection, String> {
+        self.resolve_named(now, ("since", "until", "tz"))
     }
 
-    /// Like the resolution every analysis does, with the labels `names` (`since`, `until`) in the errors
-    /// about the two bounds; a command line passes `--since` and `--until`.
+    /// The zone of `tz`, or of the system; `label` starts the error for an unknown name.
+    pub fn zone(&self, label: &str) -> Result<Zone, String> {
+        zone::resolve(self.tz.as_deref(), label)
+    }
+
+    /// Like the resolution every analysis does, with the labels `names` (`since`, `until`, `tz`) in the
+    /// errors about the two bounds and the zone; a command line passes `--since`, `--until` and `--tz`.
     pub fn resolve_named(
         &self,
         now: Timestamp,
-        names: (&str, &str),
-    ) -> Result<(SessionFilter, Vec<Source>), String> {
+        names: (&str, &str, &str),
+    ) -> Result<Selection, String> {
+        let Zone { tz, warning } = self.zone(names.2)?;
         // Relative periods count from a five-minute step, so that the views asking one
         // after the other share the sessions the registry cache holds for that selection.
         let now = Timestamp::from_second(now.as_second() - now.as_second().rem_euclid(300))
             .unwrap_or(now);
         // Both bounds count from the same rounded `now`, so `until` steps with `since`.
-        let (since, until) =
-            parse_window(self.since.as_deref(), self.until.as_deref(), now, names)?;
+        let (since, until) = parse_window(
+            self.since.as_deref(),
+            self.until.as_deref(),
+            now,
+            &tz,
+            (names.0, names.1),
+        )?;
         let mut sources = Vec::new();
         for id in &self.sources {
             sources.push(Source::from_id(id).ok_or_else(|| format!("unknown source `{id}`"))?);
         }
-        Ok((
-            SessionFilter {
+        Ok(Selection {
+            filter: SessionFilter {
                 since,
                 until,
                 project: self.project.clone().filter(|p| !p.as_os_str().is_empty()),
@@ -120,7 +144,9 @@ impl Filters {
                     .collect(),
             },
             sources,
-        ))
+            tz,
+            warning,
+        })
     }
 }
 
@@ -196,7 +222,12 @@ pub struct SourceOverview {
 }
 
 pub fn overview(ctx: &Context, f: &Filters) -> Result<Answer<Vec<SourceOverview>>, String> {
-    let (filter, only) = f.resolve(Timestamp::now())?;
+    let Selection {
+        filter,
+        sources: only,
+        tz: _,
+        warning,
+    } = f.resolve(Timestamp::now())?;
     // One read of all selected sources (shared with the other views through the
     // registry cache), then counted per source.
     let mut rows: Vec<SourceOverview> = ctx
@@ -229,6 +260,7 @@ pub fn overview(ctx: &Context, f: &Filters) -> Result<Answer<Vec<SourceOverview>
         }
     }
     let warnings = rows.iter().map(|r| r.warnings).sum();
+    errors.extend(warning);
     answer(rows, warnings, errors)
 }
 
@@ -240,18 +272,30 @@ pub struct SkillsData {
 }
 
 pub fn skills(ctx: &Context, f: &Filters) -> Result<Answer<SkillsData>, String> {
-    let (filter, only) = f.resolve(Timestamp::now())?;
-    let run = pipeline::skill_run(&ctx.registry, &ctx.env, &filter, &only, &CharsPerToken);
+    let Selection {
+        filter,
+        sources: only,
+        tz,
+        warning,
+    } = f.resolve(Timestamp::now())?;
+    let run = pipeline::skill_run(&ctx.registry, &ctx.env, &filter, &only, &CharsPerToken, &tz);
     let data = SkillsData {
         installed_skills: run.inventory.skills.len(),
         duplicates: run.inventory.duplicates,
         report: run.report,
     };
-    answer(data, run.warnings, run.errors)
+    let mut errors = run.errors;
+    errors.extend(warning);
+    answer(data, run.warnings, errors)
 }
 
 pub fn advice(ctx: &Context, f: &Filters) -> Result<Answer<AdviceReport>, String> {
-    let (filter, only) = f.resolve(Timestamp::now())?;
+    let Selection {
+        filter,
+        sources: only,
+        tz: _,
+        warning,
+    } = f.resolve(Timestamp::now())?;
     // Advice only ranks by price: a broken price file falls back to the bundled table (fail soft).
     let (prices, price_warning) = prices::load_or_bundled(&ctx.env, None);
     let mut run = pipeline::advice_run(
@@ -263,12 +307,18 @@ pub fn advice(ctx: &Context, f: &Filters) -> Result<Answer<AdviceReport>, String
         &prices,
     );
     run.errors.extend(price_warning);
+    run.errors.extend(warning);
     answer(run.report, run.warnings, run.errors)
 }
 
 /// The few advice findings that pay most (at most `limit`), computed from the same run as [`advice`].
 pub fn tips(ctx: &Context, f: &Filters, limit: usize) -> Result<Answer<TipsReport>, String> {
-    let (filter, only) = f.resolve(Timestamp::now())?;
+    let Selection {
+        filter,
+        sources: only,
+        tz: _,
+        warning,
+    } = f.resolve(Timestamp::now())?;
     let (prices, price_warning) = prices::load_or_bundled(&ctx.env, None);
     let mut run = pipeline::advice_run(
         &ctx.registry,
@@ -279,6 +329,7 @@ pub fn tips(ctx: &Context, f: &Filters, limit: usize) -> Result<Answer<TipsRepor
         &prices,
     );
     run.errors.extend(price_warning);
+    run.errors.extend(warning);
     let report = tips::tips(
         &run.report,
         &run.skills,
@@ -323,12 +374,13 @@ fn tips_check_at(
     limit: usize,
     now: Timestamp,
 ) -> Result<Answer<TipCheck>, String> {
+    let tz = f.zone("tz")?.tz;
     let changed =
-        crate::since::parse_since(changed_at, now).map_err(|e| format!("changed_at: {e}"))?;
+        crate::since::parse_since(changed_at, now, &tz).map_err(|e| format!("changed_at: {e}"))?;
     if changed > now {
         return Err(format!("changed_at ({changed}) is in the future"));
     }
-    let (resolved, _) = f.resolve(now)?;
+    let resolved = f.resolve(now)?.filter;
     let step =
         Timestamp::from_second(now.as_second() - now.as_second().rem_euclid(300)).unwrap_or(now);
     let until = resolved.until.unwrap_or(step);
@@ -363,18 +415,32 @@ fn tips_check_at(
 }
 
 pub fn context(ctx: &Context, f: &Filters) -> Result<Answer<ContextReport>, String> {
-    let (filter, only) = f.resolve(Timestamp::now())?;
+    let Selection {
+        filter,
+        sources: only,
+        tz: _,
+        warning,
+    } = f.resolve(Timestamp::now())?;
     let run = pipeline::context_run(&ctx.registry, &ctx.env, &filter, &only, &CharsPerToken);
-    answer(run.report, run.warnings, run.errors)
+    let mut errors = run.errors;
+    errors.extend(warning);
+    answer(run.report, run.warnings, errors)
 }
 
 /// Defaults to the last [`DEFAULT_PERIOD_DAYS`] days if the filter has no period.
 pub fn unused(ctx: &Context, f: &Filters) -> Result<Answer<UnusedReport>, String> {
     let now = Timestamp::now();
-    let (filter, only) = f.resolve(now)?;
-    let filter = with_unused_window(filter, DEFAULT_PERIOD_DAYS, now)?;
+    let Selection {
+        filter,
+        sources: only,
+        tz,
+        warning,
+    } = f.resolve(now)?;
+    let filter = with_unused_window(filter, DEFAULT_PERIOD_DAYS, now, &tz)?;
     let run = pipeline::unused_run(&ctx.registry, &ctx.env, &filter, &only, &CharsPerToken);
-    answer(run.report, run.warnings, run.errors)
+    let mut errors = run.errors;
+    errors.extend(warning);
+    answer(run.report, run.warnings, errors)
 }
 
 /// Gives a filter without `since` the start of a period of `days` days that ends at its `until`, or now.
@@ -382,9 +448,10 @@ pub fn with_unused_window(
     mut filter: SessionFilter,
     days: u32,
     now: Timestamp,
+    tz: &TimeZone,
 ) -> Result<SessionFilter, String> {
     if filter.since.is_none() {
-        filter.since = Some(window_start(days, filter.until, now)?);
+        filter.since = Some(window_start(days, filter.until, now, tz)?);
     }
     Ok(filter)
 }
@@ -416,7 +483,12 @@ fn windows_at(
     against: Option<(Timestamp, Timestamp)>,
     now: Timestamp,
 ) -> Result<WindowsRead, String> {
-    let (filter, only) = f.resolve(now)?;
+    let Selection {
+        filter,
+        sources: only,
+        tz,
+        warning,
+    } = f.resolve(now)?;
     // `resolve` counts relative bounds from a five-minute step; an open end does too.
     let step =
         Timestamp::from_second(now.as_second() - now.as_second().rem_euclid(300)).unwrap_or(now);
@@ -426,13 +498,15 @@ fn windows_at(
         step,
         DEFAULT_PERIOD_DAYS,
         against,
+        &tz,
     )?;
     let span = SessionFilter {
         since: Some(windows.current.since.min(windows.against.since)),
         until: Some(windows.current.until.max(windows.against.until)),
         ..filter
     };
-    let (sessions, errors) = pipeline::read_sessions(&ctx.registry, &ctx.env, &span, &only);
+    let (sessions, mut errors) = pipeline::read_sessions(&ctx.registry, &ctx.env, &span, &only);
+    errors.extend(warning);
     let warnings = sessions.iter().map(|s| s.warnings.len() as u64).sum();
     let belongs = |w: &trend::Window| SessionFilter {
         since: Some(w.since),
@@ -457,9 +531,13 @@ fn windows_at(
 }
 
 /// The comparison window from `SINCE..UNTIL` (see [`crate::since::parse_against`]), counted from now;
-/// `name` labels the errors (`against`, `--against`).
-pub fn parse_against(text: &str, name: &str) -> Result<(Timestamp, Timestamp), String> {
-    crate::since::parse_against(text, Timestamp::now(), name)
+/// `name` labels the errors (`against`, `--against`), and its dates are read in `tz`.
+pub fn parse_against(
+    text: &str,
+    name: &str,
+    tz: &TimeZone,
+) -> Result<(Timestamp, Timestamp), String> {
+    crate::since::parse_against(text, Timestamp::now(), tz, name)
 }
 
 /// The period against the window before it (or `against`), with the deltas of the figures.
@@ -498,11 +576,17 @@ pub struct FlowData {
 }
 
 pub fn flow(ctx: &Context, f: &Filters) -> Result<Answer<FlowData>, String> {
-    let (filter, only) = f.resolve(Timestamp::now())?;
+    let Selection {
+        filter,
+        sources: only,
+        tz: _,
+        warning,
+    } = f.resolve(Timestamp::now())?;
     // A broken price file must not hide the flow: the bundled prices and windows are used.
     let (prices, price_warning) = prices::load_or_bundled(&ctx.env, None);
     let mut run = pipeline::flow_run(&ctx.registry, &ctx.env, &filter, &only, &f.roles, &prices);
     run.errors.extend(price_warning);
+    run.errors.extend(warning);
     let data = FlowData {
         growth: run.growth,
         errors: run.tool_errors,
@@ -541,7 +625,12 @@ pub fn cost(
         "session" => Grouping::Session,
         other => return Err(format!("unknown grouping `{other}`")),
     };
-    let (filter, only) = f.resolve(Timestamp::now())?;
+    let Selection {
+        filter,
+        sources: only,
+        tz: _,
+        warning,
+    } = f.resolve(Timestamp::now())?;
     let prices = load_prices(ctx)?;
     let what_if = what_if.map(str::trim).filter(|m| !m.is_empty());
     if let Some(model) = what_if
@@ -566,7 +655,9 @@ pub fn cost(
         what_if: run.what_if,
         without: run.without,
     };
-    answer(data, run.warnings, run.errors)
+    let mut errors = run.errors;
+    errors.extend(warning);
+    answer(data, run.warnings, errors)
 }
 
 /// Peak memory and CPU time of the sessions the resource samples of poimen are tied to, grouped by
@@ -584,7 +675,12 @@ pub fn resources(
         "issue" => Grouping::Issue,
         other => return Err(format!("unknown grouping `{other}`")),
     };
-    let (filter, only) = f.resolve(Timestamp::now())?;
+    let Selection {
+        filter,
+        sources: only,
+        tz: _,
+        warning,
+    } = f.resolve(Timestamp::now())?;
     let run = pipeline::resource_run(
         &ctx.registry,
         &ctx.env,
@@ -594,7 +690,9 @@ pub fn resources(
         group,
         top,
     );
-    answer(run.report, run.warnings, run.errors)
+    let mut errors = run.errors;
+    errors.extend(warning);
+    answer(run.report, run.warnings, errors)
 }
 
 /// `by` is `session`, `project` or `source`.
@@ -609,7 +707,12 @@ pub fn efficiency(
         "source" => CacheBy::Source,
         other => return Err(format!("unknown grouping `{other}`")),
     };
-    let (filter, only) = f.resolve(Timestamp::now())?;
+    let Selection {
+        filter,
+        sources: only,
+        tz: _,
+        warning,
+    } = f.resolve(Timestamp::now())?;
     let prices = load_prices(ctx)?;
     let run = pipeline::efficiency_run(
         &ctx.registry,
@@ -620,11 +723,18 @@ pub fn efficiency(
         &prices,
         cache_by,
     );
-    answer(run.report, run.warnings, run.errors)
+    let mut errors = run.errors;
+    errors.extend(warning);
+    answer(run.report, run.warnings, errors)
 }
 
 pub fn compare(ctx: &Context, f: &Filters) -> Result<Answer<CompareReport>, String> {
-    let (filter, only) = f.resolve(Timestamp::now())?;
+    let Selection {
+        filter,
+        sources: only,
+        tz: _,
+        warning,
+    } = f.resolve(Timestamp::now())?;
     let run = pipeline::compare_run(
         &ctx.registry,
         &ctx.env,
@@ -633,12 +743,20 @@ pub fn compare(ctx: &Context, f: &Filters) -> Result<Answer<CompareReport>, Stri
         &f.roles,
         &CharsPerToken,
     );
-    answer(run.report, run.warnings, run.errors)
+    let mut errors = run.errors;
+    errors.extend(warning);
+    answer(run.report, run.warnings, errors)
 }
 
 pub fn sessions(ctx: &Context, f: &Filters) -> Result<Answer<Vec<SessionSummary>>, String> {
-    let (filter, only) = f.resolve(Timestamp::now())?;
-    let (list, errors) = pipeline::session_list(&ctx.registry, &ctx.env, &filter, &only);
+    let Selection {
+        filter,
+        sources: only,
+        tz: _,
+        warning,
+    } = f.resolve(Timestamp::now())?;
+    let (list, mut errors) = pipeline::session_list(&ctx.registry, &ctx.env, &filter, &only);
+    errors.extend(warning);
     answer(list, 0, errors)
 }
 
@@ -649,12 +767,14 @@ pub fn timeline(
     id: &str,
 ) -> Result<Answer<Timeline>, String> {
     let source = Source::from_id(source).ok_or_else(|| format!("unknown source `{source}`"))?;
-    let (filter, _) = f.resolve(Timestamp::now())?;
+    let Selection {
+        filter, warning, ..
+    } = f.resolve(Timestamp::now())?;
     let prices = load_prices(ctx)?;
     let timeline =
         pipeline::session_timeline(&ctx.registry, &ctx.env, &filter, source, id, &prices)
             .ok_or_else(|| format!("session `{id}` not found"))?;
-    answer(timeline, 0, Vec::new())
+    answer(timeline, 0, warning.into_iter().collect())
 }
 
 /// The call tree of one session (the session and source as for [`timeline`]).
@@ -665,11 +785,13 @@ pub fn call_tree(
     id: &str,
 ) -> Result<Answer<CallTree>, String> {
     let source = Source::from_id(source).ok_or_else(|| format!("unknown source `{source}`"))?;
-    let (filter, _) = f.resolve(Timestamp::now())?;
+    let Selection {
+        filter, warning, ..
+    } = f.resolve(Timestamp::now())?;
     let prices = load_prices(ctx)?;
     let tree =
         pipeline::session_call_tree(&ctx.registry, &ctx.env, &filter, &[source], id, &prices)?;
-    answer(tree, 0, Vec::new())
+    answer(tree, 0, warning.into_iter().collect())
 }
 
 /// The options of the views that have them, as the views pass them to their analysis.
@@ -742,8 +864,10 @@ pub fn export_file_name(view: &str, format: &str) -> String {
 }
 
 fn file_name(view: &str, format: &str) -> String {
-    let day = Timestamp::now().to_string();
-    format!("agentlens-{view}-{}.{format}", &day[..10])
+    // The day of the system's zone; an unreadable zone is UTC, and the export itself says so.
+    let tz = zone::resolve(None, "tz").map_or(TimeZone::UTC, |z| z.tz);
+    let day = zone::day(Timestamp::now(), &tz);
+    format!("agentlens-{view}-{day}.{format}")
 }
 
 /// Runs the analysis of `view` with the same filters and options as the view and returns it in
@@ -758,8 +882,15 @@ pub fn export(
 ) -> Result<Export, String> {
     match (view, format) {
         ("skills", "json") => {
-            let (filter, only) = f.resolve(Timestamp::now())?;
-            let run = pipeline::skill_run(&ctx.registry, &ctx.env, &filter, &only, &CharsPerToken);
+            let Selection {
+                filter,
+                sources: only,
+                tz,
+                warning,
+            } = f.resolve(Timestamp::now())?;
+            let mut run =
+                pipeline::skill_run(&ctx.registry, &ctx.env, &filter, &only, &CharsPerToken, &tz);
+            run.errors.extend(warning);
             Ok(Export {
                 content: json_of(&run.report)?,
                 suggested_name: file_name(view, format),
@@ -769,10 +900,17 @@ pub fn export(
         }
         ("skills", "html") => {
             let now = Timestamp::now();
-            let (filter, only) = f.resolve(now)?;
-            let run = pipeline::skill_run(&ctx.registry, &ctx.env, &filter, &only, &CharsPerToken);
+            let Selection {
+                filter,
+                sources: only,
+                tz,
+                warning,
+            } = f.resolve(now)?;
+            let mut run =
+                pipeline::skill_run(&ctx.registry, &ctx.env, &filter, &only, &CharsPerToken, &tz);
+            run.errors.extend(warning);
             let (warnings, errors) = (run.warnings, run.errors.clone());
-            let report = Report::from_skill_run(run, &filter, &only, now);
+            let report = Report::from_skill_run(run, &filter, &only, now, &tz);
             let content = export::render_html(&report)
                 .map_err(|e| format!("cannot write the report: {e}"))?;
             Ok(Export {
@@ -945,12 +1083,13 @@ mod tests {
         Filters {
             since: since.map(Into::into),
             until: until.map(Into::into),
+            tz: Some("UTC".into()),
             ..Filters::default()
         }
     }
 
     fn bounds(f: &Filters) -> (Option<String>, Option<String>) {
-        let (filter, _) = f.resolve(now()).unwrap();
+        let filter = f.resolve(now()).unwrap().filter;
         (
             filter.since.map(|t| t.to_string()),
             filter.until.map(|t| t.to_string()),
@@ -1080,13 +1219,29 @@ mod tests {
     #[test]
     fn resolve_named_labels_the_errors_with_the_given_names() {
         let err = filters(Some("soon"), None)
-            .resolve_named(now(), ("--since", "--until"))
+            .resolve_named(now(), ("--since", "--until", "--tz"))
             .unwrap_err();
         assert!(err.starts_with("--since: cannot parse"), "{err}");
         let err = filters(Some("2026-10-02"), Some("2026-10-01"))
-            .resolve_named(now(), ("--since", "--until"))
+            .resolve_named(now(), ("--since", "--until", "--tz"))
             .unwrap_err();
         assert!(err.starts_with("--until ("), "{err}");
+    }
+
+    #[test]
+    fn the_dates_of_the_filters_are_read_in_their_zone() {
+        let mut f = filters(Some("2026-10-01"), Some("2026-10-08T00:00:00Z"));
+        f.tz = Some("Europe/Zurich".into());
+        assert_eq!(
+            bounds(&f),
+            (
+                Some("2026-09-30T22:00:00Z".into()),
+                Some("2026-10-08T00:00:00Z".into())
+            )
+        );
+        f.tz = Some("Mars/Olympus".into());
+        let err = f.resolve(now()).unwrap_err();
+        assert!(err.starts_with("tz: unknown time zone"), "{err}");
     }
 
     #[test]
@@ -1101,11 +1256,14 @@ mod tests {
     #[test]
     fn the_unused_window_defaults_to_the_shared_thirty_days_and_keeps_a_given_since() {
         assert_eq!(DEFAULT_PERIOD_DAYS, 30);
-        let (open, _) = filters(None, None).resolve(now()).unwrap();
-        let w = with_unused_window(open, DEFAULT_PERIOD_DAYS, now()).unwrap();
+        let open = filters(None, None).resolve(now()).unwrap().filter;
+        let w = with_unused_window(open, DEFAULT_PERIOD_DAYS, now(), &TimeZone::UTC).unwrap();
         assert_eq!(w.since.unwrap().to_string(), "2026-09-10T12:03:20Z");
-        let (given, _) = filters(Some("2026-10-01"), None).resolve(now()).unwrap();
-        let w = with_unused_window(given, 7, now()).unwrap();
+        let given = filters(Some("2026-10-01"), None)
+            .resolve(now())
+            .unwrap()
+            .filter;
+        let w = with_unused_window(given, 7, now(), &TimeZone::UTC).unwrap();
         assert_eq!(w.since.unwrap().to_string(), "2026-10-01T00:00:00Z");
     }
 
@@ -1142,7 +1300,7 @@ mod tests {
     #[test]
     fn efficiency_csv_export_follows_the_section() {
         let (_dir, ctx) = old_session_context();
-        let f = Filters::default();
+        let f = filters(None, None);
         let run = |section: Option<&str>| {
             export(
                 &ctx,
@@ -1166,7 +1324,7 @@ mod tests {
     #[test]
     fn cost_csv_export_takes_the_without_table_when_it_is_set() {
         let (_dir, ctx) = old_session_context();
-        let f = Filters::default();
+        let f = filters(None, None);
         let run = |without: &[&str]| {
             export(
                 &ctx,
@@ -1287,7 +1445,7 @@ mod tests {
         assert_eq!(w.against.until.to_string(), "2026-10-03T00:00:00Z");
         assert!(!w.normalized);
         // Without a period: the last thirty days and the thirty before.
-        let (w, _, _, _, _) = windows_at(&ctx, &Filters::default(), None, now()).unwrap();
+        let (w, _, _, _, _) = windows_at(&ctx, &filters(None, None), None, now()).unwrap();
         assert_eq!(w.current.since.to_string(), "2026-09-10T12:00:00Z");
         assert_eq!(w.against.since.to_string(), "2026-08-11T12:00:00Z");
         assert_eq!(w.against.until, w.current.since);

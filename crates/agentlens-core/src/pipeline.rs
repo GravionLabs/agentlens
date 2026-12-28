@@ -3,6 +3,8 @@
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
+use jiff::tz::TimeZone;
+
 use crate::adapter::{Detection, Registry, SessionFilter};
 use crate::adapters::poimen;
 use crate::analyzers::advice::{self, AdviceReport};
@@ -124,7 +126,8 @@ pub fn advice_run_from(
     estimator: &dyn TokenEstimator,
     prices: &crate::prices::PriceTable,
 ) -> AdviceRun {
-    let run = skill_run_from(env, sessions, errors, estimator);
+    // Advice holds no figure per day, so the zone does not matter.
+    let run = skill_run_from(env, sessions, errors, estimator, &TimeZone::UTC);
     let catalog = catalog::scan(env, &run.projects, estimator);
     let references = references::scan(
         env,
@@ -188,9 +191,10 @@ pub fn skill_run(
     filter: &SessionFilter,
     only: &[Source],
     estimator: &dyn TokenEstimator,
+    tz: &TimeZone,
 ) -> SkillRun {
     let (sessions, errors) = read_sessions(registry, env, filter, only);
-    skill_run_from(env, &sessions, errors, estimator)
+    skill_run_from(env, &sessions, errors, estimator, tz)
 }
 
 /// Reads the sessions of the selected sources once, with the errors of those that could not be read.
@@ -216,6 +220,7 @@ fn skill_run_from(
     sessions: &[SessionEvents],
     errors: Vec<String>,
     estimator: &dyn TokenEstimator,
+    tz: &TimeZone,
 ) -> SkillRun {
     let warnings = sessions.iter().map(|s| s.warnings.len() as u64).sum();
     let projects: BTreeSet<PathBuf> = sessions
@@ -224,7 +229,7 @@ fn skill_run_from(
         .collect();
     let projects: Vec<PathBuf> = projects.into_iter().collect();
     let inventory = inventory::scan(&inventory::locations(env, &projects), estimator);
-    let report = skills::analyze(&inventory, sessions, estimator);
+    let report = skills::analyze_in(&inventory, sessions, estimator, tz);
     SkillRun {
         report,
         inventory,

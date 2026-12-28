@@ -1,3 +1,4 @@
+use jiff::tz::TimeZone;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
@@ -95,6 +96,8 @@ fn share(r: &CostRow, total: f64) -> String {
 }
 
 pub struct Params<'a> {
+    /// The zone the start times of the session table are shown in.
+    pub tz: &'a TimeZone,
     pub price_file: Option<&'a Path>,
     pub by: CostBy,
     pub what_if: Option<&'a str>,
@@ -225,7 +228,7 @@ fn duration(ms: Option<u64>) -> String {
     }
 }
 
-fn session_table(r: &CostReport, top: usize, display: output::Display) {
+fn session_table(r: &CostReport, top: usize, tz: &TimeZone, display: output::Display) {
     let shown = if top == 0 {
         r.sessions.len()
     } else {
@@ -245,7 +248,11 @@ fn session_table(r: &CostReport, top: usize, display: output::Display) {
                     .map(|p| p.display().to_string())
                     .unwrap_or_else(|| "n/a".into()),
                 s.started_at
-                    .map(|t| t.strftime("%Y-%m-%d %H:%M").to_string())
+                    .map(|t| {
+                        t.to_zoned(tz.clone())
+                            .strftime("%Y-%m-%d %H:%M")
+                            .to_string()
+                    })
                     .unwrap_or_else(|| "n/a".into()),
                 s.issue.clone().unwrap_or_default(),
                 s.models.join(", "),
@@ -351,6 +358,7 @@ pub fn run(
         what_if,
         without,
         top,
+        tz,
     } = params;
     let (group, label) = match by {
         CostBy::Model => (Grouping::Model, "model"),
@@ -395,7 +403,7 @@ pub fn run(
         }
         Format::Csv => print!("{}", export::csv::cost(&r.rows, label)?),
         Format::Table if group == Grouping::Session => {
-            session_table(r, top, display);
+            session_table(r, top, tz, display);
             if let Some(w) = &run.what_if {
                 println!("\nWhat if everything ran on {}?", w.target);
                 println!("{}", output::table(&WHAT_IF_HEADER, what_if_table(w, r), 1));
