@@ -28,8 +28,16 @@ pub fn run(cli: Cli) -> Result<()> {
     let env =
         Env::from_system().context("cannot determine the home directory (HOME or USERPROFILE)")?;
     let registry = registry_with_otel(cli.otel.clone());
-    let filter = cli.filter()?;
-    let filters = cli.filters();
+    let mut filters = cli.filters();
+    let selection = filters
+        .resolve_named(jiff::Timestamp::now(), ("--since", "--until", "--tz"))
+        .map_err(anyhow::Error::msg)?;
+    let (filter, tz) = (selection.filter, selection.tz);
+    if let Some(warning) = selection.warning {
+        eprintln!("warning: {warning}");
+        // Said once: the analyses that resolve the filters again are told the zone.
+        filters.tz = Some("UTC".into());
+    }
     let display = crate::output::Display {
         format: cli.format,
         rounded: cli.rounded,
@@ -56,7 +64,7 @@ pub fn run(cli: Cli) -> Result<()> {
             },
         ),
         Command::Scan => scan::run(&registry, &env, &filter, &cli.source, display),
-        Command::Skills => skills::run(&registry, &env, &filter, &cli.source, est, display),
+        Command::Skills => skills::run(&registry, &env, &filter, &cli.source, est, &tz, display),
         Command::Advise => advise::run(&registry, &env, &filter, &cli.source, est, display),
         Command::Tips { limit, changed_at } => {
             let ctx = agentlens_core::api::Context { env, registry };
@@ -67,7 +75,7 @@ pub fn run(cli: Cli) -> Result<()> {
         }
         Command::Trend { against } => {
             let ctx = agentlens_core::api::Context { env, registry };
-            trend::run(&ctx, &filters, against.as_deref(), display)
+            trend::run(&ctx, &filters, against.as_deref(), &tz, display)
         }
         Command::Context { kind } => {
             context::run(&registry, &env, &filter, &cli.source, est, kind, display)
@@ -86,6 +94,7 @@ pub fn run(cli: Cli) -> Result<()> {
             &cli.source,
             &role,
             cost::Params {
+                tz: &tz,
                 price_file: prices.as_deref(),
                 by,
                 what_if: what_if.as_deref(),
@@ -131,11 +140,13 @@ pub fn run(cli: Cli) -> Result<()> {
         Command::Unused { days, all } => {
             // The period ends at --until, or now.
             let filter =
-                agentlens_core::api::with_unused_window(filter, days, jiff::Timestamp::now())
+                agentlens_core::api::with_unused_window(filter, days, jiff::Timestamp::now(), &tz)
                     .map_err(anyhow::Error::msg)?;
             unused::run(&registry, &env, &filter, &cli.source, est, all, display)
         }
-        Command::Report { html } => report::run(&registry, &env, &filter, &cli.source, est, &html),
+        Command::Report { html } => {
+            report::run(&registry, &env, &filter, &cli.source, est, &tz, &html)
+        }
     };
     counter.finish();
     result

@@ -18,6 +18,7 @@ use crate::model::SessionEvents;
 use crate::prices::PriceTable;
 use crate::since::window_start;
 use crate::tokens::TokenEstimator;
+use jiff::tz::TimeZone;
 
 const DAY_SECONDS: f64 = 86_400.0;
 
@@ -55,11 +56,12 @@ pub fn plan(
     now: Timestamp,
     default_days: u32,
     against: Option<(Timestamp, Timestamp)>,
+    tz: &TimeZone,
 ) -> Result<Windows, String> {
     let until = until.unwrap_or(now);
     let since = match since {
         Some(s) => s,
-        None => window_start(default_days, Some(until), now)?,
+        None => window_start(default_days, Some(until), now, tz)?,
     };
     if since >= until {
         return Err(format!("the period {since}..{until} is empty"));
@@ -502,7 +504,15 @@ mod tests {
 
     /// Ten days: 2026-10-21..2026-10-31 against 2026-10-11..2026-10-21.
     fn equal() -> Windows {
-        let mut w = plan(Some(ts("2026-10-21T00:00:00Z")), None, now(), 30, None).unwrap();
+        let mut w = plan(
+            Some(ts("2026-10-21T00:00:00Z")),
+            None,
+            now(),
+            30,
+            None,
+            &TimeZone::UTC,
+        )
+        .unwrap();
         w.current.sessions = 1;
         w.against.sessions = 1;
         w
@@ -646,6 +656,7 @@ mod tests {
             now(),
             30,
             Some((ts("2026-10-16T00:00:00Z"), ts("2026-10-21T00:00:00Z"))),
+            &TimeZone::UTC,
         )
         .unwrap();
         assert!(w.normalized);
@@ -669,6 +680,7 @@ mod tests {
             now(),
             30,
             Some((ts("2026-10-16T00:00:00Z"), ts("2026-10-21T00:00:00Z"))),
+            &TimeZone::UTC,
         )
         .unwrap();
         w.current.sessions = 1;
@@ -850,6 +862,7 @@ mod tests {
             now(),
             30,
             Some((ts("2026-10-15T00:00:00Z"), ts("2026-10-22T00:00:00Z"))),
+            &TimeZone::UTC,
         )
         .unwrap_err();
         assert!(err.contains("overlaps"), "{err}");
@@ -859,6 +872,7 @@ mod tests {
             now(),
             30,
             Some((ts("2026-10-15T00:00:00Z"), ts("2026-10-15T00:00:00Z"))),
+            &TimeZone::UTC,
         )
         .unwrap_err();
         assert!(err.contains("empty"), "{err}");
@@ -872,13 +886,14 @@ mod tests {
             now(),
             30,
             Some((ts("2026-11-05T00:00:00Z"), ts("2026-11-10T00:00:00Z"))),
+            &TimeZone::UTC,
         );
         assert!(w.is_ok());
     }
 
     #[test]
     fn the_default_windows_are_thirty_days_and_the_thirty_before() {
-        let w = plan(None, None, now(), 30, None).unwrap();
+        let w = plan(None, None, now(), 30, None, &TimeZone::UTC).unwrap();
         assert_eq!(w.current.until, now());
         assert_eq!(w.current.since, ts("2026-10-01T00:00:00Z"));
         assert_eq!(w.against.since, ts("2026-09-01T00:00:00Z"));

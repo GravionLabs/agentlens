@@ -17,6 +17,8 @@ AgentLens is **before 1.0**: the rules below hold, but a breaking change is allo
 
 The layout is guarded by snapshots of the JSON of every analysis (`crates/agentlens-core/tests/it/output_contract.rs`): a change of shape fails the tests until someone decides what kind of change it is.
 
+**Changed before 1.0:** a date without a time (`--since 2026-10-01`) and a day (`uses_by_day`) were UTC; they are now those of the [time zone](getting-started.md#time-zone) of the system. No field changed, so the schema version stays. Pass `--tz UTC` (MCP: `tz`) for the old meaning.
+
 ## What a consumer has to expect
 
 - **New fields appear.** Ignore the fields you do not know. A field that is added is a compatible change (for example `file_uses` and the `schema_version` itself).

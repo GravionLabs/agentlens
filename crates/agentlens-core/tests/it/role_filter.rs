@@ -33,6 +33,7 @@ fn setup() -> (TempHome, Context) {
 fn roles(r: &[&str]) -> Filters {
     Filters {
         roles: r.iter().map(|s| (*s).into()).collect(),
+        tz: Some("UTC".into()),
         ..Filters::default()
     }
 }

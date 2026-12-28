@@ -68,6 +68,7 @@ fn keys(v: &Value) -> Vec<&str> {
 fn claude() -> Filters {
     Filters {
         sources: vec!["claude-code".into()],
+        tz: Some("UTC".into()),
         ..Filters::default()
     }
 }
@@ -95,6 +96,7 @@ fn filters_restrict_sources_and_report_bad_input_readably() {
         &ctx,
         &Filters {
             since: Some("soon".into()),
+            tz: Some("UTC".into()),
             ..Filters::default()
         },
     )
@@ -104,6 +106,7 @@ fn filters_restrict_sources_and_report_bad_input_readably() {
         &ctx,
         &Filters {
             sources: vec!["nope".into()],
+            tz: Some("UTC".into()),
             ..Filters::default()
         },
     )
@@ -114,6 +117,7 @@ fn filters_restrict_sources_and_report_bad_input_readably() {
         &ctx,
         &Filters {
             since: Some("1h".into()),
+            tz: Some("UTC".into()),
             ..Filters::default()
         },
     )
@@ -361,7 +365,11 @@ fn resources_group_as_asked_and_export_as_json_and_csv() {
 fn json_samples_for_the_frontend_are_up_to_date() {
     let (dir, ctx) = setup();
     let (_tree_dir, tree_ctx) = call_tree_setup();
-    let all = Filters::default();
+    // The samples hold days: the zone of the machine must not change them.
+    let all = Filters {
+        tz: Some("UTC".into()),
+        ..Filters::default()
+    };
     let (resource_dir, resource_ctx) = resources_setup();
     let samples: Vec<(&str, String)> = vec![
         (
@@ -394,6 +402,7 @@ fn json_samples_for_the_frontend_are_up_to_date() {
                     &Filters {
                         since: Some("2026-09-13".into()),
                         until: Some("2026-10-13".into()),
+                        tz: Some("UTC".into()),
                         ..Filters::default()
                     },
                 )
@@ -461,6 +470,7 @@ fn json_samples_for_the_frontend_are_up_to_date() {
                     &Filters {
                         since: Some("2026-10-01".into()),
                         until: Some("2026-10-15".into()),
+                        tz: Some("UTC".into()),
                         ..Filters::default()
                     },
                     Some((

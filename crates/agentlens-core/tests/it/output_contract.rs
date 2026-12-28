@@ -116,6 +116,7 @@ fn setup() -> (TempHome, Context) {
 fn all() -> Filters {
     Filters {
         since: Some("2026-01-01".into()),
+        tz: Some("UTC".into()),
         ..Filters::default()
     }
 }
@@ -191,6 +192,7 @@ fn the_json_of_every_analysis_keeps_its_shape() {
                 &ctx,
                 &Filters {
                     until: Some("2026-10-05".into()),
+                    tz: Some("UTC".into()),
                     ..Filters::default()
                 },
                 "2026-10-03",
@@ -262,6 +264,7 @@ fn the_json_of_every_analysis_keeps_its_shape() {
                 &Filters {
                     since: Some("2026-10-01".into()),
                     until: Some("2026-10-15".into()),
+                    tz: Some("UTC".into()),
                     ..Filters::default()
                 },
                 Some((
@@ -652,6 +655,7 @@ fn the_resources_analysis_keeps_its_shape() {
     for none in [
         Filters {
             since: Some("2027-01-01".into()),
+            tz: Some("UTC".into()),
             ..Filters::default()
         },
         Filters {

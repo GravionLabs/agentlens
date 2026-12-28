@@ -25,6 +25,7 @@ Every command takes the same filters:
 | ------------------- | ------------------------------------------------------------------------------------------------------------------ |
 | `--since <WHEN>`    | Only sessions active since a point in time: a duration (`12h`, `30d`, `4w`) or a date (`2026-10-01`).              |
 | `--until <WHEN>`    | Only sessions that ended before this point, same forms as `--since`; with `--since` the period is closed.          |
+| `--tz <NAME>`       | Time zone of dates and days, as an IANA name (`Europe/Zurich`); default: the zone of the system.                  |
 | `--source <ID>`     | Only this source (repeatable): `claude-code`, `opencode`, `copilot-cli`, `vscode-copilot`.                         |
 | `--project <DIR>`   | Only sessions that ran in this project directory or below it, including its git worktrees (see below).             |
 | `--session <ID>`    | Only the session with this id (repeatable), for example Claude Code's `session_id`; its subagents count, an unknown id gives an empty result. |
@@ -33,7 +34,18 @@ Every command takes the same filters:
 | `--otel <FILE>`     | Add an [OpenTelemetry export](../telemetry.md) to the analysis (repeatable).                                       |
 | `--rounded`         | Token counts in text tables as `1.55 M`, `2.11 k` or `3.20 B` instead of the full number; JSON and CSV stay exact. |
 
-A period is `[since, until)`: a session counts when it ended at or after `--since` and before `--until`. A duration counts back from now, a date is midnight UTC, and an RFC 3339 instant is taken as given. `--until` must be later than `--since`. For example, `agentlens cost --since 2026-10-01 --until 2026-11-01` is the cost of October.
+A period is `[since, until)`: a session counts when it ended at or after `--since` and before `--until`. A duration counts back from now, a date is midnight in the [time zone](#time-zone), and an RFC 3339 instant is taken as given. `--until` must be later than `--since`. For example, `agentlens cost --since 2026-10-01 --until 2026-11-01` is the cost of October.
+
+### Time zone
+
+Dates and days are those of the time zone of the system AgentLens runs on. `--tz <NAME>` (for the [MCP tools](mcp-server.md): `tz`) chooses another one by its IANA name; an unknown name is an error. If the zone of the system cannot be read, UTC is used and a warning says so.
+
+- A date (`--since 2026-10-01`, the same for `--until`, `--against` and `--changed-at`) is midnight in the zone, or the first instant of that day where summer time skips midnight. An instant (`2026-10-01T00:00:00Z`, or with another offset) stays that instant.
+- A day (the uses per day of the skills) is a calendar day of the zone, so it can have 23 or 25 hours.
+- `7d` and `4w` count back from now to the same clock time, also across a change to or from summer time; `12h` is twelve elapsed hours.
+- JSON and CSV keep their instants in UTC. A time or day shown without an offset (the session table of `cost`, the windows of `trend`, the HTML report) is in the zone.
+
+A script that needs the same result on every machine passes `--tz UTC` or instants.
 
 ### Roles
 
