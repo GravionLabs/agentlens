@@ -1,15 +1,16 @@
 //! The trend: the figures of a period next to those of a comparison window, with their deltas.
 //!
 //! The analyzer reuses the others per window (`skills`, `cost`, `efficiency`, `flow`) and only adds the
-//! comparison. Sessions are split by the caller (`api::windows`) with the rule of
-//! `SessionFilter::matches`: a session belongs to the window in which it ends.
+//! comparison. Each window is a period of its own (ADR 0014): a session that crosses the border between
+//! them is in both ([`split`]), each time with the requests of that window.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
-use crate::analyzers::cost;
+use crate::adapter::Period;
+use crate::analyzers::cost::{self, Grouping};
 use crate::analyzers::efficiency::{self, CacheBy};
 use crate::analyzers::flow;
 use crate::analyzers::skills::{self, SkillStats};
@@ -22,7 +23,7 @@ use jiff::tz::TimeZone;
 
 const DAY_SECONDS: f64 = 86_400.0;
 
-/// One window `[since, until)` and the number of sessions that ended in it.
+/// One window `[since, until)` and the number of sessions with a request in it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Window {
     pub since: Timestamp,
@@ -34,6 +35,13 @@ impl Window {
     /// The length of the window in days.
     pub fn days(&self) -> f64 {
         (self.until.as_second() - self.since.as_second()) as f64 / DAY_SECONDS
+    }
+
+    pub fn period(&self) -> Period {
+        Period {
+            since: Some(self.since),
+            until: Some(self.until),
+        }
     }
 }
 
@@ -97,6 +105,34 @@ pub fn plan(
         current,
         against,
     })
+}
+
+/// The sessions of the current and of the comparison window, whole, with the session counts of `windows`
+/// filled in. A session active in both windows is in both, one active only in the gap between two
+/// distant windows in neither.
+pub fn split(
+    sessions: Vec<SessionEvents>,
+    windows: &mut Windows,
+) -> (Vec<SessionEvents>, Vec<SessionEvents>) {
+    let (in_current, in_against) = (windows.current.period(), windows.against.period());
+    let (mut current, mut against) = (Vec::new(), Vec::new());
+    for se in sessions {
+        match (in_current.selects(&se), in_against.selects(&se)) {
+            (true, true) => {
+                current.push(se.clone());
+                against.push(se);
+            }
+            (true, false) => current.push(se),
+            (false, true) => against.push(se),
+            (false, false) => {}
+        }
+    }
+    let count = |sessions: &[SessionEvents], period: &Period| {
+        sessions.iter().filter(|se| period.has_request(se)).count() as u32
+    };
+    windows.current.sessions = count(&current, &in_current);
+    windows.against.sessions = count(&against, &in_against);
+    (current, against)
 }
 
 /// A figure in both windows. `before` is the comparison window, `after` the current one; with
@@ -197,13 +233,14 @@ pub struct ErrorTrend {
     pub retry_loops: Delta,
 }
 
-/// Whether a skill was loaded in both windows or in one only.
+/// Whether a skill was in the context of both windows or of one only: loaded in the window, or loaded
+/// earlier and still carried by a request in it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum SkillStatus {
-    /// Loaded in the current window only.
+    /// In the current window only.
     New,
-    /// Loaded in the comparison window only.
+    /// In the comparison window only.
     Gone,
     Both,
 }
@@ -224,7 +261,7 @@ pub struct TrendReport {
     pub cost: CostTrend,
     pub efficiency: EfficiencyTrend,
     pub errors: ErrorTrend,
-    /// Every skill with loads in either window, by the size of the change of its overhead tokens
+    /// Every skill loaded or still carried in either window, by the size of the change of its overhead tokens
     /// (largest first), then by name.
     pub skills: Vec<SkillTrend>,
 }
@@ -325,7 +362,6 @@ impl TrendReport {
 
 /// The figures of one window.
 struct Figures {
-    sessions: f64,
     requests: f64,
     subagent_requests: f64,
     tokens: f64,
@@ -345,16 +381,25 @@ struct Figures {
 }
 
 fn figures(
+    window: &Window,
     sessions: &[SessionEvents],
     inventory: &Inventory,
     prices: &PriceTable,
     estimator: &dyn TokenEstimator,
 ) -> Figures {
-    let skill_report = skills::analyze(inventory, sessions, estimator);
+    let period = window.period();
+    // The trend holds no figure per day, so the zone does not matter.
+    let skill_report = skills::analyze_in(
+        inventory,
+        &period.up_to_end(sessions),
+        &period,
+        estimator,
+        &TimeZone::UTC,
+    );
     let totals = &skill_report.totals;
-    let cost = cost::by_model(sessions, prices).total;
-    let eff = efficiency::analyze(sessions, prices, CacheBy::Source);
-    let errors = flow::errors(sessions);
+    let cost = cost::analyze(sessions, &period, prices, Grouping::Model).total;
+    let eff = efficiency::analyze_in(sessions, &period, prices, CacheBy::Source);
+    let errors = flow::errors_in(sessions, &period);
 
     let (mut read, mut all_input) = (0u64, 0u64);
     for row in eff.cache.iter().filter(|r| r.hit_rate.is_some()) {
@@ -367,7 +412,6 @@ fn figures(
         by_subagents += share.subagent_requests;
     }
     Figures {
-        sessions: f64::from(skill_report.sessions),
         requests: totals.requests as f64,
         subagent_requests: totals.subagent_requests as f64,
         tokens: totals.tokens as f64,
@@ -386,7 +430,7 @@ fn figures(
         skills: skill_report
             .skills
             .into_iter()
-            .filter(|s| s.invocations > 0)
+            .filter(|s| s.loads_in_context() > 0)
             .map(|s| (s.name.clone(), s))
             .collect(),
     }
@@ -396,8 +440,8 @@ fn overhead_measured(s: Option<&SkillStats>) -> bool {
     s.is_none_or(|s| s.baseline.tokens.measured && s.load.measured && s.carry.tokens.measured)
 }
 
-/// Compares the sessions of the current window with those of the comparison window. `windows` comes
-/// from [`plan`] with the session counts filled in; `inventory` is the one skill inventory of both.
+/// Compares what the sessions did in the current window with what they did in the comparison window.
+/// `windows` (from [`plan`]) and the sessions of each come from [`split`]; `inventory` is the one skill inventory of both.
 pub fn analyze(
     windows: Windows,
     current: &[SessionEvents],
@@ -406,8 +450,8 @@ pub fn analyze(
     prices: &PriceTable,
     estimator: &dyn TokenEstimator,
 ) -> TrendReport {
-    let before = figures(against, inventory, prices, estimator);
-    let after = figures(current, inventory, prices, estimator);
+    let before = figures(&windows.against, against, inventory, prices, estimator);
+    let after = figures(&windows.current, current, inventory, prices, estimator);
     let basis = Basis::new(&windows);
     let tokens_measured = before.tokens_measured && after.tokens_measured;
     let c = |b: f64, a: f64| basis.count(b, a, true);
@@ -452,7 +496,10 @@ pub fn analyze(
     TrendReport {
         windows,
         volume: VolumeTrend {
-            sessions: c(before.sessions, after.sessions),
+            sessions: c(
+                f64::from(windows.against.sessions),
+                f64::from(windows.current.sessions),
+            ),
             requests: c(before.requests, after.requests),
             subagent_requests: c(before.subagent_requests, after.subagent_requests),
             tokens: basis.count(before.tokens, after.tokens, tokens_measured),
@@ -596,22 +643,117 @@ mod tests {
         assert_eq!(usd.change_pct, Some(200.0));
     }
 
+    /// A session with an event at each of the given instants; it ends with the last one.
+    fn timed(id: &str, events: Vec<(&str, EventKind)>) -> SessionEvents {
+        let mut se = session(id, events.last().unwrap().0, vec![]);
+        for (at, kind) in events {
+            se.push(Some(ts(at)), kind);
+        }
+        se
+    }
+
+    fn ids(sessions: &[SessionEvents]) -> Vec<&str> {
+        sessions.iter().map(|s| s.session.id.as_str()).collect()
+    }
+
     #[test]
-    fn the_boundary_session_belongs_to_the_current_window() {
-        // The split is the caller's: the rule is the one of the filter, [since, until).
-        let w = equal();
-        let f = crate::adapter::SessionFilter {
-            since: Some(w.current.since),
-            until: Some(w.current.until),
-            ..Default::default()
+    fn split_puts_a_session_into_every_window_it_is_active_in() {
+        // 2026-10-21..2026-10-31 against 2026-10-01..2026-10-11, with a gap between them.
+        let mut w = plan(
+            Some(ts("2026-10-21T00:00:00Z")),
+            None,
+            now(),
+            30,
+            Some((ts("2026-10-01T00:00:00Z"), ts("2026-10-11T00:00:00Z"))),
+            &TimeZone::UTC,
+        )
+        .unwrap();
+        let request = || usage(1, true, None);
+        let sessions = vec![
+            timed(
+                "both",
+                vec![
+                    ("2026-10-10T23:59:59Z", request()),
+                    ("2026-10-21T00:00:00Z", request()),
+                ],
+            ),
+            timed("since", vec![("2026-10-21T00:00:00Z", request())]),
+            timed("until", vec![("2026-10-31T00:00:00Z", request())]),
+            timed("gap", vec![("2026-10-15T00:00:00Z", request())]),
+            timed(
+                "around",
+                vec![
+                    ("2026-09-01T00:00:00Z", request()),
+                    ("2026-10-15T00:00:00Z", request()),
+                ],
+            ),
+            // In the window, for its session-level figures, but it made no request there.
+            timed("idle", vec![("2026-10-05T00:00:00Z", EventKind::UserTurn)]),
+        ];
+        let (current, against) = split(sessions, &mut w);
+        assert_eq!(ids(&current), ["both", "since"]);
+        assert_eq!(ids(&against), ["both", "idle"]);
+        assert_eq!((w.current.sessions, w.against.sessions), (2, 1));
+    }
+
+    #[test]
+    fn a_session_across_the_border_counts_each_event_in_its_own_window() {
+        let mut w = equal();
+        let failed = || {
+            EventKind::ToolCall(ToolCall {
+                name: "Bash".into(),
+                input_summary: Some("make".into()),
+                status: ToolStatus::Error,
+                duration_ms: None,
+            })
         };
-        let at_boundary = session("b", "2026-10-21T00:00:00Z", vec![]);
-        let at_until = session("u", "2026-10-31T00:00:00Z", vec![]);
-        assert!(f.matches(&at_boundary.session));
-        assert!(!f.matches(&at_until.session));
-        let r = run(w, &[at_boundary], &[]);
-        assert_eq!(r.volume.sessions.after, Some(1.0));
-        assert_eq!(r.volume.sessions.before, Some(0.0));
+        let cross = timed(
+            "x",
+            vec![
+                ("2026-10-20T10:00:00Z", usage(100, true, Some(1.0))),
+                ("2026-10-20T11:00:00Z", failed()),
+                ("2026-10-20T12:00:00Z", failed()),
+                ("2026-10-21T00:00:00Z", failed()),
+                ("2026-10-21T01:00:00Z", usage(20, true, Some(3.0))),
+                ("2026-10-21T02:00:00Z", usage(30, true, Some(5.0))),
+            ],
+        );
+        let (current, against) = split(vec![cross], &mut w);
+        let r = run(w, &current, &against);
+        let values = |d: &Delta| (d.before.unwrap(), d.after.unwrap());
+        assert_eq!(values(&r.volume.sessions), (1.0, 1.0));
+        assert_eq!(values(&r.volume.requests), (1.0, 2.0));
+        assert_eq!(values(&r.volume.tokens), (110.0, 70.0));
+        assert_eq!(values(&r.cost.measured_usd), (1.0, 8.0));
+        assert_eq!(values(&r.errors.failed_calls), (2.0, 1.0));
+        // The loop is complete with its third call.
+        assert_eq!(values(&r.errors.retry_loops), (0.0, 1.0));
+    }
+
+    #[test]
+    fn a_skill_loaded_before_the_border_and_still_carried_is_in_both_windows() {
+        let mut w = equal();
+        let request = || usage(5_000, true, None);
+        let cross = timed(
+            "x",
+            vec![
+                ("2026-10-20T10:00:00Z", load("demo", 400)),
+                ("2026-10-20T11:00:00Z", request()),
+                ("2026-10-21T10:00:00Z", request()),
+                ("2026-10-21T11:00:00Z", request()),
+            ],
+        );
+        let (current, against) = split(vec![cross], &mut w);
+        let r = run(w, &current, &against);
+        assert_eq!(r.skills.len(), 1);
+        let s = &r.skills[0];
+        assert_eq!(s.status, SkillStatus::Both);
+        assert_eq!((s.loads.before, s.loads.after), (Some(1.0), Some(0.0)));
+        // 400 bytes are 100 tokens: loaded once before, carried by two requests after.
+        assert_eq!(
+            (s.overhead_tokens.before, s.overhead_tokens.after),
+            (Some(100.0), Some(200.0))
+        );
     }
 
     #[test]

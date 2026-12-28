@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use jiff::{Timestamp, tz::TimeZone};
 
-use crate::adapter::{Detection, Period, Registry, SessionFilter, SessionIter};
+use crate::adapter::{Detection, Period, Registry, SessionFilter};
 use crate::adapters::poimen;
 use crate::analyzers::advice::{self, AdviceReport};
 use crate::analyzers::compare::{self, CompareReport};
@@ -75,7 +75,7 @@ pub fn scan_sources(
                     match r {
                         Ok(mut se) => {
                             resolver.apply(&mut se.session);
-                            if !filter.matches_events(&se) {
+                            if !filter.matches(&se) {
                                 continue;
                             }
                             let (sessions, events) = source_counts(&period, &se);
@@ -126,13 +126,13 @@ pub fn advice_run(
     estimator: &dyn TokenEstimator,
     prices: &crate::prices::PriceTable,
 ) -> AdviceRun {
-    let (sessions, errors) = read_sessions_with_events(registry, env, filter, only);
+    let (sessions, errors) = read_sessions(registry, env, filter, only);
     let period = filter.period();
     advice_run_from(env, &sessions, &period, errors, estimator, prices)
 }
 
-/// Like [`advice_run`] on sessions that are read already (the windows of a check read once).
-/// [`Period::default`] counts them whole.
+/// Like [`advice_run`] on sessions that are read already (the windows of a check read once), for what
+/// they did in `period`.
 pub fn advice_run_from(
     env: &Env,
     sessions: &[SessionEvents],
@@ -209,37 +209,23 @@ pub fn skill_run(
     estimator: &dyn TokenEstimator,
     tz: &TimeZone,
 ) -> SkillRun {
-    let (sessions, errors) = read_sessions_with_events(registry, env, filter, only);
+    let (sessions, errors) = read_sessions(registry, env, filter, only);
     let period = filter.period();
     let sessions = period.up_to_end(&sessions);
     skill_run_from(env, &sessions, &period, errors, estimator, tz)
 }
 
-/// Reads the sessions of the selected sources once, with the errors of those that could not be read.
+/// Reads the sessions of the selected sources that pass the filter ([`SessionFilter::matches`]) once
+/// and whole, with the errors of those that could not be read.
 pub fn read_sessions(
     registry: &Registry,
     env: &Env,
     filter: &SessionFilter,
     only: &[Source],
 ) -> (Vec<SessionEvents>, Vec<String>) {
-    split_errors(registry.sessions(env, filter, only))
-}
-
-/// Like [`read_sessions`], but the period selects events: every session with an event in it, whole
-/// ([`SessionFilter::matches_events`]).
-fn read_sessions_with_events(
-    registry: &Registry,
-    env: &Env,
-    filter: &SessionFilter,
-    only: &[Source],
-) -> (Vec<SessionEvents>, Vec<String>) {
-    split_errors(registry.sessions_with_events(env, filter, only))
-}
-
-fn split_errors(read: SessionIter) -> (Vec<SessionEvents>, Vec<String>) {
     let mut sessions: Vec<SessionEvents> = Vec::new();
     let mut errors = Vec::new();
-    for r in read {
+    for r in registry.sessions(env, filter, only) {
         match r {
             Ok(se) => sessions.push(se),
             Err(e) => errors.push(e.to_string()),
@@ -289,7 +275,7 @@ pub fn context_run(
     only: &[Source],
     estimator: &dyn TokenEstimator,
 ) -> ContextRun {
-    let (sessions, errors) = read_sessions_with_events(registry, env, filter, only);
+    let (sessions, errors) = read_sessions(registry, env, filter, only);
     let period = filter.period();
     let sessions = period.up_to_end(&sessions);
     let projects: BTreeSet<PathBuf> = sessions
@@ -324,7 +310,7 @@ pub fn unused_run(
     only: &[Source],
     estimator: &dyn TokenEstimator,
 ) -> UnusedRun {
-    let (sessions, errors) = read_sessions_with_events(registry, env, filter, only);
+    let (sessions, errors) = read_sessions(registry, env, filter, only);
     let period = filter.period();
     let sessions = period.up_to_end(&sessions);
     let projects: BTreeSet<PathBuf> = sessions
@@ -403,7 +389,7 @@ pub fn flow_run(
 ) -> FlowRun {
     let mut sessions: Vec<SessionEvents> = Vec::new();
     let mut errors = Vec::new();
-    for r in registry.sessions_with_events(env, filter, only) {
+    for r in registry.sessions(env, filter, only) {
         match r {
             Ok(se) => sessions.push(se),
             Err(e) => errors.push(e.to_string()),
@@ -448,7 +434,7 @@ pub fn cost_run(
 ) -> CostRun {
     let mut sessions: Vec<SessionEvents> = Vec::new();
     let mut errors = Vec::new();
-    for r in registry.sessions_with_events(env, filter, only) {
+    for r in registry.sessions(env, filter, only) {
         match r {
             Ok(se) => sessions.push(se),
             Err(e) => errors.push(e.to_string()),
@@ -561,7 +547,7 @@ pub fn efficiency_run(
 ) -> EfficiencyRun {
     let mut sessions: Vec<SessionEvents> = Vec::new();
     let mut errors = Vec::new();
-    for r in registry.sessions_with_events(env, filter, only) {
+    for r in registry.sessions(env, filter, only) {
         match r {
             Ok(se) => sessions.push(se),
             Err(e) => errors.push(e.to_string()),
@@ -593,7 +579,7 @@ pub fn compare_run(
 ) -> CompareRun {
     let mut sessions: Vec<SessionEvents> = Vec::new();
     let mut errors = Vec::new();
-    for r in registry.sessions_with_events(env, filter, only) {
+    for r in registry.sessions(env, filter, only) {
         match r {
             Ok(se) => sessions.push(se),
             Err(e) => errors.push(e.to_string()),
@@ -641,7 +627,7 @@ pub fn session_list(
 ) -> (Vec<SessionSummary>, Vec<String>) {
     let mut sessions = Vec::new();
     let mut errors = Vec::new();
-    for r in registry.sessions_with_events(env, filter, only) {
+    for r in registry.sessions(env, filter, only) {
         match r {
             Ok(se) => sessions.push(se),
             Err(e) => errors.push(e.to_string()),
@@ -660,7 +646,7 @@ pub fn session_timeline(
     prices: &crate::prices::PriceTable,
 ) -> Option<Timeline> {
     registry
-        .sessions_with_events(env, filter, &[source])
+        .sessions(env, filter, &[source])
         .filter_map(Result::ok)
         .find(|s| s.session.id == id && s.session.source == source)
         .map(|s| timeline::timeline(&s, prices))
@@ -677,7 +663,7 @@ pub fn session_call_tree(
     prices: &crate::prices::PriceTable,
 ) -> Result<crate::analyzers::calls::CallTree, String> {
     let mut found: Vec<_> = registry
-        .sessions_with_events(env, filter, only)
+        .sessions(env, filter, only)
         .filter_map(Result::ok)
         .filter(|s| s.session.id == id)
         .collect();

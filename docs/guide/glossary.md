@@ -48,7 +48,7 @@ Without a choice, the comparison window is the period of the same length right b
 
 ### Previous period
 
-It is the default comparison window of a trend: for the last 7 days, the 7 days before them. A session belongs to the period in which it ends.
+It is the default comparison window of a trend: for the last 7 days, the 7 days before them. A session that runs across the border of the two periods counts in both, each time with the requests of that period.
 
 ## Context
 

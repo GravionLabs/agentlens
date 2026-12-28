@@ -31,7 +31,8 @@ pub struct Query {
     /// A duration (`30d`, `12h`, `4w`), a date (`2026-10-01`) or an RFC 3339 instant. Empty: all sessions.
     /// The tools count what happened in the period (requests, events, samples), also of a session that started
     /// before it or goes on after it; `timeline` and `call_tree` find a session with an event in it and show it
-    /// complete. `trend`, and `tips` with `changed_at`, take the sessions that ended in it.
+    /// complete. `trend`, and `tips` with `changed_at`, count a session in each of the two windows it made a
+    /// request in, with the requests of that window.
     pub since: Option<String>,
     /// The end of the period, excluded: `30d`, `12h`, `4w` count back from now, a date
     /// (`2026-10-01`) is midnight in the zone `tz`, or an RFC 3339 instant. With `since` this is a closed period
