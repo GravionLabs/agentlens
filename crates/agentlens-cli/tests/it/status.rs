@@ -112,6 +112,8 @@ fn a_session_of_the_directory_or_above_it_up_to_the_root_of_the_working_tree_cou
     // Above, not below; the home above the repository does not count.
     assert_eq!(home.id("repo/src/deep", &[]), some("src"));
     assert_eq!(home.id("repo", &[]), some("root"));
+    // A blank id is no id.
+    assert_eq!(home.id("repo", &["--session", ""]), some("root"));
     // The linked worktree and the main repository do not see each other's sessions.
     assert_eq!(home.id("repo/.worktrees/wt/src", &[]), some("tree"));
     // Outside a repository only the directory itself counts.

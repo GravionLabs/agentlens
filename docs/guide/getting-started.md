@@ -19,7 +19,7 @@ agentlens report --html report.html  # one self-contained page that works offlin
 
 ## Narrowing down
 
-Every command takes the same filters ([`budget`](budgets.md) only `--tz` and `--otel`: the budgets define the window and the selection):
+Every command takes the same filters ([`budget`](budgets.md) only `--tz` and `--otel`: the budgets define the window and the selection; [`status`](live.md) is about one session of now):
 
 | Flag                | Meaning                                                                                                            |
 | ------------------- | ------------------------------------------------------------------------------------------------------------------ |

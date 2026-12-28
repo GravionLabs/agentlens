@@ -45,9 +45,14 @@ fn line(s: &LiveSession) -> String {
     )
 }
 
+/// A session is named: a blank id is no id, as for every filter.
+fn by_id(cli: &Cli) -> bool {
+    cli.session.iter().any(|id| !id.trim().is_empty())
+}
+
 /// The flags that were given and do not apply.
 fn ignored(cli: &Cli) -> Vec<String> {
-    let by_id = !cli.session.is_empty();
+    let by_id = by_id(cli);
     [
         ("--until", cli.until.is_some(), "the status is that of now"),
         (
@@ -77,7 +82,7 @@ pub fn run(ctx: &Context, cli: &Cli, filters: &Filters, display: output::Display
     let directory = match &cli.project {
         Some(dir) => dir.clone(),
         // A session that is named needs no directory.
-        None if !cli.session.is_empty() => Default::default(),
+        None if by_id(cli) => Default::default(),
         None => std::env::current_dir().context("cannot read the current directory")?,
     };
     let answer = api::status(ctx, filters, &directory).map_err(|e| anyhow!(e))?;
