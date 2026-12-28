@@ -91,7 +91,7 @@ footer { color: var(--muted); font-size: 0.8rem; margin-top: 24px; }
 
   <section>
     <h2>Usage over time</h2>
-    <p class="note">Skill invocations per day (UTC), top 8 skills by uses.</p>
+    <p class="note">Skill invocations per day<span id="zone"></span>, top 8 skills by uses.</p>
     <div class="legend" id="timeline-legend"></div>
     <div id="timeline"></div>
   </section>
@@ -124,7 +124,19 @@ footer { color: var(--muted); font-size: 0.8rem; margin-top: 24px; }
     if (n >= 1e3) return (n / 1e3).toFixed(n >= 1e4 ? 0 : 1) + "k";
     return String(Math.round(n));
   }
-  function day(ts) { return ts ? ts.slice(0, 10) : ""; }
+  // The day of an instant in the zone of the report; UTC if the zone has no name or the browser lacks it.
+  var dayFormat = null;
+  try {
+    if (meta.time_zone) dayFormat = new Intl.DateTimeFormat("en-US", { timeZone: meta.time_zone, year: "numeric", month: "2-digit", day: "2-digit" });
+  } catch (e) {}
+  function day(ts) {
+    if (!ts) return "";
+    if (!dayFormat) return ts.slice(0, 10);
+    var p = {};
+    dayFormat.formatToParts(new Date(ts)).forEach(function (x) { p[x.type] = x.value; });
+    return p.year + "-" + p.month + "-" + p.day;
+  }
+  if (meta.time_zone) document.getElementById("zone").textContent = " (" + meta.time_zone + ")";
 
   function overhead(s) { return s.baseline.tokens.count + s.load.count + s.carry.tokens.count; }
   function followOn(s) { var f = s.follow_on; return f.input + f.output + f.cache_read + f.cache_write; }

@@ -25,16 +25,18 @@ use serde::{Deserialize, Serialize};
 
 /// The filter every analysis takes, like `--since`, `--until`, `--source`, `--project` and `--session` of the CLI.
 /// The period is `[since, until)`; both take `30d`, `12h`, `4w` (counted back from now), a date
-/// (`2026-10-01`, midnight UTC) or an RFC 3339 instant.
+/// (`2026-10-01`, midnight in the zone `tz`) or an RFC 3339 instant.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct Query {
     /// A duration (`30d`, `12h`, `4w`), a date (`2026-10-01`) or an RFC 3339 instant. Empty: all sessions.
     /// Selects sessions by their end; `cost` counts the requests made in the period instead.
     pub since: Option<String>,
     /// Only sessions that ended before this point: `30d`, `12h`, `4w` count back from now, a date
-    /// (`2026-10-01`) is midnight UTC, or an RFC 3339 instant. With `since` this is a closed period
+    /// (`2026-10-01`) is midnight in the zone `tz`, or an RFC 3339 instant. With `since` this is a closed period
     /// (`until` must be later); `cost` counts the requests made before it. Empty: no upper bound.
     pub until: Option<String>,
+    /// IANA time zone name (`Europe/Zurich`) of dates and days. Empty: the zone of the system.
+    pub tz: Option<String>,
     /// Source ids: `claude-code`, `opencode`, `copilot-cli`, `vscode-copilot`. Empty: all.
     pub sources: Option<Vec<String>>,
     /// Only sessions that ran in this directory or below it.
@@ -48,6 +50,7 @@ impl Query {
         Filters {
             since: self.since.clone(),
             until: self.until.clone(),
+            tz: self.tz.clone(),
             sources: self.sources.clone().unwrap_or_default(),
             project: self
                 .project
@@ -350,7 +353,10 @@ impl AgentLensServer {
             .map(str::trim)
             .filter(|a| !a.is_empty())
         {
-            Some(a) => match api::parse_against(a, "against") {
+            Some(a) => match f
+                .zone("tz")
+                .and_then(|z| api::parse_against(a, "against", &z.tz))
+            {
                 Ok(w) => Some(w),
                 Err(e) => return failure(e),
             },

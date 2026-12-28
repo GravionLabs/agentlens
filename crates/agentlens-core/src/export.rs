@@ -29,6 +29,7 @@ mod tests {
                 generated_at: "2026-10-10T00:00:00Z".parse().unwrap(),
                 since: None,
                 until: None,
+                time_zone: None,
                 sources: vec![],
                 installed_skills: 0,
                 warnings: 0,

@@ -325,6 +325,37 @@ fn until_closes_the_period() {
 }
 
 #[test]
+fn the_tz_parameter_decides_which_instant_a_date_is() {
+    // The Claude Code session of the home ran on 2026-10-02 at 09:00 UTC.
+    let home = home();
+    let mut client = Client::start(home.path());
+    let mut count = |tz: &str| {
+        let r = client.call(
+            "sessions",
+            json!({"sources": ["claude-code"], "tz": tz, "since": "2026-10-02", "until": "2026-10-03"}),
+        );
+        assert_eq!(r["isError"], false, "{r}");
+        r["structuredContent"]["data"].as_array().unwrap().len()
+    };
+    assert_eq!(count("UTC"), 1);
+    // UTC-11: the day starts at 11:00 UTC.
+    assert_eq!(count("Pacific/Pago_Pago"), 0);
+
+    for (tool, args) in [
+        ("sessions", json!({"tz": "Mars/Olympus"})),
+        (
+            "trend",
+            json!({"tz": "Mars/Olympus", "against": "2026-09-01..2026-10-01"}),
+        ),
+    ] {
+        let r = client.call(tool, args);
+        assert_eq!(r["isError"], true, "{r}");
+        let text = r["content"][0]["text"].as_str().unwrap();
+        assert!(text.starts_with("tz: unknown time zone"), "{text}");
+    }
+}
+
+#[test]
 fn a_relative_until_counts_back_from_now() {
     let home = home();
     let mut client = Client::start(home.path());

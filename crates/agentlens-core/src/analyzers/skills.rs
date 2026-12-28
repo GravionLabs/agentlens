@@ -19,7 +19,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
-use jiff::Timestamp;
+use jiff::{Timestamp, tz::TimeZone};
 use serde::{Deserialize, Serialize};
 
 use crate::analyzers::flow::{LoopSpan, retry_loops};
@@ -116,7 +116,7 @@ pub struct SkillStats {
     pub last_used: Option<Timestamp>,
     pub triggers: TriggerCounts,
     pub by_source: BTreeMap<Source, u32>,
-    /// Invocations per UTC day (`YYYY-MM-DD`).
+    /// Invocations per day (`YYYY-MM-DD`) of the time zone the analysis ran in.
     #[serde(default)]
     pub uses_by_day: BTreeMap<String, u32>,
     /// Sum of the load cost; `measured` only if every load was measured.
@@ -232,12 +232,32 @@ pub fn analyze(
     analyze_traced(inventory, sessions, estimator).0
 }
 
+/// [`analyze`] with the days of `uses_by_day` counted in `tz` instead of UTC, for a report that shows
+/// them.
+pub fn analyze_in(
+    inventory: &Inventory,
+    sessions: &[SessionEvents],
+    estimator: &dyn TokenEstimator,
+    tz: &TimeZone,
+) -> SkillReport {
+    traced(inventory, sessions, estimator, tz).0
+}
+
 /// [`analyze`], plus per skill the requests behind its baseline, load and carry tokens. The shares
 /// add up to [`SkillStats::overhead_tokens`].
 pub fn analyze_traced(
     inventory: &Inventory,
     sessions: &[SessionEvents],
     estimator: &dyn TokenEstimator,
+) -> (SkillReport, BTreeMap<String, Vec<RequestShare>>) {
+    traced(inventory, sessions, estimator, &TimeZone::UTC)
+}
+
+fn traced(
+    inventory: &Inventory,
+    sessions: &[SessionEvents],
+    estimator: &dyn TokenEstimator,
+    tz: &TimeZone,
 ) -> (SkillReport, BTreeMap<String, Vec<RequestShare>>) {
     let mut report = SkillReport::default();
     let mut accs: BTreeMap<String, Acc> = BTreeMap::new();
@@ -330,7 +350,7 @@ pub fn analyze_traced(
             let acc = accs
                 .entry(skill.name.clone())
                 .or_insert_with(|| Acc::new(&skill.name, false, Vec::new()));
-            acc.record(si, se, i, e.at, skill, inventory, estimator);
+            acc.record(si, se, i, (e.at, tz), skill, inventory, estimator);
             if !skill.subagent {
                 let repeat = !in_context.insert(skill.name.as_str());
                 let loops = loops.get_or_insert_with(|| retry_loops(&se.events));
@@ -459,7 +479,7 @@ impl Acc {
         si: usize,
         se: &SessionEvents,
         i: usize,
-        at: Option<Timestamp>,
+        (at, tz): (Option<Timestamp>, &TimeZone),
         skill: &SkillInvoked,
         inventory: &Inventory,
         estimator: &dyn TokenEstimator,
@@ -480,7 +500,7 @@ impl Acc {
         if let Some(at) = at {
             s.first_used = Some(s.first_used.map_or(at, |f| f.min(at)));
             s.last_used = Some(s.last_used.map_or(at, |l| l.max(at)));
-            let day = at.to_zoned(jiff::tz::TimeZone::UTC).date().to_string();
+            let day = crate::zone::day(at, tz);
             *s.uses_by_day.entry(day).or_default() += 1;
         }
 

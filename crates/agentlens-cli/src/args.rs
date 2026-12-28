@@ -1,9 +1,6 @@
-use agentlens_core::adapter::SessionFilter;
 use agentlens_core::api::{DEFAULT_PERIOD_DAYS, Filters};
 use agentlens_core::model::Source;
-use anyhow::Result;
 use clap::{Parser, Subcommand, ValueEnum};
-use jiff::Timestamp;
 
 #[derive(Parser, Debug)]
 #[command(
@@ -19,6 +16,10 @@ pub struct Cli {
     /// Only sessions that ended before this point (same forms as --since); with --since a closed period; `cost` counts the requests made before it
     #[arg(long, global = true, value_name = "WHEN")]
     pub until: Option<String>,
+
+    /// Time zone of dates and days, as an IANA name (`Europe/Zurich`); default: the zone of the system
+    #[arg(long, global = true, value_name = "NAME")]
+    pub tz: Option<String>,
 
     /// Only this source (repeatable): claude-code, opencode, copilot-cli, vscode-copilot
     #[arg(long, global = true, value_name = "ID", value_parser = parse_source)]
@@ -283,20 +284,12 @@ impl Cli {
         Filters {
             since: self.since.clone(),
             until: self.until.clone(),
+            tz: self.tz.clone(),
             sources: self.source.iter().map(|s| s.id().to_owned()).collect(),
             project: self.project.clone(),
             session: self.session.clone(),
             // `--role` belongs to four commands and is passed to them directly.
             roles: Vec::new(),
         }
-    }
-
-    /// The session filter the core resolves from the flags; errors name `--since` and `--until`.
-    pub fn filter(&self) -> Result<SessionFilter> {
-        let (filter, _) = self
-            .filters()
-            .resolve_named(Timestamp::now(), ("--since", "--until"))
-            .map_err(anyhow::Error::msg)?;
-        Ok(filter)
     }
 }

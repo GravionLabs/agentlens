@@ -1,8 +1,8 @@
 use agentlens_core::analyzers::trend::{Delta, FigureRow, TrendReport, Unit};
 use agentlens_core::api::{self, Context, Filters};
-use agentlens_core::export;
+use agentlens_core::{export, zone};
 use anyhow::{Result, anyhow};
-use jiff::Timestamp;
+use jiff::{Timestamp, tz::TimeZone};
 
 use crate::args::Format;
 use crate::output;
@@ -64,9 +64,9 @@ fn status(s: &agentlens_core::analyzers::trend::SkillTrend) -> String {
         .unwrap_or_default()
 }
 
-fn print_table(report: &TrendReport) {
+fn print_table(report: &TrendReport, tz: &TimeZone) {
     let w = &report.windows;
-    let day = |t: Timestamp| t.to_string()[..10].to_owned();
+    let day = |t: Timestamp| zone::day(t, tz);
     println!(
         "period {}..{} ({} sessions) against {}..{} ({} sessions)",
         day(w.current.since),
@@ -103,17 +103,18 @@ pub fn run(
     ctx: &Context,
     filters: &Filters,
     against: Option<&str>,
+    tz: &TimeZone,
     display: output::Display,
 ) -> Result<()> {
     let against = against
-        .map(|a| api::parse_against(a, "--against"))
+        .map(|a| api::parse_against(a, "--against", tz))
         .transpose()
         .map_err(|e| anyhow!(e))?;
     let answer = api::trend(ctx, filters, against).map_err(|e| anyhow!(e))?;
     match display.format {
         Format::Json => display.print_json(&answer.data)?,
         Format::Csv => print!("{}", export::csv::trend(&answer.data)?),
-        Format::Table => print_table(&answer.data),
+        Format::Table => print_table(&answer.data, tz),
     }
     if answer.warnings > 0 {
         eprintln!(

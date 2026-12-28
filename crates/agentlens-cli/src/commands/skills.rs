@@ -6,6 +6,7 @@ use agentlens_core::model::Source;
 use agentlens_core::pipeline::skill_run;
 use agentlens_core::tokens::{TokenEstimator, Tokens};
 use anyhow::Result;
+use jiff::tz::TimeZone;
 
 use crate::args::Format;
 use crate::output;
@@ -21,9 +22,10 @@ pub fn run(
     filter: &SessionFilter,
     only: &[Source],
     estimator: &dyn TokenEstimator,
+    tz: &TimeZone,
     display: output::Display,
 ) -> Result<()> {
-    let run = skill_run(registry, env, filter, only, estimator);
+    let run = skill_run(registry, env, filter, only, estimator, tz);
     let mut skills: Vec<&SkillStats> = run.report.skills.iter().collect();
     skills.sort_by(|a, b| {
         b.overhead_tokens()
