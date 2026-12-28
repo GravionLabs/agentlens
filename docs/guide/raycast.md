@@ -47,7 +47,7 @@ The costs and token counts follow the rules of the [measured and estimated](meas
 
 ## Privacy
 
-The extension only starts the `agentlens` program on your machine and reads its output. It does not contact any server of its own, and it does not write to your client data: AgentLens reads the session files as described on the [Privacy](privacy.md) page. Raycast keeps the last report of each command in its cache so that a view opens at once; that cache stays on your machine.
+To read your data, the extension only runs the `agentlens` program and reads its output. Sessions by Cost also checks that the project folders of the report exist and asks the local `git` program for the URL of the `origin` remote of each project, to offer the link to its issue. This contacts no server. The extension does not write to your client data: AgentLens reads the session files as described on the [Privacy](privacy.md) page. Raycast keeps the last report of each command in its cache so that a view opens at once; that cache stays on your machine.
 
 ## Troubleshooting
 
