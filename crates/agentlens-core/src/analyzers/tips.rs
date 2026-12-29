@@ -652,7 +652,9 @@ mod tests {
         let cc = &t.targets[0].steps;
         assert_eq!(cc.len(), 1);
         assert_eq!(cc[0].client, Source::ClaudeCode);
-        assert_eq!(cc[0].file.as_deref(), Some("/home/user/skills/cc/SKILL.md"));
+        // The separator before SKILL.md is the one of the platform.
+        let file = PathBuf::from("/home/user/skills/cc").join("SKILL.md");
+        assert_eq!(cc[0].file.as_deref(), file.to_str());
         assert!(cc[0].change.contains("disable-model-invocation: true"));
         assert!(t.targets[1].steps.is_empty(), "OpenCode only");
         assert!(t.targets[2].steps.is_empty(), "plugin skill");

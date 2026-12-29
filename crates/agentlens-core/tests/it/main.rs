@@ -18,6 +18,7 @@ mod period_rule;
 mod poimen;
 mod role_filter;
 mod skills_report;
+mod status;
 mod support;
 mod support_smoke;
 mod version;

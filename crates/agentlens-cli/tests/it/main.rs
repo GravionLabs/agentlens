@@ -6,6 +6,7 @@ mod cli;
 mod docs;
 mod process;
 mod report;
+mod status;
 mod zone;
 
 #[path = "../../../agentlens-core/build_version.rs"]

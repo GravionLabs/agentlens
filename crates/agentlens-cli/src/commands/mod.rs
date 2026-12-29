@@ -12,6 +12,7 @@ mod report;
 mod resources;
 mod scan;
 mod skills;
+mod status;
 mod tips;
 mod trend;
 mod unused;
@@ -43,6 +44,11 @@ pub fn run(cli: Cli) -> Result<ExitCode> {
             tz: cli.tz.clone(),
             ..Filters::default()
         },
+        // The status has no end: a wrong `--until` is no error either.
+        Command::Status => Filters {
+            until: None,
+            ..cli.filters()
+        },
         _ => cli.filters(),
     };
     let selection = filters
@@ -61,6 +67,10 @@ pub fn run(cli: Cli) -> Result<ExitCode> {
         Command::Budget { check } => {
             let ctx = agentlens_core::api::Context { env, registry };
             budget::run(&ctx, &cli, filters.tz.as_deref(), check, display).map(|code| status = code)
+        }
+        Command::Status => {
+            let ctx = agentlens_core::api::Context { env, registry };
+            status::run(&ctx, &cli, &filters, display)
         }
         Command::ImportOtel { file } => import_otel::run(&env, &file, display),
         Command::McpSetup {

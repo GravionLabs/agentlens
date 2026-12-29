@@ -303,7 +303,7 @@ impl PriceTable {
 
 /// `<config home>/agentlens/prices.json`
 pub fn user_file(env: &Env) -> PathBuf {
-    config_home(env).join("agentlens/prices.json")
+    config_home(env).join("agentlens").join("prices.json")
 }
 
 /// The bundled table plus the overrides from `file`, or from the default user

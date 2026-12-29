@@ -25,6 +25,7 @@ const BUILT = [
   "guide/getting-started.html",
   "guide/glossary.html",
   "guide/index.html",
+  "guide/live.html",
   "guide/mcp-server.html",
   "guide/measured-and-estimated.html",
   "guide/privacy.html",

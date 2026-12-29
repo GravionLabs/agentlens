@@ -5,8 +5,11 @@ use std::sync::{Arc, Mutex};
 use crate::support::TempHome;
 use agentlens_core::adapter::{Adapter, Detection, Registry, SessionFilter, SessionIter};
 use agentlens_core::adapters::default_registry;
+#[cfg(unix)]
 use agentlens_core::analyzers::budget::{BudgetState, BudgetUse};
-use agentlens_core::api::{self, Context, Filters};
+#[cfg(unix)]
+use agentlens_core::api::Filters;
+use agentlens_core::api::{self, Context};
 use agentlens_core::env::Env;
 use agentlens_core::model::Source;
 use jiff::Timestamp;
@@ -64,6 +67,7 @@ fn setup() -> (TempHome, Context) {
     (home, ctx)
 }
 
+#[cfg(unix)]
 fn budgets(ctx: &Context, now: &str) -> Vec<BudgetUse> {
     let answer = api::budget_at(ctx, Some("Europe/Zurich"), ts(now)).unwrap();
     assert_eq!(answer.errors, [""; 0]);

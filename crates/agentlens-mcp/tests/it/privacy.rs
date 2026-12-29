@@ -122,6 +122,8 @@ fn no_tool_returns_what_was_written_in_a_session() {
         messages.push(json!({"jsonrpc":"2.0","id":10 + i,"method":"tools/call",
             "params":{"name":tool,"arguments":{}}}));
     }
+    messages.push(json!({"jsonrpc":"2.0","id":97,"method":"tools/call",
+        "params":{"name":"status","arguments":{"session":"canary"}}}));
     messages.push(json!({"jsonrpc":"2.0","id":99,"method":"tools/call",
         "params":{"name":"timeline","arguments":{"source":"claude-code","id":"canary"}}}));
     messages.push(json!({"jsonrpc":"2.0","id":98,"method":"tools/call",
@@ -135,7 +137,7 @@ fn no_tool_returns_what_was_written_in_a_session() {
     let mut everything = String::new();
     let mut answered = 0;
     let mut line = String::new();
-    while answered < tools.len() + 2 {
+    while answered < tools.len() + 3 {
         line.clear();
         assert!(
             reader.read_line(&mut line).unwrap() > 0,
@@ -146,6 +148,12 @@ fn no_tool_returns_what_was_written_in_a_session() {
             answered += 1;
             // The session must have been read, or the test would pass for the wrong reason.
             assert_eq!(v["result"]["isError"], false, "{line}");
+        }
+        if v["id"] == 97 {
+            assert_eq!(
+                v["result"]["structuredContent"]["data"]["id"], "canary",
+                "{line}"
+            );
         }
         everything += &line;
     }

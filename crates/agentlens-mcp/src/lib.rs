@@ -123,6 +123,19 @@ pub struct ResourcesQuery {
     pub top: Option<usize>,
 }
 
+/// The current session: its id, or the directory it runs in.
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+pub struct StatusQuery {
+    /// The session id (Claude Code `session_id`, OpenCode session id): that session, whatever its
+    /// directory or age. Needed when several sessions run in one directory.
+    pub session: Option<String>,
+    /// The source id of the session (`claude-code`, `opencode`, `copilot-cli`, `vscode-copilot`);
+    /// needed when several sources have the id. Empty: all.
+    pub source: Option<String>,
+    /// Without `session`: the directory the session runs in. Empty: the directory the server runs in.
+    pub directory: Option<String>,
+}
+
 /// The budgets: only the zone, because the budgets define the window and the selection.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct BudgetQuery {
@@ -306,6 +319,34 @@ impl AgentLensServer {
     async fn flow(&self, Parameters(q): Parameters<RoleQuery>) -> CallToolResult {
         let f = q.filters();
         self.run(move |c| api::flow(c, &f)).await
+    }
+
+    #[tool(
+        description = "What does my current session cost: the figures so far of one session, by default the most recently active one of the directory the server runs in (it ran there or above it, up to the root of the git working tree; activity in the last 24 hours). Pass `session` with the id when several sessions run in one directory, else the answer can be that of another one. `data` is null without a session, else the session with its tokens (`input`, `output`, `cache_read`, `cache_write`), `measured_usd` (reported by the client) and `estimated_usd` (tokens times a price table), `unpriced_requests` (not in the cost; all `requests` unpriced: the cost is unknown, not zero), `context_tokens`, `context_window` and `context_share` (null when unknown) and `running_subagents`.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn status(&self, Parameters(q): Parameters<StatusQuery>) -> CallToolResult {
+        let f = Filters {
+            sources: q
+                .source
+                .into_iter()
+                .filter(|s| !s.trim().is_empty())
+                .collect(),
+            session: q.session.into_iter().collect(),
+            ..Filters::default()
+        };
+        let directory = q.directory.filter(|d| !d.trim().is_empty());
+        self.run(move |c| {
+            let directory = match directory {
+                Some(d) => d.into(),
+                // A session that is named needs no directory.
+                None if f.session.iter().any(|s| !s.trim().is_empty()) => Default::default(),
+                None => std::env::current_dir()
+                    .map_err(|e| format!("cannot read the current directory: {e}"))?,
+            };
+            api::status(c, &f, &directory)
+        })
+        .await
     }
 
     #[tool(

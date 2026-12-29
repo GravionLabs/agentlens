@@ -11,12 +11,13 @@ The pages are listed in reading order; the list is also the sidebar of the site.
 5. [The analyses](analyses.md): skills, advice, tips, context, unused, flow, cost, efficiency, compare, trend, resources and timeline.
 6. [Reports and export](reports-and-export.md): JSON, CSV and the offline HTML report.
 7. [Budgets](budgets.md): what a day, a week or a month may cost, and a script that stops there.
-8. [Compatibility](compatibility.md): what in the output is stable and what may change.
-9. [The desktop application](application.md): views, filters, export, updates.
-10. [The MCP server](mcp-server.md): let an agent ask AgentLens itself.
-11. [Exact token counts](exact-tokens.md): the one opt-in feature that sends text away.
-12. [Privacy](privacy.md): what is read, what is written, what leaves the machine.
-13. [Glossary](glossary.md): the terms in one place, the same entries as the application.
-14. [Importing OpenTelemetry data](../telemetry.md): exports of Claude Code, Copilot CLI and VS Code Copilot.
-15. [Updating the application](../updater.md): how the update check and the installation work.
-16. [The Raycast extension](raycast.md): the menu bar cost, sessions by cost and skill usage in Raycast, on macOS and Windows.
+8. [The current session](live.md): one line with what it costs, for a status line or a shell prompt.
+9. [Compatibility](compatibility.md): what in the output is stable and what may change.
+10. [The desktop application](application.md): views, filters, export, updates.
+11. [The MCP server](mcp-server.md): let an agent ask AgentLens itself.
+12. [Exact token counts](exact-tokens.md): the one opt-in feature that sends text away.
+13. [Privacy](privacy.md): what is read, what is written, what leaves the machine.
+14. [Glossary](glossary.md): the terms in one place, the same entries as the application.
+15. [Importing OpenTelemetry data](../telemetry.md): exports of Claude Code, Copilot CLI and VS Code Copilot.
+16. [Updating the application](../updater.md): how the update check and the installation work.
+17. [The Raycast extension](raycast.md): the menu bar cost, sessions by cost and skill usage in Raycast, on macOS and Windows.

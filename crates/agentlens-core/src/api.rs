@@ -20,7 +20,7 @@ use crate::analyzers::cost::{CostReport, Grouping, WhatIfReport};
 use crate::analyzers::cost_without::{self, WithoutReport};
 use crate::analyzers::efficiency::{CacheBy, EfficiencyReport};
 use crate::analyzers::flow::{ErrorReport, GrowthReport, HooksReport};
-use crate::analyzers::live::{self, LiveReport};
+use crate::analyzers::live::{self, LiveReport, LiveSession};
 use crate::analyzers::resources::{self, ResourceReport};
 use crate::analyzers::skills::SkillReport;
 use crate::analyzers::timeline::{SessionSummary, Timeline};
@@ -818,6 +818,54 @@ pub fn live_at(
     let mut errors = run.errors;
     errors.extend(price_warning);
     answer(run.report, run.warnings, errors)
+}
+
+/// The current session with its figures so far, or `None` if there is none. With a session id in
+/// `f` that session is taken, whatever its directory or age; else the most recently active one of
+/// `directory` (it, or one above it up to the root of its git working tree) with activity in the last
+/// 24 hours, or since `since`. Of the other filters only `sources` applies; `tz` is that of a date in
+/// `since`. The files are read at the moment of the call, as for [`live`]. More than one id, or an id
+/// that several of the sources have, is an error.
+pub fn status(
+    ctx: &Context,
+    f: &Filters,
+    directory: &Path,
+) -> Result<Answer<Option<LiveSession>>, String> {
+    status_at(ctx, f, directory, Timestamp::now())
+}
+
+/// [`status`] as it is at `now`.
+pub fn status_at(
+    ctx: &Context,
+    f: &Filters,
+    directory: &Path,
+    now: Timestamp,
+) -> Result<Answer<Option<LiveSession>>, String> {
+    let Selection {
+        filter,
+        sources: only,
+        tz: _,
+        warning,
+    } = Filters {
+        until: None,
+        project: None,
+        ..f.clone()
+    }
+    .resolve(now)?;
+    let of = match filter.session.as_slice() {
+        [] => pipeline::StatusOf::Directory {
+            directory,
+            since: filter.since,
+        },
+        [id] => pipeline::StatusOf::Session(id),
+        _ => return Err("the status is that of one session: name one id".into()),
+    };
+    let (prices, price_warning) = prices::load_or_bundled(&ctx.env, None);
+    let run = pipeline::status_run(&ctx.registry, &ctx.env, of, &only, &prices, now)?;
+    let mut errors = run.errors;
+    errors.extend(price_warning);
+    errors.extend(warning);
+    answer(run.session, run.warnings, errors)
 }
 
 pub fn timeline(
