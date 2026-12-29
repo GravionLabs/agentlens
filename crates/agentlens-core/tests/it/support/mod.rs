@@ -27,7 +27,9 @@ impl TempHome {
 
     /// Writes `contents` to `rel` (relative to home), creating parent directories.
     pub fn write(&self, rel: &str, contents: impl AsRef<[u8]>) -> PathBuf {
-        let path = self.dir.path().join(rel);
+        // With the separator of the platform, as the adapters report a path.
+        let mut path = self.dir.path().to_path_buf();
+        path.extend(rel.split('/'));
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(&path, contents).unwrap();
         path

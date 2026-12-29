@@ -134,7 +134,7 @@ pub fn parse(text: &str) -> Result<Vec<Budget>, String> {
 
 /// `<config home>/agentlens/budgets.json`
 pub fn user_file(env: &Env) -> PathBuf {
-    config_home(env).join("agentlens/budgets.json")
+    config_home(env).join("agentlens").join("budgets.json")
 }
 
 /// The budgets of the user file; none if there is no file. Errors name the file.

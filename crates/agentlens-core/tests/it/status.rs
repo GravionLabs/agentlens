@@ -9,11 +9,17 @@ use agentlens_core::api::{self, Context, Filters};
 use jiff::Timestamp;
 use serde_json::json;
 
+/// An absolute path; `/work/demo` is none on Windows.
+const DEMO: &str = if cfg!(windows) {
+    r"C:\work\demo"
+} else {
+    "/work/demo"
+};
 const NOW: &str = "2026-10-01T12:00:00Z";
 
-/// An assistant line with one request in `/work/demo`.
+/// An assistant line with one request in `DEMO`.
 fn request(id: &str, at: &str) -> String {
-    json!({"cwd": "/work/demo", "timestamp": at, "type": "assistant", "requestId": id,
+    json!({"cwd": DEMO, "timestamp": at, "type": "assistant", "requestId": id,
         "message": {"id": id, "role": "assistant", "model": "made-up",
             "usage": {"input_tokens": 1, "output_tokens": 1}}})
     .to_string()
@@ -36,7 +42,7 @@ fn context(home: &TempHome) -> Context {
 
 fn status(home: &TempHome, f: Filters) -> Result<Option<String>, String> {
     let now: Timestamp = NOW.parse().unwrap();
-    api::status_at(&context(home), &f, Path::new("/work/demo"), now).map(|a| a.data.map(|s| s.id))
+    api::status_at(&context(home), &f, Path::new(DEMO), now).map(|a| a.data.map(|s| s.id))
 }
 
 fn since(text: &str) -> Filters {
