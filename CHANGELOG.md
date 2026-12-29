@@ -5,21 +5,38 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
-## [Unreleased]
+## [1.0.0] — 2026-12-29
 
-### Changed
-- **core**: A date (`--since 2026-10-01`, also `--until`, `--against` and `--changed-at`) is now midnight in the time zone of the system, not midnight UTC, and the uses per day of the skills are days of that zone. A date in an existing script means another instant, by the offset of the zone; pass an instant or `--tz UTC` for the old meaning
-- **core**: `--tz <IANA name>` on the command line and `tz` in the MCP tools choose the time zone
-- **app**: Times and days are shown in the time zone of the system, not in UTC; the setting **Time zone** on **Display** chooses another one
-- **cost**: With `--since` or `--until`, `cost` counts the requests made in the period, not all requests of the sessions that ended in it. The figures of a bounded period change; without a bound they stay the same. Commits, pull requests and the cost per result stay with the period in which the session ends. New fields `ended_in_period` and `outcome_cost_estimated` (schema version 2, compatible)
-- **analyzers**: With `--since` or `--until`, `skills`, `report`, `advise`, `tips`, `context` and `unused` count what happened in the period, not all of the sessions that ended in it. Events before the period are context: a skill that was loaded earlier and is still carried has its carry but no use, and `unused` does not call it unused (new field `carried`, schema version 2, compatible). `unused` without `--since` looks at the last 30 days, so its figures change too
-- **trend**: `trend` and `tips --changed-at` count in each window the requests and events made in it, not the sessions that ended in it. A session that runs across the border of the windows counts in both, each time with its own requests, so the requests, tokens and cost of adjacent windows add up. The session count of a window is the number of sessions with a request in it. The schema version stays 2
+### Bug Fixes
+- **deps**: Pnpm accepts every Helix version as Renovate does (#796)
+- **adapters**: A running subagent keeps its session in the period, and a session id opens only that session (#807)
+
 
 ### Documentation
-- **raycast**: Guide page for the Raycast extension, its README and changelog
+- ROADMAP.md is replaced by the milestones (#776)
+- **raycast**: Guide page, extension README and changelog (#785)
+- **adr**: ADR 0014 period semantics and time zone (#786)
+
 
 ### Features
-- **raycast**: The Raycast extension in `raycast/`: cost in the menu bar, sessions by cost and skill usage (local import)
+- **raycast**: Sessions by Cost list with detail pane and actions (#772)
+- **raycast**: Menu bar command with today's cost, 7 and 30 days, cost per source (#773)
+- **raycast**: Skill Usage list with the unused skills, agents and MCP servers (#775)
+- ⚠️ **Breaking**: **core**: Dates and days in the local time zone, with --tz (#788)
+- **cost**: The cost of a period is the cost of its requests (#789)
+- **cost**: Cost --by day in the core, the command line, the MCP tool and CSV (#790)
+- **app**: Times and days in the chosen time zone, with a setting (#791)
+- **app**: The Cost view shows the cost per day as a bar chart (#792)
+- **analyzers**: Efficiency, flow, compare, resources and the session list follow the period rule (#793)
+- **analyzers**: Skills, context, unused, advice and tips follow the period rule (#794)
+- **trend**: Trend and tip check split sessions by request; the old period rule is removed (#795)
+- **core**: Budgets file and the use of each budget in its current window (#806)
+- **cli**: Agentlens budget with --check, and the MCP tool budget (#808)
+- **app**: The Cost view shows the budgets and marks an exceeded one (#810)
+- **core**: The sessions that are active now, read past the cache (#809)
+- **cli**: Agentlens status in one line, and the MCP tool status (#811)
+- **app**: Live view of the running sessions (#814)
+
 
 ## [0.22.0] — 2026-12-27
 
