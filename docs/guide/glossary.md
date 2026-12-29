@@ -48,7 +48,7 @@ Without a choice, the comparison window is the period of the same length right b
 
 ### Previous period
 
-It is the default comparison window of a trend: for the last 7 days, the 7 days before them. A session belongs to the period in which it ends.
+It is the default comparison window of a trend: for the last 7 days, the 7 days before them. A session that runs across the border of the two periods counts in both, each time with the requests of that period.
 
 ## Context
 
@@ -96,7 +96,7 @@ A skill is not only loaded by the client's skill tool or by typing its name: a m
 
 ### Carry
 
-Once loaded, the skill text stays in the conversation and is re-sent with every following request until a compaction removes it. Carry is that repeated cost and always an estimate.
+Once loaded, the skill text stays in the conversation and is re-sent with every following request until a compaction removes it. Carry is that repeated cost and always an estimate. A period has the carry of its own requests, also when the skill was loaded before it.
 
 ### Repeat load
 
@@ -128,13 +128,17 @@ Cost of the requests made by subagents divided by the cost of all requests of th
 
 Reported cost is shown as is. Otherwise the tokens are priced with the price table. Cache writes are priced as 5-minute writes, except the part a client reports as written with the 1-hour lifetime (Claude Code), which is priced at the 1-hour price where the price table has one. Add prices for unknown models to ~/.config/agentlens/prices.json.
 
+### Budget
+
+An amount in USD per calendar day, week (from Monday) or month, for everything or for one source or project, set in ~/.config/agentlens/budgets.json (AgentLens only reads it). It counts the measured and estimated cost of the current window; requests without a price are not in it. “warning” means the share of the amount in warn_at_percent (default 80) is reached, “exceeded” that the amount is. “unknown” means the window has requests and none has a price. The projected cost assumes the window goes on as so far. `agentlens budget`, the MCP tool `budget` and the Cost view show it.
+
 ### Delivered
 
 What a session delivered: its commits and pull requests. Copilot CLI records them in its session store (measured). For Claude Code and OpenCode, and for a Copilot CLI session without store rows, they are the shell calls that ran git commit (not --amend) or gh pr create and did not fail: a lower bound, marked with a tilde, because a commit made by a script or outside the session is not seen. VS Code Copilot and OpenTelemetry record neither: n/a. Only the counts are kept, never a message, hash or title.
 
 ### Cost per commit
 
-The cost of the row (measured plus estimated) divided by the commits its sessions delivered, and the same per pull request. n/a when there is no commit or no request has a price, never 0. A tilde marks it when a part of the cost is estimated or a count was read from tool calls (a lower bound, so the cost per result is an upper bound). A squash merge and a commit made outside the session are not seen. Shown for the groupings by project, branch, issue and session, not by model. In a row that mixes in VS Code Copilot or OpenTelemetry sessions, the counts leave those sessions out and the cost does not.
+The whole cost of the row's sessions that end in the period (measured plus estimated) divided by the commits they delivered, and the same per pull request. n/a when there is no commit or no request has a price, never 0. A tilde marks it when a part of the cost is estimated or a count was read from tool calls (a lower bound, so the cost per result is an upper bound). A squash merge and a commit made outside the session are not seen. Shown for the groupings by project, branch, issue and session, not by model. In a row that mixes in VS Code Copilot or OpenTelemetry sessions, the counts leave those sessions out and the cost does not.
 
 ### Premium requests
 

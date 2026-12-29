@@ -4,18 +4,20 @@
     [exportFormats]="['json', 'csv']"
     [exportOptions]="{ by: by(), whatIf: whatIf() || null, without: without.items() }"
     title="Cost"
-    summary="What the usage costs, grouped by model, project, branch, issue or session."
+    summary="What the usage costs, grouped by model, project, branch, issue, session or day."
   >
     <p>
       Cost the client reported is shown as is; <span class="est">~</span> was computed from the
       price table. On commits and pull requests a <span class="est">~</span> means they were read
       from the session's <code>git commit</code> and <code>gh pr create</code> tool calls, so at
-      least that many (<app-term id="delivered">delivered</app-term>). Cache writes are priced as
-      5-minute writes, except 1-hour writes that the client reports.
+      least that many (<app-term id="delivered">delivered</app-term>). They count for the sessions
+      that ended in the period, and the cost per result is the whole cost of these sessions. Cache
+      writes are priced as 5-minute writes, except 1-hour writes that the client reports.
       <app-term id="premium">Premium requests</app-term> are a plan allowance, not money.
       <app-term id="ai-credits">AI credits</app-term> are measured and shown apart from the cost.
     </p>
   </app-page-header>
+  <app-budgets />
   <form class="controls" (submit)="apply($event)">
     <hx-field label="Group by">
       <hx-select
@@ -87,12 +89,16 @@
       (retry)="trend.reload()"
     />
   }
+  @if (dayBars().length > 0) {
+    <p class="muted">Cost per day. Hatched segments are estimates, solid ones were measured.</p>
+    <app-stacked-bars [rows]="dayBars()" [format]="barValue" label="Cost per day" />
+  }
   <hx-data-table
     [value]="views()"
     [columns]="columns()"
     [sortFunction]="sort"
     dataKey="key"
-    [sortField]="'cost'"
+    [sortField]="by() === 'day' ? null : 'cost'"
     [sortOrder]="-1"
     [paginator]="views().length > 50"
     [rows]="50"
@@ -102,9 +108,18 @@
   >
     <ng-template hxCell="key" let-row>
       <span [attr.title]="row.key">{{ row.label }}</span>
+      @if (row.endedInPeriod === false) {
+        <span class="muted"> (did not end in the period)</span>
+      }
     </ng-template>
     <ng-template hxCell="requests" let-value="value">{{ n(value) }}</ng-template>
     <ng-template hxCell="input" let-value="value">
+      <span [attr.title]="tip(value)">{{ tokens(value) }}</span>
+    </ng-template>
+    <ng-template hxCell="cacheRead" let-value="value">
+      <span [attr.title]="tip(value)">{{ tokens(value) }}</span>
+    </ng-template>
+    <ng-template hxCell="cacheWrite" let-value="value">
       <span [attr.title]="tip(value)">{{ tokens(value) }}</span>
     </ng-template>
     <ng-template hxCell="output" let-value="value">
@@ -141,6 +156,12 @@
       The counts leave out sessions of sources without commit data (VS Code Copilot, OpenTelemetry).
     </p>
   }
+  @if (hasUnended()) {
+    <p class="muted">
+      A session that did not end in the period shows the cost of its requests in the period. Its
+      commits and pull requests belong to the period in which it ends.
+    </p>
+  }
   @if (total(); as t) {
     <p class="total">
       <strong>Total</strong>: {{ n(t.requests) }} requests,
@@ -148,7 +169,7 @@
       @if (t.premium_requests > 0) {
         , {{ t.premium_requests }} premium requests
       }
-      @if (by() !== "model" && by() !== "session" && t.commits !== undefined) {
+      @if (hasOutcomes() && by() !== "session" && t.commits !== undefined) {
         , {{ outcomeTotal(t) }}
       }
       @if (t.ai_credits > 0) {

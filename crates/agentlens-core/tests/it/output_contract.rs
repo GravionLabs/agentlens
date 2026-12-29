@@ -116,6 +116,7 @@ fn setup() -> (TempHome, Context) {
 fn all() -> Filters {
     Filters {
         since: Some("2026-01-01".into()),
+        tz: Some("UTC".into()),
         ..Filters::default()
     }
 }
@@ -191,6 +192,7 @@ fn the_json_of_every_analysis_keeps_its_shape() {
                 &ctx,
                 &Filters {
                     until: Some("2026-10-05".into()),
+                    tz: Some("UTC".into()),
                     ..Filters::default()
                 },
                 "2026-10-03",
@@ -218,6 +220,26 @@ fn the_json_of_every_analysis_keeps_its_shape() {
         text(
             &home,
             &api::cost(&ctx, &all(), "project", None, &[]).unwrap(),
+        ),
+    );
+    // Fixed bounds, so that the days do not depend on today's date.
+    snap(
+        "cost_by_day",
+        text(
+            &home,
+            &api::cost(
+                &ctx,
+                &Filters {
+                    since: Some("2026-10-01".into()),
+                    until: Some("2026-10-04".into()),
+                    tz: Some("UTC".into()),
+                    ..Filters::default()
+                },
+                "day",
+                None,
+                &[],
+            )
+            .unwrap(),
         ),
     );
     snap(
@@ -262,6 +284,7 @@ fn the_json_of_every_analysis_keeps_its_shape() {
                 &Filters {
                     since: Some("2026-10-01".into()),
                     until: Some("2026-10-15".into()),
+                    tz: Some("UTC".into()),
                     ..Filters::default()
                 },
                 Some((
@@ -652,6 +675,7 @@ fn the_resources_analysis_keeps_its_shape() {
     for none in [
         Filters {
             since: Some("2027-01-01".into()),
+            tz: Some("UTC".into()),
             ..Filters::default()
         },
         Filters {
@@ -666,4 +690,93 @@ fn the_resources_analysis_keeps_its_shape() {
         );
     }
     assert!(api::resources(&ctx, &all(), "model", 10).is_err());
+}
+
+#[test]
+fn the_json_of_the_budgets_keeps_its_shape() {
+    let (home, ctx) = setup();
+    // On 2026-10-04 one session used the priced model; the model of the others has no price, nor has
+    // the one of the Copilot CLI session, moved into the month here.
+    let copilot = ".copilot/session-state/cp-1/events.jsonl";
+    let events = std::fs::read_to_string(home.path().join(copilot)).unwrap();
+    home.write(copilot, events.replace("2026-07-15", "2026-10-01"));
+    home.write(
+        ".config/agentlens/prices.json",
+        r#"{"claude-opus-4-8": {"input": 10, "output": 10, "cache_write": 10, "cache_read": 10}}"#,
+    );
+    home.write(
+        ".config/agentlens/budgets.json",
+        r#"{"budgets": [
+            {"amount_usd": 200, "per": "month"},
+            {"name": "demo", "amount_usd": 0.8, "per": "day", "source": "claude-code", "project": "/work/demo", "warn_at_percent": 70},
+            {"amount_usd": 0.5, "per": "week"},
+            {"amount_usd": 10, "per": "month", "source": "copilot-cli"}
+        ]}"#,
+    );
+    let now = "2026-10-04T12:00:00Z".parse().unwrap();
+    let answer = api::budget_at(&ctx, Some("UTC"), now).unwrap();
+    let states: Vec<&str> = answer.data.budgets.iter().map(|b| b.state.id()).collect();
+    assert_eq!(states, ["ok", "warning", "exceeded", "unknown"]);
+    insta::with_settings!({
+        description => "A new analysis (compatible). A change here changes every client of it: see the top of tests/it/output_contract.rs.",
+        omit_expression => true,
+    }, {
+        insta::assert_snapshot!("budget", text(&home, &answer));
+    });
+}
+
+#[test]
+fn the_json_of_the_live_sessions_keeps_its_shape() {
+    let (home, ctx) = setup();
+    // Moved to the day of the sessions with context sizes: a Claude Code session with a subagent that
+    // is still active, on a priced model, and a Copilot CLI session with an open run and no request.
+    let move_to = |rel: &str, from: &str, to: &str| {
+        let path = home.path().join(rel);
+        let text = std::fs::read_to_string(&path).unwrap();
+        home.write(rel, text.replace(from, to));
+    };
+    let slug = ".claude/projects/-work-demo";
+    let (main, sub) = (
+        format!("{slug}/main.jsonl"),
+        format!("{slug}/main/subagents/agent-a1.jsonl"),
+    );
+    home.copy_fixture("claude_code/main_with_subagent.jsonl", &main);
+    home.copy_fixture("claude_code/subagent.jsonl", &sub);
+    home.copy_fixture(
+        "claude_code/agent_depth1.meta.json",
+        &format!("{slug}/main/subagents/agent-a1.meta.json"),
+    );
+    for rel in [&main, &sub] {
+        move_to(rel, "2026-10-01T", "2026-10-03T");
+        move_to(rel, "claude-test-1", "claude-opus-4-8");
+    }
+    let copilot = ".copilot/session-state/cp-1/events.jsonl";
+    let events = std::fs::read_to_string(home.path().join(copilot)).unwrap();
+    let running: Vec<String> = events
+        .lines()
+        .filter(|l| !l.contains("session.shutdown"))
+        .map(|l| l.replace("2026-07-15T04", "2026-10-03T11") + "\n")
+        .collect();
+    home.write(copilot, running.concat());
+    home.write(
+        ".config/agentlens/prices.json",
+        r#"{"claude-test": {"context_window": 200000},
+            "claude-opus-4-8": {"input": 10, "output": 10, "cache_write": 10, "cache_read": 10, "context_window": 200000}}"#,
+    );
+    let now = "2026-10-03T12:01:00Z".parse().unwrap();
+    // The home also has a session after this instant, so the sessions are named.
+    let expected = ["main", "near_limit", "two_compactions", "cp-1"];
+    let filters = Filters {
+        session: expected.map(str::to_owned).to_vec(),
+        ..Filters::default()
+    };
+    let answer = api::live_at(&ctx, &filters, 90, now).unwrap();
+    let ids: Vec<&str> = answer.data.sessions.iter().map(|s| s.id.as_str()).collect();
+    assert_eq!(ids, expected);
+    insta::with_settings!({
+        description => "A new analysis (compatible). A change here changes every client of it: see the top of tests/it/output_contract.rs.",
+        omit_expression => true,
+    }, {
+        insta::assert_snapshot!("live", text(&home, &answer));
+    });
 }

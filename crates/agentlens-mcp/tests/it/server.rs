@@ -127,7 +127,7 @@ impl Drop for Client {
     }
 }
 
-const TOOLS: [&str; 15] = [
+const TOOLS: [&str; 17] = [
     "sources",
     "skills",
     "advice",
@@ -136,6 +136,7 @@ const TOOLS: [&str; 15] = [
     "unused",
     "flow",
     "cost",
+    "budget",
     "efficiency",
     "compare",
     "resources",
@@ -143,6 +144,7 @@ const TOOLS: [&str; 15] = [
     "sessions",
     "timeline",
     "call_tree",
+    "status",
 ];
 
 #[test]
@@ -244,6 +246,58 @@ fn a_tool_returns_what_the_application_shows() {
 }
 
 #[test]
+fn the_budget_tool_returns_the_use_of_each_budget() {
+    let home = home();
+    let mut client = Client::start(home.path());
+    let empty = client.call("budget", json!({}));
+    assert_eq!(empty["isError"], false, "{empty}");
+    assert_eq!(empty["structuredContent"]["data"], json!({"budgets": []}));
+
+    let config = home.path().join(".config/agentlens");
+    fs::create_dir_all(&config).unwrap();
+    let file = config.join("budgets.json");
+    fs::write(&file, r#"{"budgets": [{"amount_usd": 5, "per": "month"}]}"#).unwrap();
+    let result = client.call("budget", json!({"tz": "Pacific/Kiritimati"}));
+    assert_eq!(result["isError"], false, "{result}");
+    let budget = &result["structuredContent"]["data"]["budgets"][0];
+    assert_eq!(budget["name"], "month", "{result}");
+    assert_eq!(budget["amount_usd"], 5.0);
+    assert!(budget["since"].as_str().unwrap().ends_with("T10:00:00Z"));
+
+    fs::write(&file, "{").unwrap();
+    let broken = client.call("budget", json!({}));
+    assert_eq!(broken["isError"], true, "{broken}");
+}
+
+#[test]
+fn the_status_tool_answers_what_the_current_session_costs() {
+    let dir = tempfile::tempdir().unwrap();
+    let projects = dir.path().join(".claude/projects/-work-demo");
+    fs::create_dir_all(&projects).unwrap();
+    let work = dir.path().join("work");
+    fs::create_dir_all(&work).unwrap();
+    let line = json!({"sessionId": "now", "cwd": work, "type": "assistant",
+        "timestamp": jiff::Timestamp::now().to_string(), "requestId": "r",
+        "message": {"id": "m", "role": "assistant", "model": "made-up", "content": [],
+            "usage": {"input_tokens": 7, "output_tokens": 0}}});
+    fs::write(projects.join("now.jsonl"), format!("{line}\n")).unwrap();
+    // The server runs in the directory of the test, which is no directory of the session.
+    let mut client = Client::start(dir.path());
+    let mut data = |arguments: Value| {
+        let result = client.call("status", arguments);
+        assert_eq!(result["isError"], false, "{result}");
+        result["structuredContent"]["data"].clone()
+    };
+    assert_eq!(data(json!({})), Value::Null);
+    assert_eq!(data(json!({"directory": work}))["input"], 7);
+    assert_eq!(data(json!({"session": "now", "source": ""}))["id"], "now");
+    assert_eq!(
+        data(json!({"session": "now", "source": "opencode"})),
+        Value::Null
+    );
+}
+
+#[test]
 fn the_efficiency_tool_carries_the_roles_table() {
     let home = home();
     let mut client = Client::start(home.path());
@@ -322,6 +376,47 @@ fn until_closes_the_period() {
     let none = cost(json!({"until": "2026-10-02"}));
     assert!(none["rows"].as_array().unwrap().is_empty(), "{none}");
     assert_ne!(none["total"], all["total"]);
+    let days =
+        cost(json!({"by": "day", "tz": "UTC", "since": "2026-10-01", "until": "2026-10-04"}));
+    let keys: Vec<&str> = days["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["key"].as_str().unwrap())
+        .collect();
+    assert_eq!(keys, ["2026-10-01", "2026-10-02", "2026-10-03"], "{days}");
+    assert_eq!(days["total"]["requests"], all["total"]["requests"]);
+}
+
+#[test]
+fn the_tz_parameter_decides_which_instant_a_date_is() {
+    // The Claude Code session of the home ran on 2026-10-02 at 09:00 UTC.
+    let home = home();
+    let mut client = Client::start(home.path());
+    let mut count = |tz: &str| {
+        let r = client.call(
+            "sessions",
+            json!({"sources": ["claude-code"], "tz": tz, "since": "2026-10-02", "until": "2026-10-03"}),
+        );
+        assert_eq!(r["isError"], false, "{r}");
+        r["structuredContent"]["data"].as_array().unwrap().len()
+    };
+    assert_eq!(count("UTC"), 1);
+    // UTC-11: the day starts at 11:00 UTC.
+    assert_eq!(count("Pacific/Pago_Pago"), 0);
+
+    for (tool, args) in [
+        ("sessions", json!({"tz": "Mars/Olympus"})),
+        (
+            "trend",
+            json!({"tz": "Mars/Olympus", "against": "2026-09-01..2026-10-01"}),
+        ),
+    ] {
+        let r = client.call(tool, args);
+        assert_eq!(r["isError"], true, "{r}");
+        let text = r["content"][0]["text"].as_str().unwrap();
+        assert!(text.starts_with("tz: unknown time zone"), "{text}");
+    }
 }
 
 #[test]
@@ -392,7 +487,8 @@ fn every_tool_answers_on_fixture_sessions() {
     let mut client = Client::start(home.path());
     for tool in TOOLS
         .iter()
-        .filter(|t| !["timeline", "call_tree"].contains(t))
+        // `status` answers null without a current session: it has its own test.
+        .filter(|t| !["timeline", "call_tree", "status"].contains(t))
     {
         let result = client.call(tool, json!({"sources": ["claude-code"]}));
         assert_eq!(result["isError"], false, "{tool}: {result}");

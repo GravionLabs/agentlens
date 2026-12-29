@@ -1,9 +1,6 @@
-use agentlens_core::adapter::SessionFilter;
 use agentlens_core::api::{DEFAULT_PERIOD_DAYS, Filters};
 use agentlens_core::model::Source;
-use anyhow::Result;
 use clap::{Parser, Subcommand, ValueEnum};
-use jiff::Timestamp;
 
 #[derive(Parser, Debug)]
 #[command(
@@ -12,13 +9,17 @@ use jiff::Timestamp;
     about = "Analyze the local sessions of coding agents"
 )]
 pub struct Cli {
-    /// Only sessions active since this point: a duration (`12h`, `30d`, `4w`) or a date (`2026-10-01`)
+    /// Start of the period: a duration (`12h`, `30d`, `4w`) or a date (`2026-10-01`); the analyses count what happened in the period, also in a session that started earlier or goes on; `trend` and `tips --changed-at` count such a session in both of their windows, each time with the requests of that window
     #[arg(long, global = true, value_name = "WHEN")]
     pub since: Option<String>,
 
-    /// Only sessions that ended before this point (same forms as --since); with --since a closed period
+    /// End of the period, excluded (same forms as --since); with --since a closed period; what it selects in each analysis is said at --since
     #[arg(long, global = true, value_name = "WHEN")]
     pub until: Option<String>,
+
+    /// Time zone of dates and days, as an IANA name (`Europe/Zurich`); default: the zone of the system
+    #[arg(long, global = true, value_name = "NAME")]
+    pub tz: Option<String>,
 
     /// Only this source (repeatable): claude-code, opencode, copilot-cli, vscode-copilot
     #[arg(long, global = true, value_name = "ID", value_parser = parse_source)]
@@ -134,7 +135,7 @@ pub enum Command {
     },
     /// Show what the sessions cost
     Cost {
-        /// Group the cost by model, project, git branch, issue number (from the branch name, else from the session's commit messages) or session
+        /// Group the cost by model, project, git branch, issue number (from the branch name, else from the session's commit messages), session or day (in the zone of --tz)
         #[arg(long, value_enum, default_value_t = CostBy::Model)]
         by: CostBy,
         /// Price file that overrides or extends the bundled prices
@@ -163,6 +164,22 @@ pub enum Command {
         /// every group, `--format csv` the groups only
         #[arg(long, default_value_t = agentlens_core::analyzers::resources::DEFAULT_TOP)]
         top: usize,
+    },
+    /// Print one line for the current session: cost, tokens and context, for a status line or a prompt
+    ///
+    /// The session is that of --session, else the most recently active one of the current directory
+    /// (or of --project) in the last 24 hours, or since --since. Without one nothing is printed.
+    /// --until is ignored.
+    Status,
+    /// Show how much of each budget of `budgets.json` the current day, week or month has used
+    ///
+    /// The budgets define the window and the selection: --since, --until, --source, --project and
+    /// --session are ignored.
+    Budget {
+        /// Tell the state by the exit status: 3 when a budget is exceeded, 4 when none is and one is
+        /// in warning, else 0
+        #[arg(long)]
+        check: bool,
     },
     /// List installed skills, agents and MCP servers that were not used
     Unused {
@@ -243,6 +260,7 @@ pub enum CostBy {
     Branch,
     Issue,
     Session,
+    Day,
 }
 
 #[derive(ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
@@ -283,20 +301,12 @@ impl Cli {
         Filters {
             since: self.since.clone(),
             until: self.until.clone(),
+            tz: self.tz.clone(),
             sources: self.source.iter().map(|s| s.id().to_owned()).collect(),
             project: self.project.clone(),
             session: self.session.clone(),
             // `--role` belongs to four commands and is passed to them directly.
             roles: Vec::new(),
         }
-    }
-
-    /// The session filter the core resolves from the flags; errors name `--since` and `--until`.
-    pub fn filter(&self) -> Result<SessionFilter> {
-        let (filter, _) = self
-            .filters()
-            .resolve_named(Timestamp::now(), ("--since", "--until"))
-            .map_err(anyhow::Error::msg)?;
-        Ok(filter)
     }
 }

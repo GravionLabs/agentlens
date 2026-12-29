@@ -1,5 +1,7 @@
 // The demo reports about sessions, tokens and money, all derived from `data.ts`.
 import type {
+  BudgetReport,
+  BudgetUse,
   CliTools,
   CallEdge,
   CallNode,
@@ -9,6 +11,8 @@ import type {
   CostRow,
   EfficiencyReport,
   FlowData,
+  LiveReport,
+  LiveSession,
   ResourceReport,
   ResourceRow,
   RoleRow,
@@ -22,10 +26,12 @@ import type {
 import {
   DEMO_NOW,
   type DemoSession,
+  HAIKU,
   HOME,
   MCP_SERVERS,
   NO_USAGE,
   PRICES,
+  SECONDS_PER_REQUEST,
   SESSIONS,
   SKILLS,
   SONNET,
@@ -182,6 +188,7 @@ export function flow(): FlowData {
           files_written: s.filesWritten,
           files_read: s.filesRead,
           files_measured: s.source !== "copilot-cli",
+          ended_in_period: true,
         };
       }),
     },
@@ -291,6 +298,7 @@ function costRow(key: string, rows: readonly DemoSession[], outcome: boolean): C
     outcome_partial: recorded.length > 0 && recorded.length < rows.length,
     usd_per_commit: commits ? usd / commits : null,
     usd_per_pull_request: pull_requests ? usd / pull_requests : null,
+    outcome_cost_estimated: recorded.some((s) => !s.costMeasured),
   };
 }
 
@@ -323,6 +331,8 @@ function sessionCost(s: DemoSession): SessionCost {
     outcome_measured: commits !== null,
     usd_per_commit: commits ? s.usd / commits : null,
     usd_per_pull_request: pull_requests ? s.usd / pull_requests : null,
+    outcome_cost_estimated: !s.costMeasured,
+    ended_in_period: true,
   };
 }
 
@@ -404,6 +414,7 @@ const COST_KEYS: Record<string, (s: DemoSession) => string> = {
   branch: (s) => s.branch,
   issue: (s) => s.issue ?? "(no issue)",
   session: (s) => s.id,
+  day: (s) => s.startedAt.slice(0, 10),
 };
 
 function grouped(key: (s: DemoSession) => string): [string, DemoSession[]][] {
@@ -415,14 +426,91 @@ function grouped(key: (s: DemoSession) => string): [string, DemoSession[]][] {
   return [...groups];
 }
 
+/** Every day from the first one with a session to the demo's "now", also one without a session. */
+function demoDays(): string[] {
+  const first = Math.min(...SESSIONS.map((s) => Date.parse(s.startedAt.slice(0, 10))));
+  const days: string[] = [];
+  for (let at = first; at <= Date.parse(DEMO_NOW); at += 86_400_000) {
+    days.push(new Date(at).toISOString().slice(0, 10));
+  }
+  return days;
+}
+
+/** The day rows as the core lists them: oldest first, a row of zeros for a day without requests. */
+function dayRows(): CostRow[] {
+  const groups = new Map(grouped(COST_KEYS["day"]));
+  return demoDays().map((day) => costRow(day, groups.get(day) ?? [], false));
+}
+
+/** The budgets the demo's `budgets.json` would have: their windows hold the demo's "now". */
+const BUDGETS = [
+  {
+    name: "all agents",
+    per: "week",
+    amount_usd: 40,
+    project: null,
+    since: "2026-09-28T00:00:00Z",
+    until: "2026-10-05T00:00:00Z",
+  },
+  {
+    name: "webshop",
+    per: "month",
+    amount_usd: 2,
+    project: `${HOME}/projects/webshop`,
+    since: "2026-10-01T00:00:00Z",
+    until: "2026-11-01T00:00:00Z",
+  },
+] as const;
+
+const WARN_AT_PERCENT = 80;
+
+export function budgetData(): BudgetReport {
+  const now = Date.parse(DEMO_NOW);
+  return {
+    budgets: BUDGETS.map((b): BudgetUse => {
+      const own = SESSIONS.filter(
+        (s) =>
+          Date.parse(s.startedAt) >= Date.parse(b.since) &&
+          (b.project === null || s.project === b.project),
+      );
+      const row = costRow(b.name, own, false);
+      const used = row.measured_usd + row.estimated_usd;
+      const percent = (used * 100) / b.amount_usd;
+      const elapsed = (now - Date.parse(b.since)) / (Date.parse(b.until) - Date.parse(b.since));
+      return {
+        ...b,
+        source: null,
+        warn_at_percent: WARN_AT_PERCENT,
+        requests: row.requests,
+        measured_usd: row.measured_usd,
+        estimated_usd: row.estimated_usd,
+        used_percent: percent,
+        // As the core: no projection before 5 % of the window have passed.
+        projected_usd: elapsed >= 0.05 ? used / elapsed : null,
+        state: percent >= 100 ? "exceeded" : percent >= WARN_AT_PERCENT ? "warning" : "ok",
+        unpriced_requests: 0,
+        unpriced_models: {},
+        premium_requests: row.premium_requests,
+        ai_credits: row.ai_credits,
+      };
+    }),
+  };
+}
+
 export function costData(by: unknown, target: unknown, without: unknown): CostData {
   const group = typeof by === "string" && by in COST_KEYS ? by : "model";
-  const outcome = group !== "model";
-  const rows = grouped(COST_KEYS[group]).map(([name, own]) => {
-    const row = costRow(name, own, outcome);
-    return group === "issue" && own[0].issue ? { ...row, issue_source: "branch" as const } : row;
-  });
-  rows.sort((a, b) => b.measured_usd + b.estimated_usd - a.measured_usd - a.estimated_usd);
+  const outcome = group !== "model" && group !== "day";
+  const rows =
+    group === "day"
+      ? dayRows()
+      : grouped(COST_KEYS[group])
+          .map(([name, own]) => {
+            const row = costRow(name, own, outcome);
+            return group === "issue" && own[0].issue
+              ? { ...row, issue_source: "branch" as const }
+              : row;
+          })
+          .sort((a, b) => b.measured_usd + b.estimated_usd - a.measured_usd - a.estimated_usd);
   const items = Array.isArray(without) ? (without as string[]) : [];
   return {
     report: {
@@ -693,6 +781,53 @@ export function trend(): TrendReport {
 }
 
 /** Never offered: a browser has no binaries to link. */
+/** The context windows the demo knows; that of GPT is left unknown, as a client without one. */
+const WINDOWS: Record<string, number> = { [SONNET]: 200_000, [HAIKU]: 200_000 };
+
+/** Seconds a run counts as running after its last activity, as in the core. */
+const RUN_ACTIVITY_MS = 120_000;
+
+/** The sessions of the history with activity in the `minutes` before `DEMO_NOW`, as `api::live`. */
+export function live(minutes: unknown): LiveReport {
+  const now = Date.parse(DEMO_NOW);
+  const since = now - (typeof minutes === "number" ? minutes : 15) * 60_000;
+  const rows = SESSIONS.filter((s) => Date.parse(s.endedAt) >= since)
+    .sort((a, b) => b.endedAt.localeCompare(a.endedAt))
+    .map((s): LiveSession => {
+      const tokens = s.points[s.points.length - 1].context_tokens;
+      const window = WINDOWS[s.model] ?? null;
+      const running = (s.agents ?? []).filter((run) => {
+        if (run.at === undefined) return false;
+        const end = Date.parse(s.points[run.at].at!) + run.requests * SECONDS_PER_REQUEST * 1000;
+        return now - end <= RUN_ACTIVITY_MS;
+      }).length;
+      return {
+        source: s.source,
+        id: s.id,
+        project: s.project,
+        worktree: null,
+        branch: s.branch,
+        model: s.model,
+        started_at: s.startedAt,
+        last_event_at: s.endedAt,
+        requests: s.usage.requests,
+        input: s.usage.input,
+        output: s.usage.output,
+        cache_read: s.usage.cache_read,
+        cache_write: s.usage.cache_write,
+        measured_usd: s.costMeasured ? s.usd : 0,
+        estimated_usd: s.costMeasured ? 0 : s.usd,
+        unpriced_requests: 0,
+        ai_credits: 0,
+        context_tokens: tokens,
+        context_window: window,
+        context_share: window === null ? null : tokens / window,
+        running_subagents: { count: running, measured: s.source === "copilot-cli" },
+      };
+    });
+  return { at: DEMO_NOW, since: new Date(since).toISOString(), sessions: rows };
+}
+
 export function cliTools(): CliTools {
   return {
     supported: true,

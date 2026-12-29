@@ -66,6 +66,7 @@ version = "0.0.0-dev"
 dependencies = [
  "agentlens-core",
  "anyhow",
+ "jiff 0.2.46",
  "rmcp",
  "serde",
  "serde_json",

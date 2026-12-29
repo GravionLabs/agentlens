@@ -8,6 +8,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use jiff::civil::Date;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -31,6 +32,9 @@ const PRICE_FIELDS: &[&str] = &[
     "above",
 ];
 
+/// A check date of the bundled table that is more days old than this is too old.
+const MAX_CHECK_AGE_DAYS: i32 = 90;
+
 /// Prices in USD per million tokens.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Price {
@@ -52,6 +56,10 @@ pub struct Price {
     pub source: Option<String>,
     #[serde(default)]
     pub checked: Option<String>,
+    /// The vendor's price list no longer names the model: the price is the last published one and
+    /// its check date does not age.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unlisted: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -190,6 +198,33 @@ impl PriceTable {
         self.entries.is_empty()
     }
 
+    /// An error that says how to refresh the table if the oldest check date of a listed entry is
+    /// more than 90 days before `today`, or if a listed entry has no readable check date.
+    pub fn check_age(&self, today: Date) -> Result<(), String> {
+        let mut oldest: Option<(Date, &str)> = None;
+        for (key, price) in self.entries.iter().filter(|(_, p)| !p.unlisted) {
+            let checked: Date = price
+                .checked
+                .as_deref()
+                .and_then(|d| d.parse().ok())
+                .ok_or_else(|| format!("price `{key}` has no check date (YYYY-MM-DD)"))?;
+            if oldest.is_none_or(|(date, _)| checked < date) {
+                oldest = Some((checked, key));
+            }
+        }
+        match oldest {
+            Some((date, key)) if (today - date).get_days() > MAX_CHECK_AGE_DAYS => Err(format!(
+                "the price of `{key}` was last checked on {date}, more than {MAX_CHECK_AGE_DAYS} \
+                 days before {today}. To refresh: compare every entry of \
+                 crates/agentlens-core/assets/prices.json with its `source` page, correct changed \
+                 prices and set `checked` to today; give a model the page no longer names \
+                 `\"unlisted\": true` instead; update the date in \
+                 docs/guide/measured-and-estimated.md."
+            )),
+            _ => Ok(()),
+        }
+    }
+
     /// The entry with the longest key that is a prefix of the model id.
     pub fn lookup(&self, model: &str) -> Option<&Price> {
         self.lookup_match(model).map(|m| m.price)
@@ -268,7 +303,7 @@ impl PriceTable {
 
 /// `<config home>/agentlens/prices.json`
 pub fn user_file(env: &Env) -> PathBuf {
-    config_home(env).join("agentlens/prices.json")
+    config_home(env).join("agentlens").join("prices.json")
 }
 
 /// The bundled table plus the overrides from `file`, or from the default user
@@ -336,6 +371,59 @@ mod tests {
                 "{key} lacks cache prices"
             );
         }
+    }
+
+    /// A listed entry checked on 2026-01-10, a newer one and an older unlisted one.
+    fn checked_table() -> PriceTable {
+        PriceTable::parse(
+            r#"{"newer":{"input":1,"output":1,"checked":"2026-03-01"},
+                "oldest":{"input":1,"output":1,"checked":"2026-01-10"},
+                "gone":{"input":1,"output":1,"checked":"2024-01-01","unlisted":true}}"#,
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn a_check_date_of_90_days_passes_and_an_unlisted_entry_does_not_count() {
+        let today = jiff::civil::date(2026, 4, 10);
+        assert_eq!(checked_table().check_age(today), Ok(()));
+    }
+
+    #[test]
+    fn a_check_date_of_91_days_fails_and_says_how_to_refresh() {
+        let message = checked_table()
+            .check_age(jiff::civil::date(2026, 4, 11))
+            .unwrap_err();
+        assert!(
+            message.starts_with("the price of `oldest` was last checked on 2026-01-10"),
+            "{message}"
+        );
+        assert!(message.contains("To refresh:"), "{message}");
+    }
+
+    #[test]
+    fn a_listed_entry_without_a_readable_check_date_fails_the_age_check() {
+        for entry in [
+            r#"{"input":1,"output":1}"#,
+            r#"{"input":1,"output":1,"checked":"soon"}"#,
+        ] {
+            let t = PriceTable::parse(&format!(r#"{{"m":{entry}}}"#)).unwrap();
+            let message = t.check_age(jiff::civil::date(2026, 1, 1)).unwrap_err();
+            assert_eq!(message, "price `m` has no check date (YYYY-MM-DD)");
+        }
+    }
+
+    #[test]
+    fn the_guide_names_the_oldest_check_date_of_the_listed_entries() {
+        let guide = include_str!("../../../docs/guide/measured-and-estimated.md");
+        let oldest = PriceTable::bundled()
+            .entries
+            .into_values()
+            .filter(|p| !p.unlisted)
+            .filter_map(|p| p.checked)
+            .min()
+            .unwrap();
+        assert!(guide.contains(&format!("checked on {oldest}")), "{oldest}");
     }
 
     #[test]

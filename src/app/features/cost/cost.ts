@@ -1,5 +1,6 @@
 import { PageHeader } from "../../ui/page-header";
 import { Term } from "../../ui/term";
+import { Budgets } from "./budgets";
 import {
   ChangeDetectionStrategy,
   Component,
@@ -18,6 +19,7 @@ import { trendStat } from "../../ui/stat-cards";
 import { nullsLast } from "../../ui/sort";
 import { Status } from "../../ui/status";
 import { TrendCards } from "../../ui/trend-cards";
+import { type BarRow, StackedBars } from "../../ui/stacked-bars";
 import {
   HxButton,
   HxCell,
@@ -36,6 +38,9 @@ export interface CostView {
   requests: number;
   input: number;
   output: number;
+  /** Only by day, where `input` is the uncached input alone. */
+  cacheRead?: number;
+  cacheWrite?: number;
   cost: number;
   costText: string;
   /** Only computed prices: shown with the estimate colour (the tilde is in `costText`). */
@@ -54,6 +59,8 @@ export interface CostView {
   perPullRequestText?: string;
   /** The cost per result is an estimate: shown with the estimate colour. */
   outcomeEstimated?: boolean;
+  /** Only a session: `false` marks one whose session-level figures are not of the period. */
+  endedInPeriod?: boolean;
 }
 
 /** The cost per result: `n/a` without a value, `~$2.00` when a part is estimated. */
@@ -66,7 +73,10 @@ export function outcomeText(count: number | null, measured: boolean): string {
   return bound(count, measured);
 }
 
-/** A session row of the cost report in the shape of the table. */
+/**
+ * A session row of the cost report in the shape of the table. What the session delivered is n/a when
+ * it does not end in the period.
+ */
 export function sessionView(s: SessionCost): CostView {
   const base = costView({
     key: s.session,
@@ -82,25 +92,31 @@ export function sessionView(s: SessionCost): CostView {
     ai_credits: s.ai_credits,
     priced_as: s.priced_as,
   });
-  const estimated = s.estimated_usd > 0 || !s.outcome_measured;
+  const estimated = s.outcome_cost_estimated === true || !s.outcome_measured;
+  const whole = (v: number | null | undefined) => (s.ended_in_period ? (v ?? null) : null);
+  const commits = whole(s.commits);
+  const pullRequests = whole(s.pull_requests);
+  const perCommit = whole(s.usd_per_commit);
+  const perPullRequest = whole(s.usd_per_pull_request);
   return {
     ...base,
-    commits: s.commits,
-    commitsText: outcomeText(s.commits, s.outcome_measured),
-    pullRequests: s.pull_requests,
-    pullRequestsText: outcomeText(s.pull_requests, s.outcome_measured),
-    perCommit: s.usd_per_commit ?? null,
-    perCommitText: perResultText(s.usd_per_commit, estimated),
-    perPullRequest: s.usd_per_pull_request ?? null,
-    perPullRequestText: perResultText(s.usd_per_pull_request, estimated),
+    commits,
+    commitsText: outcomeText(commits, s.outcome_measured),
+    pullRequests,
+    pullRequestsText: outcomeText(pullRequests, s.outcome_measured),
+    perCommit,
+    perCommitText: perResultText(perCommit, estimated),
+    perPullRequest,
+    perPullRequestText: perResultText(perPullRequest, estimated),
     outcomeEstimated: estimated,
+    endedInPeriod: s.ended_in_period,
   };
 }
 
 /** A row of a grouping by project, branch or issue with its outcome columns. */
 export function outcomeView(r: CostRow): CostView {
   const measured = r.outcome_measured === true;
-  const estimated = r.estimated_usd > 0 || !measured;
+  const estimated = r.outcome_cost_estimated === true || !measured;
   return {
     ...costView(r),
     commits: r.commits ?? null,
@@ -127,6 +143,24 @@ export function costView(r: CostRow): CostView {
     estimated: r.estimated_usd > 0 && r.measured_usd === 0,
     premium: r.premium_requests,
     credits: r.ai_credits,
+  };
+}
+
+/** A day row with every token class in its own column. */
+export function dayView(r: CostRow): CostView {
+  return { ...costView(r), input: r.input, cacheRead: r.cache_read, cacheWrite: r.cache_write };
+}
+
+/** The bar of one day: its measured (solid) and estimated (hatched) cost, the total as text. */
+export function dayBar(r: CostRow): BarRow {
+  const color = "var(--c-load)";
+  return {
+    label: r.key,
+    total: amount(r),
+    segments: [
+      { label: "measured", value: r.measured_usd, color, estimated: false },
+      { label: "estimated", value: r.estimated_usd, color, estimated: true },
+    ],
   };
 }
 
@@ -189,7 +223,7 @@ export function signedUsd(d: number | null, estimated = false): string {
   return `${d < 0 ? "-" : "+"}${usd(Math.abs(d), estimated)}`;
 }
 
-export type By = "model" | "project" | "branch" | "issue" | "session";
+export type By = "model" | "project" | "branch" | "issue" | "session" | "day";
 
 const GROUPS: { id: By; label: string }[] = [
   { id: "model", label: "Model" },
@@ -197,6 +231,7 @@ const GROUPS: { id: By; label: string }[] = [
   { id: "branch", label: "Branch" },
   { id: "issue", label: "Issue" },
   { id: "session", label: "Session" },
+  { id: "day", label: "Day" },
 ];
 
 /** How the core starts the error of a what-if model it cannot price. */
@@ -235,8 +270,10 @@ function amount(r: CostRow): string {
   imports: [
     PageHeader,
     Term,
+    Budgets,
     Status,
     TrendCards,
+    StackedBars,
     HxButton,
     HxCell,
     HxChip,
@@ -379,16 +416,27 @@ export class Cost {
   protected readonly views = computed(() => {
     const report = this.answer()?.data.report;
     if (this.by() === "session" && report?.sessions) return report.sessions.map(sessionView);
-    return this.rows().map(this.by() === "model" ? costView : outcomeView);
+    const view = { model: costView, day: dayView }[this.by() as "model" | "day"] ?? outcomeView;
+    return this.rows().map((r) => view(r));
   });
+
+  /** The bars of the grouping by day, in the order of the report: oldest day first. */
+  protected readonly dayBars = computed(() => (this.by() === "day" ? this.rows().map(dayBar) : []));
+
+  /** Commits and pull requests belong to sessions: neither a model nor a day has them. */
+  protected readonly hasOutcomes = computed(() => this.by() !== "model" && this.by() !== "day");
 
   /** The counts leave out sessions of sources without commit data (a mixed row). */
   protected readonly partialOutcome = computed(
     () =>
-      this.by() !== "model" &&
+      this.hasOutcomes() &&
       this.by() !== "session" &&
       (this.rows().some((r) => r.outcome_partial) ||
         this.answer()?.data.report.total.outcome_partial === true),
+  );
+
+  protected readonly hasUnended = computed(() =>
+    this.views().some((v) => v.endedInPeriod === false),
   );
 
   protected readonly columns = computed<HxColumn[]>(() => [
@@ -399,6 +447,12 @@ export class Cost {
     },
     { field: "requests", header: "Requests", align: "right", sortable: true },
     { field: "input", header: "Input", align: "right", sortable: true },
+    ...(this.by() === "day"
+      ? [
+          { field: "cacheRead", header: "Cache read", align: "right" as const, sortable: true },
+          { field: "cacheWrite", header: "Cache write", align: "right" as const, sortable: true },
+        ]
+      : []),
     { field: "output", header: "Output", align: "right", sortable: true },
     { field: "cost", header: "Cost", align: "right", sortable: true },
     ...(this.rows().some((r) => r.premium_requests > 0)
@@ -407,7 +461,7 @@ export class Cost {
     ...(this.rows().some((r) => r.ai_credits > 0)
       ? [{ field: "credits", header: "AI credits", align: "right" as const, sortable: true }]
       : []),
-    ...(this.by() !== "model"
+    ...(this.hasOutcomes()
       ? [
           { field: "commits", header: "Commits", align: "right" as const, sortable: true },
           {
@@ -434,6 +488,7 @@ export class Cost {
   }
 
   protected readonly usd = usd;
+  protected readonly barValue = (v: number) => usd(v);
   protected readonly credits = credits;
   protected readonly signedUsd = signedUsd;
   protected readonly sort = nullsLast;

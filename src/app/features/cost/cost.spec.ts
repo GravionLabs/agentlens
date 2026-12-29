@@ -18,6 +18,7 @@ import { tokenFormat } from "../../core/token-format.service";
 import type { CostRow, SessionCost } from "../../core/types";
 import type { CostData, WithoutReport } from "../../core/types";
 import { WithoutService } from "../../core/without.service";
+import type { BarRow } from "../../ui/stacked-bars";
 import {
   Cost,
   money,
@@ -81,6 +82,7 @@ const session = (over: Partial<SessionCost>): SessionCost => ({
   commits: 2,
   pull_requests: 1,
   outcome_measured: false,
+  ended_in_period: true,
   ...over,
 });
 
@@ -123,7 +125,13 @@ describe("cost per result", () => {
     );
     expect([fromTools.commitsText, fromTools.perCommitText]).toEqual(["~1", "~$3.00"]);
     const estimated = outcomeView(
-      row({ estimated_usd: 3, commits: 1, outcome_measured: true, usd_per_commit: 3 }),
+      row({
+        measured_usd: 3,
+        commits: 1,
+        outcome_measured: true,
+        usd_per_commit: 3,
+        outcome_cost_estimated: true,
+      }),
     );
     expect([estimated.commitsText, estimated.perCommitText]).toEqual(["1", "~$3.00"]);
   });
@@ -148,9 +156,38 @@ describe("cost per result", () => {
 
   it("gives a session the two cost columns", () => {
     const v = sessionView(
-      session({ estimated_usd: 4, commits: 2, outcome_measured: true, usd_per_commit: 2 }),
+      session({
+        commits: 2,
+        outcome_measured: true,
+        usd_per_commit: 2,
+        outcome_cost_estimated: true,
+      }),
     );
     expect([v.perCommitText, v.perPullRequestText]).toEqual(["~$2.00", "n/a"]);
+  });
+
+  it("has no results for a session that does not end in the period, only its cost", () => {
+    const v = sessionView(
+      session({
+        estimated_usd: 1,
+        usd_per_commit: 2,
+        usd_per_pull_request: 4,
+        ended_in_period: false,
+      }),
+    );
+    expect(v.costText).toBe("~$1.00");
+    expect([v.commits, v.pullRequests, v.perCommit, v.perPullRequest]).toEqual([
+      null,
+      null,
+      null,
+      null,
+    ]);
+    expect([v.commitsText, v.pullRequestsText, v.perCommitText, v.perPullRequestText]).toEqual([
+      "n/a",
+      "n/a",
+      "n/a",
+      "n/a",
+    ]);
   });
 
   it("marks the cost of a session priced as another version", () => {
@@ -531,6 +568,7 @@ describe("Cost table on helix", () => {
         outcome_measured: true,
         usd_per_commit: 1.5,
         usd_per_pull_request: 3,
+        outcome_cost_estimated: true,
       }),
       session({
         session: "s-estimated",
@@ -600,6 +638,133 @@ describe("Cost table on helix", () => {
     );
     expect(cells.slice(-4)).toEqual(["3", "1", "$2.00", "$6.00"]);
     expect(view.el.textContent).toContain("leave out sessions of sources without commit data");
+  });
+
+  it("marks a session that did not end in the period and explains its missing results", async () => {
+    sessions = [
+      session({ session: "s-ended" }),
+      session({ session: "s-open", ended_in_period: false }),
+    ];
+    const view = await render();
+    view.el.querySelector<HTMLElement>('hx-select [role="combobox"]')!.click();
+    await settle(view);
+    [...document.querySelectorAll<HTMLElement>('[role="option"]')]
+      .find((o) => o.textContent!.trim() === "Session")!
+      .click();
+    await settle(view);
+    const rows = [...view.el.querySelectorAll("hx-data-table tbody tr")].map((r) => r.textContent!);
+    const marked = rows.filter((r) => r.includes("did not end in the period"));
+    expect(marked).toHaveLength(1);
+    expect(marked[0]).toContain("s-open");
+    expect(view.el.textContent).toContain("belong to the period in which it ends");
+  });
+
+  const dayRows = [
+    row({
+      key: "2026-10-01",
+      requests: 2,
+      input: 11,
+      cache_read: 22,
+      cache_write: 33,
+      output: 44,
+      measured_usd: 0.25,
+      estimated_usd: 0.5,
+    }),
+    row({ key: "2026-10-02", requests: 0 }),
+    row({ key: "2026-10-03", requests: 1, estimated_usd: 2, ai_credits: 1.5, premium_requests: 3 }),
+    row({ key: "(no date)", requests: 1, unpriced_requests: 1 }),
+  ];
+
+  it("asks for the days and draws one bar per day, in the order of the report", async () => {
+    rows = dayRows;
+    const view = await render();
+    expect(view.el.querySelector("app-stacked-bars")).toBeNull();
+    await groupBy(view, "Day");
+    expect(lastArgs["by"]).toBe("day");
+    // The export menu of the header gets the grouping, so JSON and CSV carry the day rows.
+    const header = view.el.querySelector("app-page-header") as unknown as {
+      exportOptions: { by: string };
+    };
+    expect(header.exportOptions.by).toBe("day");
+    expect(view.el.querySelector("app-stacked-bars")).not.toBeNull();
+    const bars = (view.fixture.componentInstance as unknown as { dayBars(): BarRow[] }).dayBars();
+    expect(
+      bars.map((b) => [b.label, b.total, b.segments.map((s) => [s.value, s.estimated])]),
+    ).toEqual([
+      [
+        "2026-10-01",
+        "$0.25 + ~$0.50",
+        [
+          [0.25, false],
+          [0.5, true],
+        ],
+      ],
+      [
+        "2026-10-02",
+        "$0.00",
+        [
+          [0, false],
+          [0, true],
+        ],
+      ],
+      [
+        "2026-10-03",
+        "~$2.00",
+        [
+          [0, false],
+          [2, true],
+        ],
+      ],
+      [
+        "(no date)",
+        "unpriced",
+        [
+          [0, false],
+          [0, true],
+        ],
+      ],
+    ]);
+  });
+
+  it("lists the day rows below the bars with the tokens per class and no outcomes", async () => {
+    rows = dayRows;
+    const view = await render();
+    await groupBy(view, "Day");
+    const bars = view.el.querySelector("app-stacked-bars")!;
+    const table = view.el.querySelector("hx-data-table")!;
+    expect(bars.compareDocumentPosition(table) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const header = [...table.querySelectorAll("thead th")].map((c) => c.textContent!.trim());
+    expect(header).toEqual([
+      "Day",
+      "Requests",
+      "Input",
+      "Cache read",
+      "Cache write",
+      "Output",
+      "Cost",
+      "Premium requests",
+      "AI credits",
+    ]);
+    expect(firstColumn(view.el)).toEqual(["2026-10-01", "2026-10-02", "2026-10-03", "(no date)"]);
+    const first = [...table.querySelectorAll("tbody tr td")].slice(0, 7);
+    expect(first.map((c) => c.textContent!.trim())).toEqual([
+      "2026-10-01",
+      "2",
+      "11",
+      "22",
+      "33",
+      "44",
+      "$0.25 + ~$0.50",
+    ]);
+    expect(view.el.querySelector(".total")!.textContent).not.toContain("commits");
+  });
+
+  it("goes back to the order by cost and drops the bars after the grouping by day", async () => {
+    const view = await render();
+    await groupBy(view, "Day");
+    await groupBy(view, "Model");
+    expect(view.el.querySelector("app-stacked-bars")).toBeNull();
+    expect(firstColumn(view.el)).toEqual(["model-b", "model-a", "model-c"]);
   });
 
   it("has no outcome columns when grouped by model", async () => {

@@ -15,6 +15,8 @@ export interface Filters {
   since: string | null;
   /** Upper bound of the period, same forms as `since`; the period is [since, until). */
   until: string | null;
+  /** IANA name of the zone of dates and days; null is the system's. */
+  tz: string | null;
   sources: SourceId[];
   project: string | null;
   /** Only sessions that started a run of one of these roles; empty means all. */
@@ -302,6 +304,8 @@ export interface UnusedItem {
   project: string | null;
   clients: SourceId[];
   uses: number;
+  /** A skill loaded before the period that a request in it still had in its context: not unused. */
+  carried: boolean;
   requests: number;
   overhead_tokens: Tokens | null;
   /** Unused skills only: the agents, commands and skills whose files name it. */
@@ -381,6 +385,8 @@ export interface SessionGrowth {
   files_read: number | null;
   /** `files_written` is the client's own list; otherwise it is from tool calls (at least that many). */
   files_measured: boolean;
+  /** The session ends in the period, so that its context sizes, limit and files belong to it. */
+  ended_in_period: boolean;
 }
 
 export interface ToolErrors {
@@ -447,8 +453,8 @@ export interface CostRow {
   /** Only when grouped by issue; the weakest source of the row's sessions. */
   issue_source?: IssueSource;
   /**
-   * Commits of the row's sessions. Absent when grouped by model and when no session of the row
-   * comes from a source that records them (n/a, never 0).
+   * Commits of the row's sessions that end in the period. Absent when grouped by model and when none
+   * of them comes from a source that records them (n/a, never 0).
    */
   commits?: number | null;
   pull_requests?: number | null;
@@ -456,9 +462,14 @@ export interface CostRow {
   outcome_measured?: boolean | null;
   /** Sessions of sources without commit data were left out of the counts. */
   outcome_partial?: boolean;
-  /** Cost per commit; absent without a commit or without a price (n/a, never 0). */
+  /**
+   * The whole cost of the sessions that end in the period, per commit; absent without a commit or
+   * without a price (n/a, never 0).
+   */
   usd_per_commit?: number | null;
   usd_per_pull_request?: number | null;
+  /** A part of the cost behind the two cost per result values is estimated; absent when not. */
+  outcome_cost_estimated?: boolean;
   /** Models whose computed cost used another version's price, with its key; absent without one. */
   priced_as?: Record<string, string>;
 }
@@ -497,6 +508,10 @@ export interface WithoutReport {
   warnings: string[];
 }
 
+/**
+ * What the requests of one session in the period cost. Duration, peak context, commits, pull requests
+ * and the cost per result are those of the whole session.
+ */
 export interface SessionCost {
   source: SourceId;
   session: string;
@@ -526,6 +541,10 @@ export interface SessionCost {
   outcome_measured: boolean;
   usd_per_commit?: number | null;
   usd_per_pull_request?: number | null;
+  /** As `CostRow.outcome_cost_estimated`. */
+  outcome_cost_estimated?: boolean;
+  /** The session ends in the period; otherwise its session-level figures are shown as n/a. */
+  ended_in_period: boolean;
   /** As `CostRow.priced_as`. */
   priced_as?: Record<string, string>;
 }
@@ -676,6 +695,8 @@ export interface SessionSummary {
   files_written: number | null;
   files_read: number | null;
   files_measured: boolean;
+  /** The session ends in the period, so that its peak context and files belong to it. */
+  ended_in_period: boolean;
 }
 
 export interface TimelinePoint {
@@ -848,4 +869,73 @@ export interface CliTools {
   note: string | null;
   /** Why the whole call did nothing (for example a temporary location of the application). */
   error: string | null;
+}
+
+/** `unknown`: the window has requests and none of them has a price. */
+export type BudgetState = "ok" | "warning" | "exceeded" | "unknown";
+
+/** One budget of `budgets.json` and what its current window `[since, until)` has used of it. */
+export interface BudgetUse {
+  name: string;
+  per: "day" | "week" | "month";
+  amount_usd: number;
+  source: SourceId | null;
+  project: string | null;
+  warn_at_percent: number;
+  since: string;
+  until: string;
+  requests: number;
+  measured_usd: number;
+  estimated_usd: number;
+  /** An estimate as soon as `estimated_usd` is above 0; null if the cost is unknown. */
+  used_percent: number | null;
+  /** Always an estimate; null if the cost is unknown or the window has only just started. */
+  projected_usd: number | null;
+  state: BudgetState;
+  unpriced_requests: number;
+  unpriced_models: Record<string, number>;
+  premium_requests: number;
+  ai_credits: number;
+}
+
+export interface BudgetReport {
+  /** In the order of the file. */
+  budgets: BudgetUse[];
+}
+
+/** The sessions with activity in the last minutes (`live`). */
+export interface LiveReport {
+  /** The instant the report is for. */
+  at: string;
+  since: string;
+  /** The most recently active first. */
+  sessions: LiveSession[];
+}
+
+/** One active session; the tokens and the cost are totals of the whole session with its subagents. */
+export interface LiveSession {
+  source: SourceId;
+  id: string;
+  project: string | null;
+  worktree: string | null;
+  branch: string | null;
+  /** The model of the latest main-agent request. */
+  model: string | null;
+  started_at: string | null;
+  last_event_at: string;
+  requests: number;
+  input: number;
+  output: number;
+  cache_read: number;
+  cache_write: number;
+  measured_usd: number;
+  estimated_usd: number;
+  unpriced_requests: number;
+  ai_credits: number;
+  context_tokens: number | null;
+  context_window: number | null;
+  /** 0 to 1. */
+  context_share: number | null;
+  /** `null` for a source that records no runs. */
+  running_subagents: { count: number; measured: boolean } | null;
 }

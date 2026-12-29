@@ -2,12 +2,14 @@ import { Ipc } from "../core/ipc";
 import type { Answer } from "../core/types";
 import { advice, context, skills, tips, unused } from "./skill-reports";
 import {
+  budgetData,
   callTree,
   cliTools,
   compare,
   costData,
   efficiency,
   flow,
+  live,
   overview,
   resources,
   sessions,
@@ -33,6 +35,7 @@ function answer<T>(data: T): Answer<T> {
 /** The answers by command name. The filters are not applied: the demo always shows its whole history. */
 const COMMANDS: Record<string, (args: Args) => unknown> = {
   refresh: () => answer(null),
+  time_zones: () => ["UTC"],
   overview: () => answer(overview()),
   skills: () => answer(skills()),
   advice: () => answer(advice()),
@@ -40,6 +43,7 @@ const COMMANDS: Record<string, (args: Args) => unknown> = {
   context: () => answer(context()),
   unused: () => answer(unused()),
   flow: () => answer(flow()),
+  budget: () => answer(budgetData()),
   cost: (a) => answer(costData(a["by"], a["whatIf"], a["without"])),
   efficiency: (a) => answer(efficiency(a["by"])),
   resources: (a) => answer(resources(a["by"])),
@@ -47,6 +51,7 @@ const COMMANDS: Record<string, (args: Args) => unknown> = {
   compare: () => answer(compare()),
   sessions: () => answer(sessions()),
   timeline: (a) => answer(timeline(a["source"], a["id"])),
+  live: (a) => answer(live(a["minutes"])),
   call_tree: (a) => answer(callTree(a["source"], a["id"])),
   cli_tools_status: () => answer(cliTools()),
   cli_tools_install: () => answer(cliTools()),

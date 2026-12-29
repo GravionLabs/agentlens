@@ -9,13 +9,14 @@ The sidebar lists the views in three groups, Data, Optimize and Analyze, followe
 | View       | Shows                                                                         |
 | ---------- | ----------------------------------------------------------------------------- |
 | Sources    | which agents were found, where, and how many sessions and events were read    |
+| Live       | the sessions with activity in the last minutes, updated while the view is open |
 | Timeline   | the context size of every request of one session                              |
 | Flow       | context growth, tool errors and retry loops, hooks, waits and agent calls     |
 | Skills     | uses and cost per skill, with a cost split chart                              |
 | Unused     | installed skills, agents and MCP servers nobody used, and their idle cost     |
 | Context    | what the clients add to every request, by owner or by project                 |
 | Advice     | what to change to save tokens, with the numbers behind each suggestion        |
-| Cost       | cost per model, project, branch or issue, with a what-if model                |
+| Cost       | budgets, and cost per model, project, branch, issue, session or day           |
 | Efficiency | cache hit rate and the share of subagents                                     |
 | Compare    | the agents side by side                                                       |
 | Resources  | peak memory and CPU time, and the commands with the highest use               |
@@ -35,11 +36,25 @@ The [analyses](analyses.md) page explains what each one means.
 ![Cost: measured and estimated cost per model](../../site/public/screenshots/cost-light.png#gh-light-mode-only)
 ![Cost: measured and estimated cost per model](../../site/public/screenshots/cost-dark.png#gh-dark-mode-only)
 
+### Live
+
+**Live** lists the sessions with activity in the last minutes, the most recently active first: source, project, branch, model, requests, the cost so far, the context size and its share of the context window, the running subagents and the time of the last event in the [time zone](#time-zone). The figures are totals of the whole session with its subagents, as in [`agentlens status`](live.md). A `~` marks a cost that the client did not report in full (a part is estimated, or a request has no price) and a number of subagents that is judged by their recent activity; `n/a` marks a value that is not known, for example the subagents of a source that records no runs or the share of a model with an unknown window.
+
+The list updates 15 seconds after the previous answer arrived, never two updates at a time, and only while the view is open: the updates pause while the window is hidden and start again at once when it is visible. Nothing runs in the background. An update leaves the table and its sorting in place and shows its time above the table; if it fails, the last list stays, the error is shown and the next update runs as planned. **Refresh** updates at once. The sources and the project of the filter bar apply, the period and the roles do not. The setting **Live view: minutes** on **AgentLens › Display** is 5, 15 (default), 30 or 60 minutes; it applies at once and is remembered on this machine. Without an active session the view says so.
+
 ### Top tips
 
 The Advice view opens with **Top tips**: one card per change that would save at least 0.5 % of the period's cost, in rank order. A card shows the headline, the saving (`~$` with its share of the cost, or the tokens when no prices are known), the confidence (measured, estimated or inferred, with a link to the glossary), the action and the targets with "+N more" when the list is cut. Where the client documents the syntax, a target lists ready steps (client, file and change) with a **Copy** button that puts the file and the change on the clipboard and shows "Copied" for two seconds; if the clipboard is refused, the text is shown selected instead. The application never writes the file itself. **See the finding** scrolls to the finding below. Findings under the threshold are counted in one line and stay listed below; without any tip the view says so.
 
 The Sources view shows the top tip in a card above the source cards (headline, saving and a link to the Advice view). It shows nothing when there is no tip, and stays silent when the tips fail; the error appears on the Advice view.
+
+### Budgets
+
+With a [`budgets.json`](budgets.md), the Cost view starts with a section **Budgets**: one entry per budget with its name, the first and last day of its current window, the cost so far of the amount, a bar with the share used and the cost projected to the end of the window. `~` marks an estimate (the projection always is one) and `n/a` a value that is not known. A budget in `warning` or `exceeded` carries a tag with that word; above 100 % the bar stays full and the text shows the real share. The entry also names the unpriced requests, premium requests and AI credits of the budget. The period, sources, project and roles of the filter bar do not apply to budgets; **Refresh** reads the file and the sessions again. A budget is set in the file, not in the application. A broken file shows its error in the place of the section, and the cost table below still works. Without a budget there is no section.
+
+### Cost per day
+
+**Group by › Day** on the Cost view shows one bar per day, oldest first: the measured cost is solid, the estimated cost hatched, and the total of the day stands at the end of the bar. A day without requests is a bar without length. The table below lists the same days with the requests, the input, cache read, cache write and output tokens, the cost and, where a day has them, premium requests and AI credits; the export writes these rows. The days are those of the [time zone](#time-zone), and the rows are those of [`agentlens cost --by day`](analyses.md#cost). A day has no commits or pull requests: they belong to sessions.
 
 ### Flow: Calls
 
@@ -57,11 +72,15 @@ At the start the root is open, nodes are open down to depth 2, and a node with m
 
 ## Settings
 
-**Settings** at the bottom of the activity bar opens the settings. The **Appearance** page chooses the color mode (Light, Dark or System), the density, the font and the size of the interface; a change applies at once and is remembered on this machine. **AgentLens › Display** chooses the token format. The size and the token format are the same settings as in [the status bar](#the-status-bar): a change in one place shows in the other.
+**Settings** at the bottom of the activity bar opens the settings. The **Appearance** page chooses the color mode (Light, Dark or System), the density, the font and the size of the interface; a change applies at once and is remembered on this machine. **AgentLens › Display** chooses the token format, the [time zone](#time-zone) and the minutes of the [Live](#live) view. The size and the token format are the same settings as in [the status bar](#the-status-bar): a change in one place shows in the other.
+
+### Time zone
+
+**Time zone** on **AgentLens › Display** is **System (default)**, the zone of this machine, or an IANA zone such as `Europe/Zurich`. Every time and day in the application is in it: the dates of sessions, skills and events, the period of the header, the date range inputs, the uses per day and the day in the name of an export. A change is saved at once, stays after a restart and runs the analyses again. A saved zone that the system does not know counts as **System**. The demo and the screenshots always show UTC. The command line has [`--tz`](getting-started.md#time-zone) for the same.
 
 ## Filters and refresh
 
-The filter bar in the page header, above the view, sets the period, the sources and the project for every view. The application keeps the sessions it has read for a few minutes so that switching views is quick; **Refresh** next to the filter bar forgets them and reads the files again. On a narrow window the navigation opens with the menu button in the page header, and the filter bar scrolls sideways.
+The filter bar in the page header, above the view, sets the period, the sources and the project for every view (the [Live](#live) view takes no period). The application keeps the sessions it has read for a few minutes so that switching views is quick; **Refresh** next to the filter bar forgets them and reads the files again. On a narrow window the navigation opens with the menu button in the page header, and the filter bar scrolls sideways.
 
 ### Period
 
@@ -74,7 +93,7 @@ Input that cannot be used (zero or negative N, an end before the start) is expla
 
 ### vs. previous period
 
-The **vs. previous period** switch at the end of the filter bar compares the active period with the window of the same length right before it (also for a custom window; a session belongs to the period in which it ends). It is off by default and remembered with the other filters. While it is on:
+The **vs. previous period** switch at the end of the filter bar compares the active period with the window of the same length right before it (also for a custom window; a session that runs across the border counts in both, each time with the requests of that window). It is off by default and remembered with the other filters. While it is on:
 
 - the overview shows cards for sessions, requests and tokens, the cost view cards for measured and estimated cost and unpriced requests, the efficiency view cards for the cache hit rate, the subagent share, failed tool calls and retry loops, and the skills view cards for skill loads and overhead. Each card shows the current value and under it an arrow with the absolute and the relative change;
 - the arrow is colored only where a direction is good or bad: green when cost, failed calls or skill overhead fall and the cache hit rate rises, red for the opposite; other changes stay gray;

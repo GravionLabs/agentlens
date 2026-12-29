@@ -5,6 +5,7 @@ pub mod adapter;
 pub mod adapters;
 pub mod analyzers;
 pub mod api;
+pub mod budgets;
 pub mod catalog;
 pub mod cli_tools;
 pub mod commit;
@@ -23,6 +24,7 @@ pub mod report;
 pub mod since;
 pub mod tokens;
 pub mod worktree;
+pub mod zone;
 
 /// Version of AgentLens, for `--version` and report metadata: the released version, or for a source build the
 /// placeholder of `Cargo.toml` with the commit (`0.0.0-dev+<commit>`, see `build_version.rs`).

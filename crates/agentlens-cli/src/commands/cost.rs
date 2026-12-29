@@ -1,9 +1,10 @@
+use jiff::tz::TimeZone;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use agentlens_core::adapter::{Registry, SessionFilter};
 use agentlens_core::analyzers::cost::{
-    CostReport, CostRow, Grouping, PricedAs, SessionCost, WhatIfReport,
+    CostReport, CostRow, Grouping, NO_DATE, PricedAs, SessionCost, Undated, WhatIfReport,
 };
 use agentlens_core::analyzers::cost_without::{self, WithoutReport};
 use agentlens_core::env::Env;
@@ -50,6 +51,23 @@ fn print_priced_as(models: &BTreeMap<String, PricedAs>) {
     println!("Priced as another version: {}.", list.join(", "));
 }
 
+/// Where the requests without a timestamp went, if there are any.
+fn print_undated(u: &Undated) {
+    if u.requests_dated_by_session > 0 {
+        println!(
+            "Requests without a timestamp, counted on the day of their session: {}.",
+            output::number(u.requests_dated_by_session)
+        );
+    }
+    if u.requests_without_date > 0 {
+        println!(
+            "Requests of sessions without any time, in the `{NO_DATE}` row: {} (sessions: {}).",
+            output::number(u.requests_without_date),
+            output::number(u.sessions_without_time)
+        );
+    }
+}
+
 /// `$1.50`, `~$1.50` for computed values, `$1.50 + ~$2.00` for a mix, marked where a price of
 /// another version was used.
 fn money(r: &CostRow) -> String {
@@ -75,7 +93,7 @@ fn per_result(v: Option<f64>, estimated: bool) -> String {
     }
 }
 
-/// The four outcome cells of a row of a grouping other than by model.
+/// The four outcome cells of a row of a grouping other than by model or day.
 fn outcome_cells(r: &CostRow) -> Vec<String> {
     let measured = r.outcome_measured == Some(true);
     let estimated = r.outcome_estimated();
@@ -95,6 +113,9 @@ fn share(r: &CostRow, total: f64) -> String {
 }
 
 pub struct Params<'a> {
+    /// The zone the days of `--by day` are counted in and the start times of the session table are
+    /// shown in.
+    pub tz: &'a TimeZone,
     pub price_file: Option<&'a Path>,
     pub by: CostBy,
     pub what_if: Option<&'a str>,
@@ -225,13 +246,23 @@ fn duration(ms: Option<u64>) -> String {
     }
 }
 
-fn session_table(r: &CostReport, top: usize, display: output::Display) {
+/// `cell` of a session-level figure, `n/a` when the session does not end in the period.
+fn whole_session(s: &SessionCost, cell: String) -> String {
+    if s.ended_in_period {
+        cell
+    } else {
+        "n/a".into()
+    }
+}
+
+fn session_table(r: &CostReport, top: usize, tz: &TimeZone, display: output::Display) {
     let shown = if top == 0 {
         r.sessions.len()
     } else {
         top.min(r.sessions.len())
     };
     let with_credits = r.sessions.iter().any(|s| s.ai_credits > 0.0);
+    let with_unended = r.sessions.iter().any(|s| !s.ended_in_period);
     let rows: Vec<Vec<String>> = r
         .sessions
         .iter()
@@ -245,14 +276,18 @@ fn session_table(r: &CostReport, top: usize, display: output::Display) {
                     .map(|p| p.display().to_string())
                     .unwrap_or_else(|| "n/a".into()),
                 s.started_at
-                    .map(|t| t.strftime("%Y-%m-%d %H:%M").to_string())
+                    .map(|t| {
+                        t.to_zoned(tz.clone())
+                            .strftime("%Y-%m-%d %H:%M")
+                            .to_string()
+                    })
                     .unwrap_or_else(|| "n/a".into()),
                 s.issue.clone().unwrap_or_default(),
                 s.models.join(", "),
-                duration(s.duration_ms),
+                whole_session(s, duration(s.duration_ms)),
                 output::number(s.requests),
                 output::number(s.main_requests),
-                display.count(s.peak_context),
+                whole_session(s, display.count(s.peak_context)),
                 display.count(s.input),
                 display.count(s.cache_read),
                 display.count(s.cache_write),
@@ -265,10 +300,18 @@ fn session_table(r: &CostReport, top: usize, display: output::Display) {
             if with_credits {
                 row.push(credits(s.ai_credits));
             }
-            row.push(output::bound(s.commits, s.outcome_measured));
-            row.push(output::bound(s.pull_requests, s.outcome_measured));
-            row.push(per_result(s.usd_per_commit, s.outcome_estimated()));
-            row.push(per_result(s.usd_per_pull_request, s.outcome_estimated()));
+            let estimated = s.outcome_estimated();
+            for cell in [
+                output::bound(s.commits, s.outcome_measured),
+                output::bound(s.pull_requests, s.outcome_measured),
+                per_result(s.usd_per_commit, estimated),
+                per_result(s.usd_per_pull_request, estimated),
+            ] {
+                row.push(whole_session(s, cell));
+            }
+            if with_unended {
+                row.push(if s.ended_in_period { "yes" } else { "no" }.into());
+            }
             row
         })
         .collect();
@@ -294,6 +337,9 @@ fn session_table(r: &CostReport, top: usize, display: output::Display) {
         header.push("AI credits");
     }
     header.extend(["commits", "pull requests", "per commit", "per pull request"]);
+    if with_unended {
+        header.push("ended in period");
+    }
     println!("{}", output::table(&header, rows, 6));
     if shown < r.sessions.len() {
         println!(
@@ -302,10 +348,15 @@ fn session_table(r: &CostReport, top: usize, display: output::Display) {
         );
     }
     println!(
-        "Total {} over {} sessions. Cost without `~` was reported by the client; `~` was computed from the price table (ADR 0002). `n/a` means the cost is unknown, not zero. Commits and pull requests are what the session delivered; `~` means they were read from its `git commit` and `gh pr create` tool calls, so at least that many. The cost per commit and per pull request is the cost of the session divided by the count; `n/a` without a commit or without a price.",
+        "Total {} over {} sessions. Cost without `~` was reported by the client; `~` was computed from the price table (ADR 0002). `n/a` means the cost is unknown, not zero. Commits and pull requests are what the session delivered; `~` means they were read from its `git commit` and `gh pr create` tool calls, so at least that many. The cost per commit and per pull request is the cost of the whole session divided by the count; `n/a` without a commit or without a price.",
         money(&r.total),
         r.sessions.len()
     );
+    if with_unended {
+        println!(
+            "Requests, tokens and cost are those of the period. A session that did not end in the period (`no` in the last column) has no duration, peak context, commits and pull requests here: they belong to the period in which it ends."
+        );
+    }
     print_priced_as(&r.priced_as_models);
     if !r.unpriced_models.is_empty() {
         let list: Vec<String> = r
@@ -351,6 +402,7 @@ pub fn run(
         what_if,
         without,
         top,
+        tz,
     } = params;
     let (group, label) = match by {
         CostBy::Model => (Grouping::Model, "model"),
@@ -358,6 +410,7 @@ pub fn run(
         CostBy::Branch => (Grouping::Branch, "branch"),
         CostBy::Issue => (Grouping::Issue, "issue"),
         CostBy::Session => (Grouping::Session, "session"),
+        CostBy::Day => (Grouping::Day, "day"),
     };
     let table = prices::load(env, price_file).map_err(|e| anyhow!("cannot load prices: {e}"))?;
     if let Some(model) = what_if
@@ -367,7 +420,7 @@ pub fn run(
     }
     let without = cost_without::parse_items(without).map_err(|e| anyhow!(e))?;
     let run = cost_run(
-        registry, env, filter, only, roles, &table, group, what_if, &without,
+        registry, env, filter, only, roles, &table, group, what_if, &without, tz,
     );
     let r = &run.report;
 
@@ -395,7 +448,7 @@ pub fn run(
         }
         Format::Csv => print!("{}", export::csv::cost(&r.rows, label)?),
         Format::Table if group == Grouping::Session => {
-            session_table(r, top, display);
+            session_table(r, top, tz, display);
             if let Some(w) = &run.what_if {
                 println!("\nWhat if everything ran on {}?", w.target);
                 println!("{}", output::table(&WHAT_IF_HEADER, what_if_table(w, r), 1));
@@ -405,8 +458,8 @@ pub fn run(
         Format::Table => {
             let total = r.total.total_usd();
             let with_credits = r.total.ai_credits > 0.0;
-            // A session delivers once however many models it used: no outcome by model.
-            let with_outcome = group != Grouping::Model;
+            // A session delivers once however many models it used or days it ran: no outcome.
+            let with_outcome = !matches!(group, Grouping::Model | Grouping::Day);
             let cells = |x: &CostRow, key: String, share: String| {
                 let mut cells = vec![
                     key,
@@ -456,13 +509,16 @@ pub fn run(
             );
             if with_outcome {
                 println!(
-                    "Commits and pull requests are what the sessions delivered; `~` means a part was read from `git commit` and `gh pr create` tool calls (at least that many) or the cost is estimated. `n/a` means unknown, not zero: no commit, no price, or a source that does not record them."
+                    "Commits and pull requests are what the sessions that ended in the period delivered, and the cost per result is the whole cost of these sessions divided by the count; `~` means a part was read from `git commit` and `gh pr create` tool calls (at least that many) or the cost is estimated. `n/a` means unknown, not zero: no commit, no price, no session that ended in the period, or a source that does not record them."
                 );
                 if r.rows.iter().chain([&r.total]).any(|x| x.outcome_partial) {
                     println!(
                         "The counts leave out sessions of sources without commit data (VS Code Copilot, OpenTelemetry)."
                     );
                 }
+            }
+            if let Some(u) = &r.undated {
+                print_undated(u);
             }
             print_priced_as(&r.priced_as_models);
             if !r.unpriced_models.is_empty() {

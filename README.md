@@ -25,8 +25,11 @@ The guide is a website at <https://gravionlabs.github.io/agentlens/> (with the a
 | [Measured and estimated](docs/guide/measured-and-estimated.md) | how to read a number                                                       |
 | [The analyses](docs/guide/analyses.md)                        | skills, advice, tips, context, unused, flow, cost, efficiency, compare, trend, resources, timeline |
 | [Reports and export](docs/guide/reports-and-export.md)        | JSON, CSV, the offline HTML report                                         |
+| [Budgets](docs/guide/budgets.md)                              | what a day, a week or a month may cost, and a script that stops there      |
+| [The current session](docs/guide/live.md)                     | `agentlens status`: one line for a status line or a prompt                 |
 | [The desktop application](docs/guide/application.md)          | views, filters, export, updates                                            |
 | [The MCP server](docs/guide/mcp-server.md)                    | tools, and `agentlens mcp-setup` to register it in your agent              |
+| [The Raycast extension](docs/guide/raycast.md)                | the cost in the menu bar, sessions by cost, skill usage (local import)     |
 | [Exact token counts](docs/guide/exact-tokens.md)              | the opt-in `--exact` mode                                                  |
 | [Glossary](docs/guide/glossary.md)                            | overhead, baseline, carry and the other terms                              |
 
@@ -46,11 +49,13 @@ agentlens skills --since 30d         # skill usage and token cost
 agentlens unused --days 30           # installed skills, agents and MCP servers nobody used
 agentlens cost --since 30d           # cost per model, measured vs. computed
 agentlens resources --since 30d      # peak memory and CPU time, from poimen
+agentlens budget --check             # exit status 3 when a budget is exceeded
+agentlens status                     # one line: cost, tokens and context of the current session
 agentlens report --html report.html  # one self-contained page that works offline
 agentlens mcp-setup                  # how to register the MCP server in your agent
 ```
 
-Every command takes `--since`, `--until` (closes the period, for example `--since 2026-10-01 --until 2026-11-01`), `--source`, `--project`, `--session <ID>` (one session) and `--format table|json|csv`; `agentlens --help` lists them all.
+Every command takes `--since`, `--until` (closes the period, for example `--since 2026-10-01 --until 2026-11-01`), `--tz <NAME>` (time zone of dates and days, default the system's), `--source`, `--project`, `--session <ID>` (one session) and `--format table|json|csv`; `agentlens --help` lists them all (`budget` ignores all of these filters but `--tz`: the budgets define the window and the selection; [`status`](docs/guide/live.md) is about one session of now).
 
 ## Layout
 
@@ -75,7 +80,7 @@ pnpm docs:dev                                               # the documentation 
 pnpm screenshots                                            # the pictures of the README and the site
 ```
 
-See [AGENTS.md](AGENTS.md) for the working conventions, and [ROADMAP.md](ROADMAP.md) for the order of work and the releases.
+See [AGENTS.md](AGENTS.md) for the working conventions, and the [milestones](https://github.com/GravionLabs/agentlens/milestones) for the order of work and the releases.
 
 ## License
 

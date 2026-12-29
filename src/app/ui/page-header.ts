@@ -60,6 +60,8 @@ export class PageHeader {
   readonly exportView = input<string>();
   readonly exportFormats = input<ExportFormat[]>(["json"]);
   readonly exportOptions = input<Record<string, unknown>>();
+  /** What the header says instead of the period of the filter bar, for a view it does not apply to. */
+  readonly period = input<string>();
   protected readonly filters = inject(FiltersService);
   protected readonly open = signal(false);
 }

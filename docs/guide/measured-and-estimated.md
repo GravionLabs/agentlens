@@ -12,7 +12,7 @@ Every token or cost value in AgentLens is either **measured** or **estimated**, 
 ## What is estimated, and how
 
 - **The size of text** (a skill, an instruction file, a tool definition) is not reported by any client in isolation. AgentLens estimates it as characters divided by four. [ADR 0001](../adr/0001-token-estimation.md) explains the choice. With [`--exact`](exact-tokens.md) the text of skills is counted by the Anthropic API instead.
-- **Cost the client did not report** is computed from a bundled price table and marked `~`. The table only contains prices checked against the vendor's list, with source and date ([ADR 0002](../adr/0002-price-source.md)); a model without a price is listed as unpriced, never guessed. A new version of a known family takes the family price, and the cost says so ([priced as another version](analyses.md#cost)).
+- **Cost the client did not report** is computed from a bundled price table and marked `~`. The table only contains prices checked against the vendor's list, with source and date ([ADR 0002](../adr/0002-price-source.md)); the bundled prices were last checked on 2026-12-28, and a model the list no longer names (Claude Haiku 3.5) keeps its last published price; a model without a price is listed as unpriced, never guessed. A new version of a known family takes the family price, and the cost says so ([priced as another version](analyses.md#cost)).
 - **Overhead** is a size times a number of requests, so it is an estimate whenever the size is.
 
 ## What is measured

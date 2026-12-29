@@ -27,7 +27,9 @@ impl TempHome {
 
     /// Writes `contents` to `rel` (relative to home), creating parent directories.
     pub fn write(&self, rel: &str, contents: impl AsRef<[u8]>) -> PathBuf {
-        let path = self.dir.path().join(rel);
+        // With the separator of the platform, as the adapters report a path.
+        let mut path = self.dir.path().to_path_buf();
+        path.extend(rel.split('/'));
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(&path, contents).unwrap();
         path
@@ -42,6 +44,16 @@ impl TempHome {
             rel,
             fs::read(&src).unwrap_or_else(|e| panic!("read fixture {}: {e}", src.display())),
         )
+    }
+
+    /// Sets the modification time of the file at `path` to the RFC 3339 instant `at`.
+    pub fn set_modified(&self, path: &Path, at: &str) {
+        let at: jiff::Timestamp = at.parse().expect("an instant");
+        fs::File::options()
+            .write(true)
+            .open(path)
+            .and_then(|f| f.set_modified(at.into()))
+            .expect("set the modification time");
     }
 
     pub fn env(&self) -> Env {

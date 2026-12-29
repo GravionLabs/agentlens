@@ -1,0 +1,55 @@
+@if (failure(); as message) {
+  <hx-message severity="error">
+    {{ message }}
+    <button hx-button type="button" variant="text" class="retry" (click)="res.reload()">
+      Try again
+    </button>
+  </hx-message>
+} @else if (budgets().length > 0) {
+  <section aria-labelledby="budgets-title">
+    <h3 id="budgets-title"><app-term id="budget">Budgets</app-term></h3>
+    <p class="muted">
+      The period, sources, project and roles of the filter bar do not apply to budgets.
+    </p>
+    <app-status [warnings]="warnings()" [errors]="errors()" />
+    <ul>
+      @for (b of budgets(); track $index) {
+        <li class="card">
+          <p class="name">
+            <strong>{{ b.name }}</strong>
+            @if (b.tag; as tag) {
+              <hx-tag [severity]="tag.severity" [value]="tag.text" />
+            }
+          </p>
+          <p class="muted">{{ b.window }}</p>
+          <p class="cost">
+            @for (part of b.cost; track $index; let first = $first) {
+              @if (!first) {
+                +
+              }
+              <span [class.est]="part.estimated">{{ part.text }}</span>
+            }
+            of {{ b.amount }}
+          </p>
+          @if (b.bar !== null) {
+            <hx-progress-bar
+              [value]="b.bar"
+              [showValue]="false"
+              [ariaLabel]="'Share used of the budget ' + b.name"
+            />
+          }
+          <p class="share">
+            Used: <span [class.est]="b.share.estimated">{{ b.share.text }}</span>
+          </p>
+          <p class="projection">
+            Projected at the end:
+            <span [class.est]="b.projection.estimated">{{ b.projection.text }}</span>
+          </p>
+          @for (note of b.notes; track note) {
+            <p class="muted">{{ note }}</p>
+          }
+        </li>
+      }
+    </ul>
+  </section>
+}

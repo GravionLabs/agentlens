@@ -157,7 +157,8 @@ pub(super) fn quality_split(s: &SkillStats, signals: &[QualitySignal]) -> Split 
     if wasted > 0 && s.invocations > 0 {
         let uses = f64::from(s.invocations);
         let load = s.load.count as f64 / uses * wasted as f64;
-        let carry = s.carry.tokens.count as f64 / uses * wasted as f64;
+        // The carry is that of all loads in the context, also of those before the period.
+        let carry = s.carry.tokens.count as f64 / s.loads_in_context() as f64 * wasted as f64;
         let carried = s.carry.cache_read_tokens + s.carry.uncached_tokens;
         let read_share = if carried > 0 {
             s.carry.cache_read_tokens as f64 / carried as f64
@@ -510,5 +511,22 @@ mod tests {
             .map(|i| i.name.as_str())
             .collect();
         assert_eq!(names, ["c", "a", "b"]);
+    }
+
+    #[test]
+    fn the_carry_of_a_wasted_load_is_averaged_over_all_loads_in_the_context() {
+        // 1 of 2 loads of the period is wasted; 2 earlier loads are part of the carry.
+        let mut s = skill("s", true, 2, 0, (0, 0));
+        s.load = Tokens::measured(2_000);
+        s.quality.repeat_loads = 1;
+        s.earlier_loads.count = 2;
+        s.carry = CarryCost {
+            requests: 40,
+            tokens: Tokens::estimated(40_000),
+            cache_read_tokens: 40_000,
+            uncached_tokens: 0,
+        };
+        let split = quality_split(&s, &quality_signals(&s));
+        assert_eq!((split.cache_write, split.cache_read), (1_000.0, 10_000.0));
     }
 }

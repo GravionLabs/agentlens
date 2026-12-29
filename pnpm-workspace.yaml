@@ -5,9 +5,7 @@ allowBuilds:
   msgpackr-extract: true
 # 7 days, in minutes: a younger release reaches neither the lockfile nor an install (GravionLabs/ci#239).
 minimumReleaseAge: 10080
+# Every version of the Helix packages is exempt, as in the preset github>GravionLabs/ci (its
+# minimumReleaseAge: null rule for @gravionlabs/helix-*); the two exemptions must match. Other scopes keep the 7 days.
 minimumReleaseAgeExclude:
-  - "@gravionlabs/helix-app@23.17.0"
-  - "@gravionlabs/helix-tauri@23.17.0"
-  - "@gravionlabs/helix-ui@23.17.0"
-  - "@gravionlabs/helix-lint@23.17.0"
-  - "@gravionlabs/helix-starlight@23.6.2"
+  - "@gravionlabs/helix-*"

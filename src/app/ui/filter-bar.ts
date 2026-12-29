@@ -16,6 +16,7 @@ import {
   HxSwitch,
 } from "@gravionlabs/helix-ui";
 import { CUSTOM, FiltersService, LAST_UNITS, PERIODS } from "../core/filters.service";
+import { fromPicker, toPicker } from "../core/format";
 import { Ipc } from "../core/ipc";
 import { SOURCES, type Answer, type EfficiencyReport, type SourceId } from "../core/types";
 
@@ -132,7 +133,11 @@ export class FilterBar {
     (p) => {
       const n = Number.parseInt(p.value, 10);
       const ms = n * (p.value.endsWith("h") ? 3_600_000 : 86_400_000);
-      return { label: p.label, from: () => new Date(Date.now() - ms), to: () => new Date() };
+      return {
+        label: p.label,
+        from: () => toPicker(new Date(Date.now() - ms)),
+        to: () => toPicker(new Date()),
+      };
     },
   );
 
@@ -146,7 +151,9 @@ export class FilterBar {
   protected readonly lastValue = computed(() => String(this.draftLast()));
   protected readonly rangeValue = computed<HxDateTimeRangeValue>(() => {
     const r = this.filters.range();
-    return r ? { from: new Date(r.from), to: new Date(r.to) } : { from: null, to: null };
+    return r
+      ? { from: toPicker(new Date(r.from)), to: toPicker(new Date(r.to)) }
+      : { from: null, to: null };
   });
   protected readonly sources = SOURCES;
   private readonly ipc = inject(Ipc);
@@ -203,7 +210,9 @@ export class FilterBar {
     this.lastError.set(null);
     // The picker reports an empty side while the user is still choosing; that is not an error yet.
     if (!value.from && !value.to) return;
-    this.rangeError.set(this.filters.setRange(value.from, value.to));
+    const from = value.from && fromPicker(value.from);
+    const to = value.to && fromPicker(value.to);
+    this.rangeError.set(this.filters.setRange(from, to));
   }
 
   protected setSources(ids: SourceId[]): void {

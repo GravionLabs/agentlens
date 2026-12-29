@@ -36,9 +36,18 @@ fn handle(ctx: &Context, command: &str, args: &Value) -> Result<String, String> 
     };
     match command {
         "refresh" => json(api::refresh(ctx)),
+        "time_zones" => serde_json::to_string(&api::time_zones()).map_err(|e| e.to_string()),
         "overview" => json(api::overview(ctx, &filters)),
         "skills" => json(api::skills(ctx, &filters)),
         "context" => json(api::context(ctx, &filters)),
+        "live" => {
+            let minutes = args
+                .get("minutes")
+                .and_then(Value::as_u64)
+                .and_then(|m| u32::try_from(m).ok())
+                .ok_or("`minutes` must be a number")?;
+            json(api::live(ctx, &filters, minutes))
+        }
         "unused" => json(api::unused(ctx, &filters)),
         "flow" => json(api::flow(ctx, &filters)),
         "cost" => {
@@ -64,6 +73,7 @@ fn handle(ctx: &Context, command: &str, args: &Value) -> Result<String, String> 
                 &without,
             ))
         }
+        "budget" => json(api::budget(ctx, filters.tz.as_deref())),
         "efficiency" => json(api::efficiency(ctx, &filters, &text("by"))),
         "compare" => json(api::compare(ctx, &filters)),
         "resources" => json(api::resources(ctx, &filters, &text("by"), DEFAULT_TOP)),

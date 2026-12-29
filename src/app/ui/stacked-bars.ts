@@ -43,6 +43,8 @@ export interface BarRow {
 export class StackedBars {
   readonly rows = input.required<BarRow[]>();
   readonly label = input("Bar chart");
+  /** How the value of a segment reads in its tooltip. */
+  readonly format = input<(value: number) => string>(compact);
 
   protected readonly width = 1000;
   protected readonly left = 190;
@@ -57,7 +59,9 @@ export class StackedBars {
   ]);
 
   protected readonly bars = computed(() => {
-    const max = Math.max(1, ...this.rows().map((r) => r.segments.reduce((a, s) => a + s.value, 0)));
+    // The longest bar fills the plot, also when every value is below 1 (cents of a dollar).
+    const max =
+      Math.max(0, ...this.rows().map((r) => r.segments.reduce((a, s) => a + s.value, 0))) || 1;
     return this.rows().map((r) => {
       let x = this.left;
       const segs = r.segments.map((s) => {
@@ -76,9 +80,5 @@ export class StackedBars {
 
   protected clip(s: string): string {
     return s.length > 26 ? s.slice(0, 25) + "…" : s;
-  }
-
-  protected fmt(n: number): string {
-    return compact(n);
   }
 }

@@ -68,6 +68,7 @@ fn keys(v: &Value) -> Vec<&str> {
 fn claude() -> Filters {
     Filters {
         sources: vec!["claude-code".into()],
+        tz: Some("UTC".into()),
         ..Filters::default()
     }
 }
@@ -95,6 +96,7 @@ fn filters_restrict_sources_and_report_bad_input_readably() {
         &ctx,
         &Filters {
             since: Some("soon".into()),
+            tz: Some("UTC".into()),
             ..Filters::default()
         },
     )
@@ -104,6 +106,7 @@ fn filters_restrict_sources_and_report_bad_input_readably() {
         &ctx,
         &Filters {
             sources: vec!["nope".into()],
+            tz: Some("UTC".into()),
             ..Filters::default()
         },
     )
@@ -114,6 +117,7 @@ fn filters_restrict_sources_and_report_bad_input_readably() {
         &ctx,
         &Filters {
             since: Some("1h".into()),
+            tz: Some("UTC".into()),
             ..Filters::default()
         },
     )
@@ -355,13 +359,41 @@ fn resources_group_as_asked_and_export_as_json_and_csv() {
     assert!(csv.contains("work/demo"), "{csv}");
 }
 
+/// The home of [`setup`] with budgets: a month that the Claude Code session exceeds and a week of
+/// Copilot CLI without a request.
+fn budget_setup() -> (TempDir, Context) {
+    let (dir, ctx) = setup();
+    let budgets = agentlens_core::budgets::user_file(&ctx.env);
+    fs::create_dir_all(budgets.parent().unwrap()).unwrap();
+    fs::write(
+        budgets,
+        r#"{"budgets":[
+            {"name":"all agents","amount_usd":0.001,"per":"month"},
+            {"amount_usd":25,"per":"week","source":"copilot-cli"}
+        ]}"#,
+    )
+    .unwrap();
+    (dir, ctx)
+}
+
+fn budget_sample() -> String {
+    let (_dir, ctx) = budget_setup();
+    // Inside the month of the Claude Code fixture.
+    let now = "2026-10-15T00:00:00Z".parse().unwrap();
+    serde_json::to_string_pretty(&api::budget_at(&ctx, Some("UTC"), now).unwrap()).unwrap()
+}
+
 /// The JSON the frontend receives is a contract: the TypeScript types mirror it
 /// and its unit tests read these samples. Run with `UPDATE_SAMPLES=1` to rewrite them.
 #[test]
 fn json_samples_for_the_frontend_are_up_to_date() {
     let (dir, ctx) = setup();
     let (_tree_dir, tree_ctx) = call_tree_setup();
-    let all = Filters::default();
+    // The samples hold days: the zone of the machine must not change them.
+    let all = Filters {
+        tz: Some("UTC".into()),
+        ..Filters::default()
+    };
     let (resource_dir, resource_ctx) = resources_setup();
     let samples: Vec<(&str, String)> = vec![
         (
@@ -394,6 +426,7 @@ fn json_samples_for_the_frontend_are_up_to_date() {
                     &Filters {
                         since: Some("2026-09-13".into()),
                         until: Some("2026-10-13".into()),
+                        tz: Some("UTC".into()),
                         ..Filters::default()
                     },
                 )
@@ -416,6 +449,15 @@ fn json_samples_for_the_frontend_are_up_to_date() {
                     &["skill:demo".to_owned()],
                 )
                 .unwrap(),
+            )
+            .unwrap(),
+        ),
+        ("budget", budget_sample()),
+        (
+            "live",
+            serde_json::to_string_pretty(
+                // Five minutes after the last event of the Claude Code fixture.
+                &api::live_at(&ctx, &all, 15, "2026-10-02T09:05:00Z".parse().unwrap()).unwrap(),
             )
             .unwrap(),
         ),
@@ -461,6 +503,7 @@ fn json_samples_for_the_frontend_are_up_to_date() {
                     &Filters {
                         since: Some("2026-10-01".into()),
                         until: Some("2026-10-15".into()),
+                        tz: Some("UTC".into()),
                         ..Filters::default()
                     },
                     Some((
@@ -527,7 +570,7 @@ fn exports_are_the_json_the_cli_prints_and_the_report_file() {
     assert!(!html.content.contains("__REPORT_DATA__"));
     assert!(html.suggested_name.starts_with("agentlens-report-"));
     assert_eq!(
-        api::export_file_name("skills", "html")[..17],
+        api::export_file_name("skills", "html", Some("UTC"))[..17],
         html.suggested_name[..17]
     );
 

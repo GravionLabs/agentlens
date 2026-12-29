@@ -200,7 +200,8 @@ description: "A change here changes the CLI JSON, the MCP results and the applic
           "pull_requests": 0,
           "outcome_measured": false,
           "usd_per_commit": null,
-          "usd_per_pull_request": null
+          "usd_per_pull_request": null,
+          "ended_in_period": true
         },
         {
           "source": "claude-code",
@@ -229,7 +230,8 @@ description: "A change here changes the CLI JSON, the MCP results and the applic
           "pull_requests": 0,
           "outcome_measured": false,
           "usd_per_commit": null,
-          "usd_per_pull_request": null
+          "usd_per_pull_request": null,
+          "ended_in_period": true
         },
         {
           "source": "claude-code",
@@ -258,7 +260,8 @@ description: "A change here changes the CLI JSON, the MCP results and the applic
           "pull_requests": 0,
           "outcome_measured": false,
           "usd_per_commit": null,
-          "usd_per_pull_request": null
+          "usd_per_pull_request": null,
+          "ended_in_period": true
         },
         {
           "source": "copilot-cli",
@@ -287,7 +290,8 @@ description: "A change here changes the CLI JSON, the MCP results and the applic
           "pull_requests": 0,
           "outcome_measured": false,
           "usd_per_commit": null,
-          "usd_per_pull_request": null
+          "usd_per_pull_request": null,
+          "ended_in_period": true
         },
         {
           "source": "claude-code",
@@ -316,7 +320,8 @@ description: "A change here changes the CLI JSON, the MCP results and the applic
           "pull_requests": 0,
           "outcome_measured": false,
           "usd_per_commit": null,
-          "usd_per_pull_request": null
+          "usd_per_pull_request": null,
+          "ended_in_period": true
         },
         {
           "source": "claude-code",
@@ -345,7 +350,8 @@ description: "A change here changes the CLI JSON, the MCP results and the applic
           "pull_requests": 0,
           "outcome_measured": false,
           "usd_per_commit": null,
-          "usd_per_pull_request": null
+          "usd_per_pull_request": null,
+          "ended_in_period": true
         },
         {
           "source": "claude-code",
@@ -374,7 +380,8 @@ description: "A change here changes the CLI JSON, the MCP results and the applic
           "pull_requests": 0,
           "outcome_measured": false,
           "usd_per_commit": null,
-          "usd_per_pull_request": null
+          "usd_per_pull_request": null,
+          "ended_in_period": true
         },
         {
           "source": "claude-code",
@@ -403,7 +410,8 @@ description: "A change here changes the CLI JSON, the MCP results and the applic
           "pull_requests": 0,
           "outcome_measured": false,
           "usd_per_commit": null,
-          "usd_per_pull_request": null
+          "usd_per_pull_request": null,
+          "ended_in_period": true
         },
         {
           "source": "claude-code",
@@ -432,7 +440,8 @@ description: "A change here changes the CLI JSON, the MCP results and the applic
           "pull_requests": 0,
           "outcome_measured": false,
           "usd_per_commit": null,
-          "usd_per_pull_request": null
+          "usd_per_pull_request": null,
+          "ended_in_period": true
         }
       ]
     },

@@ -85,20 +85,20 @@ fn hygiene_advice(sessions: &[SessionEvents]) -> AdviceReport {
         &r,
         &References::new(),
         &[],
-        &context_saving(sessions, &table),
+        &context_saving(sessions, &Period::default(), &table),
         &RetryLoopUse::default(),
         &ModelMixUse::default(),
-        &hygiene_saving(sessions, &table),
+        &hygiene_saving(sessions, &Period::default(), &table),
         &DelegationUse::default(),
         &NoOutcomeUse::default(),
         &CacheExpiryUse::default(),
         &StuckUse::default(),
-        &Pricing::from_sessions(sessions, &table),
+        &Pricing::from_sessions(sessions, &Period::default(), &table),
     )
 }
 
 fn flagged(sessions: &[SessionEvents]) -> Vec<String> {
-    hygiene_saving(sessions, &hygiene_prices())
+    hygiene_saving(sessions, &Period::default(), &hygiene_prices())
         .sessions
         .into_iter()
         .map(|h| h.session)
@@ -119,7 +119,7 @@ fn two_compactions_flag_a_session_and_one_does_not() {
         &[Req(10_000), Req(90_000), Compact, Req(20_000)],
     );
     assert_eq!(flagged(&[compacted("twice"), once]), ["twice"]);
-    let h = hygiene_saving(&[compacted("twice")], &hygiene_prices());
+    let h = hygiene_saving(&[compacted("twice")], &Period::default(), &hygiene_prices());
     let s = &h.sessions[0];
     assert_eq!(
         (s.requests, s.first_tokens, s.peak_tokens, s.compactions),
@@ -155,7 +155,11 @@ fn near_the_limit_without_a_compaction_is_flagged_and_with_one_it_is_not() {
         "claude-h1",
         &[Req(20_000), Req(100_000)],
     );
-    let h = hygiene_saving(&[near, near_compacted, far], &hygiene_prices());
+    let h = hygiene_saving(
+        &[near, near_compacted, far],
+        &Period::default(),
+        &hygiene_prices(),
+    );
     let ids: Vec<&str> = h.sessions.iter().map(|s| s.session.as_str()).collect();
     assert_eq!(ids, ["near"]);
     let s = &h.sessions[0];
@@ -238,7 +242,7 @@ fn proxied(id: &str, branch: &str, start: &str, end: &str) -> SessionEvents {
 }
 
 fn clears_of(sessions: &[SessionEvents]) -> Vec<(String, u64, bool)> {
-    hygiene_saving(sessions, &hygiene_prices())
+    hygiene_saving(sessions, &Period::default(), &hygiene_prices())
         .sessions
         .into_iter()
         .map(|h| (h.session, h.clears, h.clears_measured))
@@ -272,6 +276,7 @@ fn the_proxy_counts_a_session_that_starts_right_after_another_on_the_same_branch
             proxied("first", "feat/a", "10:00:00", "10:20:00"),
             proxied("same-branch", "feat/a", "10:20:30", "10:40:00"),
         ],
+        &Period::default(),
         &hygiene_prices(),
     );
     assert_eq!((h.fresh_measured, h.fresh_estimated), (0, 1));
@@ -299,7 +304,7 @@ fn the_proxy_is_not_applied_where_the_client_records_a_clear() {
             kind: EventKind::Clear,
         },
     );
-    let h = hygiene_saving(&[first, next], &hygiene_prices());
+    let h = hygiene_saving(&[first, next], &Period::default(), &hygiene_prices());
     let next = h.sessions.iter().find(|s| s.session == "next").unwrap();
     assert_eq!((next.clears, next.clears_measured), (1, true));
     assert_eq!((h.fresh_measured, h.fresh_estimated), (1, 0));
@@ -352,7 +357,7 @@ fn a_saving_below_five_percent_of_the_period_cost_is_no_finding() {
         }),
     });
     let sessions = [compacted("a"), compacted("b"), compacted("c"), big];
-    let h = hygiene_saving(&sessions, &hygiene_prices());
+    let h = hygiene_saving(&sessions, &Period::default(), &hygiene_prices());
     assert_eq!(h.sessions.len(), 3);
     assert!(h.period_usd > 20.0);
     assert!(find_none(
@@ -391,12 +396,12 @@ fn a_saving_below_five_percent_of_the_period_cost_is_no_finding() {
         &ContextSaving::default(),
         &RetryLoopUse::default(),
         &ModelMixUse::default(),
-        &hygiene_saving(&unpriced, &table),
+        &hygiene_saving(&unpriced, &Period::default(), &table),
         &DelegationUse::default(),
         &NoOutcomeUse::default(),
         &CacheExpiryUse::default(),
         &StuckUse::default(),
-        &Pricing::from_sessions(&unpriced, &table),
+        &Pricing::from_sessions(&unpriced, &Period::default(), &table),
     );
     assert!(
         find_none(&a, FindingKind::ContextHygiene),
@@ -433,11 +438,11 @@ fn context_size_leaves_out_the_requests_of_the_flagged_sessions() {
     );
     let sessions = [large("a"), large("b"), large("c"), calm.clone()];
     let table = hygiene_prices();
-    let hygiene = hygiene_saving(&sessions, &table);
+    let hygiene = hygiene_saving(&sessions, &Period::default(), &table);
     assert_eq!(flagged(&sessions), ["a", "b", "c"]);
-    let all = context_saving(&sessions, &table);
-    let only_calm = context_saving(std::slice::from_ref(&calm), &table);
-    let in_flagged = context_saving(&sessions[..3], &table);
+    let all = context_saving(&sessions, &Period::default(), &table);
+    let only_calm = context_saving(std::slice::from_ref(&calm), &Period::default(), &table);
+    let in_flagged = context_saving(&sessions[..3], &Period::default(), &table);
     assert_eq!(hygiene.overlap, in_flagged);
     assert_eq!(all.requests, only_calm.requests + in_flagged.requests);
 
@@ -456,7 +461,7 @@ fn context_size_leaves_out_the_requests_of_the_flagged_sessions() {
         &NoOutcomeUse::default(),
         &CacheExpiryUse::default(),
         &StuckUse::default(),
-        &Pricing::from_sessions(&sessions, &table),
+        &Pricing::from_sessions(&sessions, &Period::default(), &table),
     );
     let size = find(&a, FindingKind::ContextSize);
     let hyg = find(&a, FindingKind::ContextHygiene);
@@ -473,7 +478,8 @@ fn context_size_leaves_out_the_requests_of_the_flagged_sessions() {
         .collect();
     for se in &sessions {
         let in_hygiene = flagged_ids.contains(&se.session.id.as_str());
-        let in_size = !in_hygiene && context_saving(std::slice::from_ref(se), &table).requests > 0;
+        let in_size = !in_hygiene
+            && context_saving(std::slice::from_ref(se), &Period::default(), &table).requests > 0;
         assert!(in_hygiene != in_size, "{} is in one finding", se.session.id);
     }
     assert!(
@@ -490,20 +496,20 @@ fn context_size_leaves_out_the_requests_of_the_flagged_sessions() {
         &r,
         &References::new(),
         &[],
-        &context_saving(&two, &table),
+        &context_saving(&two, &Period::default(), &table),
         &RetryLoopUse::default(),
         &ModelMixUse::default(),
-        &hygiene_saving(&two, &table),
+        &hygiene_saving(&two, &Period::default(), &table),
         &DelegationUse::default(),
         &NoOutcomeUse::default(),
         &CacheExpiryUse::default(),
         &StuckUse::default(),
-        &Pricing::from_sessions(&two, &table),
+        &Pricing::from_sessions(&two, &Period::default(), &table),
     );
     assert!(find_none(&a, FindingKind::ContextHygiene));
     assert_eq!(
         find(&a, FindingKind::ContextSize).impact.saving.count,
-        context_saving(&two, &table).tokens()
+        context_saving(&two, &Period::default(), &table).tokens()
     );
 }
 
@@ -529,7 +535,11 @@ fn grown(id: &str, model: &str, requests: usize, early: u64, late: u64) -> Sessi
 fn strong_growth_without_a_compaction_lists_a_session_below_its_limit() {
     // 32,600 -> 116,000 (3.6 times) in 20 requests, never near the 200,000-token window.
     let g = grown("g", "claude-h1", 20, 32_600, 116_000);
-    let h = hygiene_saving(std::slice::from_ref(&g), &hygiene_prices());
+    let h = hygiene_saving(
+        std::slice::from_ref(&g),
+        &Period::default(),
+        &hygiene_prices(),
+    );
     assert_eq!(h.sessions.len(), 1);
     let s = &h.sessions[0];
     assert_eq!(s.growth, Some((32_600, 116_000)));
@@ -600,7 +610,7 @@ fn a_compaction_keeps_a_grown_session_out_of_the_growth_criterion() {
             kind: EventKind::Compaction,
         },
     );
-    let h = hygiene_saving(&[events], &hygiene_prices());
+    let h = hygiene_saving(&[events], &Period::default(), &hygiene_prices());
     assert_eq!(h.sessions.len(), 1);
     assert_eq!(h.sessions[0].growth, None);
 }
@@ -608,7 +618,7 @@ fn a_compaction_keeps_a_grown_session_out_of_the_growth_criterion() {
 #[test]
 fn a_session_near_the_limit_that_also_grew_is_listed_once() {
     let both = grown("both", "claude-h1", 20, 20_000, 190_000);
-    let h = hygiene_saving(&[both], &hygiene_prices());
+    let h = hygiene_saving(&[both], &Period::default(), &hygiene_prices());
     assert_eq!(h.sessions.len(), 1);
     assert!(h.sessions[0].near_limit);
     assert_eq!(h.sessions[0].growth, Some((20_000, 190_000)));
@@ -621,9 +631,9 @@ fn context_size_leaves_out_the_requests_of_the_growth_sessions() {
     let g = |id: &str| grown(id, "claude-h1-unknown", 20, 50_000, 300_000);
     let sessions = [g("a"), g("b"), g("c")];
     let table = hygiene_prices();
-    let hygiene = hygiene_saving(&sessions, &table);
+    let hygiene = hygiene_saving(&sessions, &Period::default(), &table);
     assert_eq!(flagged(&sessions), ["a", "b", "c"]);
-    let all = context_saving(&sessions, &table);
+    let all = context_saving(&sessions, &Period::default(), &table);
     assert!(all.requests > 0);
     assert_eq!(hygiene.overlap, all);
     let mut r = report(vec![]);
@@ -640,11 +650,39 @@ fn context_size_leaves_out_the_requests_of_the_growth_sessions() {
         &NoOutcomeUse::default(),
         &CacheExpiryUse::default(),
         &StuckUse::default(),
-        &Pricing::from_sessions(&sessions, &table),
+        &Pricing::from_sessions(&sessions, &Period::default(), &table),
     );
     assert!(!find_none(&a, FindingKind::ContextHygiene));
     assert!(
         find_none(&a, FindingKind::ContextSize),
         "every request of the growth sessions moved to Context hygiene"
     );
+}
+
+#[test]
+fn a_session_is_judged_whole_and_saves_on_the_requests_of_the_period() {
+    use crate::analyzers::advice::test_support::{before_event, by_the_minute, from_event};
+    let se = by_the_minute(compacted("twice"));
+    let of = |p: Period| {
+        let h = hygiene_saving(
+            &p.up_to_end(std::slice::from_ref(&se)),
+            &p,
+            &hygiene_prices(),
+        );
+        let rows: Vec<_> = h
+            .sessions
+            .iter()
+            .map(|s| (s.requests, s.compactions, s.first_tokens, s.saved))
+            .collect();
+        (rows, h.saving.tokens(), h.period_usd)
+    };
+    // Of the five requests, 60,000 and 30,000 lie in the period: 50,000 + 20,000 above the first
+    // request of 10,000. They cost 90,000 × $0.10 per million.
+    let (rows, saved, usd) = of(from_event(4));
+    assert_eq!((rows, saved), (vec![(5, 2, 10_000, 70_000)], 70_000));
+    assert!((usd - 0.009).abs() < 1e-12, "{usd}");
+    // It goes on after the period: not judged there, its requests are still in the cost.
+    let (rows, saved, usd) = of(before_event(6));
+    assert_eq!((rows, saved), (vec![], 0));
+    assert!((usd - 0.014).abs() < 1e-12, "{usd}");
 }

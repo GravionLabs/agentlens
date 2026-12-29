@@ -1,5 +1,6 @@
 //! The adapter interface: one implementation per session data source.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::path::PathBuf;
 
@@ -49,13 +50,96 @@ impl Detection {
     }
 }
 
+/// The instants a selection covers: `[since, until)`, a missing bound is open (ADR 0014).
+///
+/// An analysis asks it whether an event counts and whether a session ends in the period; it never
+/// compares a timestamp with the bounds itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Period {
+    pub since: Option<Timestamp>,
+    pub until: Option<Timestamp>,
+}
+
+impl Period {
+    pub(crate) fn contains(&self, at: Timestamp) -> bool {
+        self.since.is_none_or(|since| at >= since) && self.until.is_none_or(|until| at < until)
+    }
+
+    /// `true` if the session ends in the period: its end, or its start if it has no end. A session
+    /// without any time ends in every period.
+    pub fn ends_in(&self, session: &Session) -> bool {
+        end_of(session).is_none_or(|end| self.contains(end))
+    }
+
+    /// `true` if the event counts: its own time lies in the period. An event without a time counts
+    /// if its session ends in the period.
+    pub fn counts(&self, session: &Session, event: &Event) -> bool {
+        event
+            .at
+            .or_else(|| end_of(session))
+            .is_none_or(|at| self.contains(at))
+    }
+
+    /// `true` if the session has an event that counts, or ends in the period: a recorded end can be
+    /// later than the last event.
+    pub fn selects(&self, se: &SessionEvents) -> bool {
+        self.ends_in(&se.session) || se.events.iter().any(|e| self.counts(&se.session, e))
+    }
+
+    /// `true` if the session is part of a session count: it has an event that counts. Without a bound
+    /// every session is, also one without events.
+    pub fn has_counted(&self, se: &SessionEvents) -> bool {
+        (self.since.is_none() && self.until.is_none())
+            || se.events.iter().any(|e| self.counts(&se.session, e))
+    }
+
+    /// `true` if the session has a request that counts. The windows of a trend count these sessions.
+    pub fn has_request(&self, se: &SessionEvents) -> bool {
+        se.events
+            .iter()
+            .any(|e| matches!(e.kind, EventKind::Usage(_)) && self.counts(&se.session, e))
+    }
+
+    /// `true` if the event lies before `until`: it is counted or context. Nothing later is read.
+    pub fn reads(&self, session: &Session, event: &Event) -> bool {
+        let before_end = Period {
+            since: None,
+            until: self.until,
+        };
+        before_end.counts(session, event)
+    }
+
+    /// The sessions without their events at or after `until`, for an analysis whose figures depend on
+    /// earlier and later events. Events before `since` stay: they are context, but do not count.
+    pub fn up_to_end<'a>(&self, sessions: &'a [SessionEvents]) -> Cow<'a, [SessionEvents]> {
+        if self.until.is_none() {
+            return Cow::Borrowed(sessions);
+        }
+        let cut = |se: &SessionEvents| SessionEvents {
+            session: se.session.clone(),
+            events: se
+                .events
+                .iter()
+                .filter(|e| self.reads(&se.session, e))
+                .cloned()
+                .collect(),
+            warnings: se.warnings.clone(),
+        };
+        Cow::Owned(sessions.iter().map(cut).collect())
+    }
+}
+
+/// The instant a session ends: its recorded end, or its start if it has none.
+fn end_of(session: &Session) -> Option<Timestamp> {
+    session.ended_at.or(session.started_at)
+}
+
 /// Restricts which sessions are read.
 #[derive(Debug, Clone, Default)]
 pub struct SessionFilter {
-    /// Only sessions that were active at or after this instant.
+    /// The start of the period (inclusive).
     pub since: Option<Timestamp>,
-    /// Only sessions that were last active before this instant (exclusive), so
-    /// the period is `[since, until)`.
+    /// The end of the period (exclusive), so the period is `[since, until)`.
     pub until: Option<Timestamp>,
     /// Only sessions whose project directory is this directory or inside it.
     pub project: Option<PathBuf>,
@@ -65,22 +149,23 @@ pub struct SessionFilter {
 }
 
 impl SessionFilter {
-    /// `true` if the session passes the filter. Sessions without the needed
-    /// metadata pass, so that missing data does not hide them.
-    ///
-    /// A session counts at its end (its start if it has no end): it passes when
-    /// that instant is at or after `since` and before `until`.
-    pub fn matches(&self, session: &Session) -> bool {
+    pub fn period(&self) -> Period {
+        Period {
+            since: self.since,
+            until: self.until,
+        }
+    }
+
+    /// `true` if the session passes the filter: it has an event in the period or ends in it
+    /// ([`Period::selects`]). It passes whole; the analysis asks [`Period::counts`] for each event.
+    /// Sessions without the needed metadata pass, so that missing data does not hide them.
+    pub fn matches(&self, se: &SessionEvents) -> bool {
+        self.matches_id_and_project(&se.session) && self.period().selects(se)
+    }
+
+    pub(crate) fn matches_id_and_project(&self, session: &Session) -> bool {
         if !self.session.is_empty() && !self.session.contains(&session.id) {
             return false;
-        }
-        if let Some(last) = session.ended_at.or(session.started_at) {
-            if self.since.is_some_and(|since| last < since) {
-                return false;
-            }
-            if self.until.is_some_and(|until| last >= until) {
-                return false;
-            }
         }
         if let (Some(project), Some(dir)) = (&self.project, &session.project_dir)
             && !dir.starts_with(project)
@@ -116,6 +201,7 @@ pub trait Adapter: Send + Sync {
     /// Reads sessions lazily. Adapters should skip data the filter obviously
     /// excludes (e.g. by file modification time); the registry additionally
     /// applies [`SessionFilter::matches`].
+    /// A yielded session is complete: events outside the period stay in it.
     fn sessions<'a>(&'a self, env: &'a Env, filter: &'a SessionFilter) -> SessionIter<'a>;
 }
 
@@ -243,16 +329,17 @@ impl Registry {
         self.adapters().map(|a| (a.id(), a.detect(env))).collect()
     }
 
-    /// Sessions of all adapters whose source is in `only` (all if empty) that
-    /// pass `filter`. Adapters that were not detected are skipped.
+    /// Sessions of all adapters whose source is in `only` (all if empty) that pass `filter`
+    /// ([`SessionFilter::matches`]): every session with an event in the period, or that ends in it.
+    /// Adapters that were not detected are skipped.
     pub fn sessions<'a>(
         &'a self,
         env: &'a Env,
         filter: &'a SessionFilter,
         only: &'a [Source],
-    ) -> Box<dyn Iterator<Item = Result<SessionEvents, AdapterError>> + 'a> {
+    ) -> SessionIter<'a> {
         let Some(cache) = &self.cache else {
-            return self.read_sessions(env, filter, only);
+            return self.sessions_uncached(env, filter, only);
         };
         let mut sources = only.to_vec();
         sources.sort();
@@ -272,7 +359,7 @@ impl Registry {
         };
         let all = fresh.unwrap_or_else(|| {
             let read: Vec<Result<SessionEvents, String>> = self
-                .read_sessions(env, filter, only)
+                .sessions_uncached(env, filter, only)
                 .map(|r| r.map_err(|e| e.to_string()))
                 .collect();
             let read = std::sync::Arc::new(read);
@@ -289,12 +376,14 @@ impl Registry {
         Box::new((0..all.len()).map(move |i| all[i].clone().map_err(AdapterError::Other)))
     }
 
-    fn read_sessions<'a>(
+    /// Like [`Registry::sessions`], but reads the files at the moment of the call: the cache is neither
+    /// used nor filled, so what other analyses get from it does not change.
+    pub fn sessions_uncached<'a>(
         &'a self,
         env: &'a Env,
         filter: &'a SessionFilter,
         only: &'a [Source],
-    ) -> Box<dyn Iterator<Item = Result<SessionEvents, AdapterError>> + 'a> {
+    ) -> SessionIter<'a> {
         let selected: Vec<&dyn Adapter> = self
             .adapters()
             .filter(|a| only.is_empty() || a.sources().iter().any(|s| only.contains(s)))
@@ -303,9 +392,7 @@ impl Registry {
         let (exports, locals): (Vec<&dyn Adapter>, Vec<&dyn Adapter>) =
             selected.into_iter().partition(|a| a.is_export());
         let matches = move |r: &Result<SessionEvents, AdapterError>| {
-            r.as_ref()
-                .map(|s| filter.matches(&s.session))
-                .unwrap_or(true)
+            r.as_ref().map(|s| filter.matches(s)).unwrap_or(true)
         };
         // A worktree resolves to its repository here, once for every adapter,
         // before the project filter looks at the directory.
@@ -471,10 +558,11 @@ mod tests {
             session: vec!["a".into(), "c".into()],
             ..SessionFilter::default()
         };
-        assert!(f.matches(&Session::new("a", Source::ClaudeCode)));
-        assert!(!f.matches(&Session::new("b", Source::ClaudeCode)));
-        assert!(!f.matches(&Session::new("", Source::ClaudeCode)));
-        assert!(SessionFilter::default().matches(&Session::new("", Source::ClaudeCode)));
+        let named = |id: &str| SessionEvents::new(Session::new(id, Source::ClaudeCode));
+        assert!(f.matches(&named("a")));
+        assert!(!f.matches(&named("b")));
+        assert!(!f.matches(&named("")));
+        assert!(SessionFilter::default().matches(&named("")));
     }
 
     #[test]
@@ -518,6 +606,11 @@ mod tests {
         Some(ts.parse().unwrap())
     }
 
+    /// Whether a session without events passes the filter.
+    fn passes(f: &SessionFilter, session: Session) -> bool {
+        f.matches(&SessionEvents::new(session))
+    }
+
     fn timed(started: Option<Timestamp>, ended: Option<Timestamp>) -> Session {
         let mut s = Session::new("s", Source::ClaudeCode);
         s.started_at = started;
@@ -536,33 +629,33 @@ mod tests {
     #[test]
     fn since_is_inclusive_and_until_is_exclusive() {
         let f = window();
-        assert!(f.matches(&timed(None, at("2026-10-01T00:00:00Z"))));
-        assert!(f.matches(&timed(None, at("2026-10-07T23:59:59Z"))));
-        assert!(!f.matches(&timed(None, at("2026-10-08T00:00:00Z"))));
-        assert!(!f.matches(&timed(None, at("2026-09-30T23:59:59Z"))));
+        assert!(passes(&f, timed(None, at("2026-10-01T00:00:00Z"))));
+        assert!(passes(&f, timed(None, at("2026-10-07T23:59:59Z"))));
+        assert!(!passes(&f, timed(None, at("2026-10-08T00:00:00Z"))));
+        assert!(!passes(&f, timed(None, at("2026-09-30T23:59:59Z"))));
     }
 
     #[test]
-    fn a_session_counts_at_its_end_or_at_its_start_without_one() {
+    fn a_session_without_events_passes_at_its_end_or_at_its_start_without_one() {
         let f = window();
         // Started before the window, ended inside it: kept.
-        assert!(f.matches(&timed(
-            at("2026-09-20T00:00:00Z"),
-            at("2026-10-02T00:00:00Z")
-        )));
+        assert!(passes(
+            &f,
+            timed(at("2026-09-20T00:00:00Z"), at("2026-10-02T00:00:00Z"))
+        ));
         // Started inside the window, ended after it: dropped.
-        assert!(!f.matches(&timed(
-            at("2026-10-07T00:00:00Z"),
-            at("2026-10-09T00:00:00Z")
-        )));
+        assert!(!passes(
+            &f,
+            timed(at("2026-10-07T00:00:00Z"), at("2026-10-09T00:00:00Z"))
+        ));
         // No end: the start decides.
-        assert!(f.matches(&timed(at("2026-10-03T00:00:00Z"), None)));
-        assert!(!f.matches(&timed(at("2026-10-08T00:00:00Z"), None)));
+        assert!(passes(&f, timed(at("2026-10-03T00:00:00Z"), None)));
+        assert!(!passes(&f, timed(at("2026-10-08T00:00:00Z"), None)));
     }
 
     #[test]
     fn a_session_without_times_passes_both_bounds() {
-        assert!(window().matches(&timed(None, None)));
+        assert!(passes(&window(), timed(None, None)));
     }
 
     #[test]
@@ -777,5 +870,157 @@ mod tests {
         r.sessions(&env, &SessionFilter::default(), &[]).count();
         r.sessions(&env, &SessionFilter::default(), &[]).count();
         assert_eq!(calls.load(SeqCst), 2);
+    }
+
+    /// The session `id` from `started` to `ended` with a request at each of `requests`.
+    fn requests_at(id: &str, started: &str, ended: &str, requests: &[&str]) -> SessionEvents {
+        let mut se = SessionEvents::new(timed(at(started), at(ended)));
+        se.session.id = id.into();
+        for t in requests {
+            se.push(at(t), EventKind::Usage(crate::model::Usage::default()));
+        }
+        se
+    }
+
+    /// Yields whole sessions with their events, as a client or as an export of one.
+    struct Events {
+        export: bool,
+        sessions: Vec<SessionEvents>,
+    }
+
+    impl Adapter for Events {
+        fn id(&self) -> Source {
+            Source::ClaudeCode
+        }
+
+        fn is_export(&self) -> bool {
+            self.export
+        }
+
+        fn detect(&self, _env: &Env) -> Detection {
+            Detection::found(vec!["/x".into()])
+        }
+
+        fn sessions<'a>(&'a self, _env: &'a Env, _filter: &'a SessionFilter) -> SessionIter<'a> {
+            Box::new(self.sessions.iter().cloned().map(Ok))
+        }
+    }
+
+    #[test]
+    fn an_event_counts_by_its_own_time_from_since_until_before_until() {
+        let period = window().period();
+        let session = timed(None, at("2026-12-01T00:00:00Z"));
+        let counts = |t: &str| period.counts(&session, &Event::new(at(t), EventKind::UserTurn));
+        assert!(!counts("2026-09-30T23:59:59Z"));
+        assert!(counts("2026-10-01T00:00:00Z"));
+        assert!(counts("2026-10-07T23:59:59Z"));
+        assert!(!counts("2026-10-08T00:00:00Z"));
+    }
+
+    #[test]
+    fn an_event_without_a_time_counts_when_its_session_ends_in_the_period() {
+        let period = window().period();
+        let event = Event::new(None, EventKind::UserTurn);
+        assert!(period.counts(&timed(None, at("2026-10-02T00:00:00Z")), &event));
+        assert!(!period.counts(&timed(None, at("2026-10-09T00:00:00Z")), &event));
+        assert!(period.counts(&timed(None, None), &event), "no time at all");
+    }
+
+    #[test]
+    fn up_to_end_drops_what_happened_at_or_after_until_and_keeps_the_context_before_since() {
+        let se = requests_at(
+            "a",
+            "2026-09-01T00:00:00Z",
+            "2026-10-09T00:00:00Z",
+            &[
+                "2026-09-01T00:00:00Z",
+                "2026-10-02T00:00:00Z",
+                "2026-10-08T00:00:00Z",
+            ],
+        );
+        let sessions = [se];
+        let cut = window().period().up_to_end(&sessions);
+        let times: Vec<_> = cut[0].events.iter().map(|e| e.at).collect();
+        assert_eq!(
+            times,
+            [at("2026-09-01T00:00:00Z"), at("2026-10-02T00:00:00Z")]
+        );
+        assert_eq!(cut[0].session, sessions[0].session);
+    }
+
+    #[test]
+    fn the_registry_reads_every_session_active_in_the_period_as_a_whole() {
+        let mut r = Registry::new().with_cache(std::time::Duration::from_secs(60));
+        r.register(Box::new(Events {
+            export: false,
+            sessions: vec![
+                requests_at(
+                    "goes-on",
+                    "2026-10-02T00:00:00Z",
+                    "2026-10-09T00:00:00Z",
+                    &["2026-10-02T00:00:00Z", "2026-10-09T00:00:00Z"],
+                ),
+                requests_at(
+                    "around",
+                    "2026-09-01T00:00:00Z",
+                    "2026-10-09T00:00:00Z",
+                    &["2026-09-01T00:00:00Z", "2026-10-09T00:00:00Z"],
+                ),
+                requests_at(
+                    "only-ends",
+                    "2026-09-01T00:00:00Z",
+                    "2026-10-03T00:00:00Z",
+                    &["2026-09-01T00:00:00Z"],
+                ),
+                requests_at(
+                    "before",
+                    "2026-09-01T00:00:00Z",
+                    "2026-09-02T00:00:00Z",
+                    &["2026-09-01T00:00:00Z"],
+                ),
+            ],
+        }));
+        let env = Env::for_home("/h");
+        let filter = window();
+        let read = || -> Vec<(String, usize)> {
+            r.sessions(&env, &filter, &[])
+                .map(|s| s.unwrap())
+                .map(|s| (s.session.id, s.events.len()))
+                .collect()
+        };
+        let active = [("goes-on".to_owned(), 2), ("only-ends".to_owned(), 1)];
+        assert_eq!(read(), active);
+        // The second read comes from the cache.
+        assert_eq!(read(), active);
+        let named = SessionFilter {
+            session: vec!["only-ends".into()],
+            ..window()
+        };
+        assert_eq!(r.sessions(&env, &named, &[]).count(), 1);
+    }
+
+    #[test]
+    fn an_export_is_merged_into_the_whole_session_before_the_period_selects() {
+        let day = |d: u32| format!("2026-10-{d:02}T00:00:00Z");
+        let (first, second, last) = (day(2), day(3), day(9));
+        // The local copy ends before the period; only the export knows the later requests.
+        let local = requests_at("s", &first, &first, &[&first]);
+        let export = requests_at("s", &second, &last, &[&second, &last]);
+        let mut r = Registry::new();
+        for (is_export, se) in [(false, local), (true, export)] {
+            r.register(Box::new(Events {
+                export: is_export,
+                sessions: vec![se],
+            }));
+        }
+        let filter = SessionFilter {
+            since: at(&last),
+            ..SessionFilter::default()
+        };
+        let env = Env::for_home("/h");
+        let read: Vec<_> = r.sessions(&env, &filter, &[]).map(|s| s.unwrap()).collect();
+        assert_eq!(read.len(), 1);
+        let times: Vec<_> = read[0].events.iter().map(|e| e.at).collect();
+        assert_eq!(times, [at(&first), at(&second), at(&last)]);
     }
 }

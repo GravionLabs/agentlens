@@ -1,6 +1,7 @@
 // The `changes` job of .github/workflows/app.yml: which jobs a run needs.
 //
-//   node scripts/app-changes.mjs     prints `app=<boolean>` and `windows=<boolean>` for $GITHUB_OUTPUT
+//   node scripts/app-changes.mjs     prints `app=`, `windows=` (the installer) and `windows_code=<boolean>`
+//                                    for $GITHUB_OUTPUT
 //
 // EVENT, HEAD_REF: the event and the branch of the pull request. REF, GITHUB_REPOSITORY and GH_TOKEN: for a push to a
 // release branch, whose difference starts at the last commit that was tested green (`lastGreen`).
@@ -17,6 +18,22 @@ const installer =
 /** Of these only the part `bundle` is about the installer, not the version or a window. */
 const configs = ["src-tauri/tauri.conf.json", "src-tauri/tauri.bundle.conf.json"];
 
+/**
+ * The rule for the Windows check of a pull request (job `windows-code`: clippy and tests of the CLI crates on Windows,
+ * #717), the one place for it: a changed Rust file or Cargo.toml that has a condition on `windows` (or `not(unix)`)
+ * before or after the change. It reads the content, so a new file with such code needs no entry here. A module that is
+ * Windows-only must have such a condition in its own file, not only at its `mod` line.
+ *
+ * Not covered: the installer files (src-tauri/windows), which `installer` above tests, and the application crate, which
+ * has no Windows-only code; a test in src/testing/app-changes.spec.ts fails when it gets some.
+ */
+const windowsSource = /(\.rs|(^|\/)Cargo\.toml)$/;
+const windowsCondition = /\bcfg(_attr)?!?\s*\([^;{}\]]*?(\bwindows\b|\bnot\(\s*unix\s*\))/;
+
+/** Whether the text of a file has Windows-only code; the subsystem of a release build is none. */
+export const hasWindowsCode = (text = "") =>
+  windowsCondition.test(text.replaceAll(/windows_subsystem\s*=\s*"windows"/g, ""));
+
 const bundle = (json) => JSON.stringify(json ? JSON.parse(json).bundle : undefined);
 
 /** Whether the changed files concern the app. */
@@ -28,6 +45,13 @@ export const changesInstaller = (files, before, after) =>
     (file) =>
       installer.test(file) ||
       (configs.includes(file) && bundle(before(file)) !== bundle(after(file))),
+  );
+
+/** Whether they concern Windows-only code; `before` and `after` as for `changesInstaller`. */
+export const changesWindowsCode = (files, before, after) =>
+  files.some(
+    (file) =>
+      windowsSource.test(file) && (hasWindowsCode(before(file)) || hasWindowsCode(after(file))),
   );
 
 /** The release pull request holds everything since the last release; release.yml tests its installer. */
@@ -80,11 +104,12 @@ function appOfPush(branch, repository) {
 }
 
 function main({ EVENT, HEAD_REF = "", REF = "", GITHUB_REPOSITORY }) {
-  if (EVENT === "workflow_dispatch") return { app: true, windows: true };
+  if (EVENT === "workflow_dispatch") return { app: true, windows: true, windows_code: true };
   if (EVENT === "push" && REF.startsWith("refs/heads/release/")) {
-    return { app: appOfPush(REF.slice("refs/heads/".length), GITHUB_REPOSITORY), windows: false };
+    const app = appOfPush(REF.slice("refs/heads/".length), GITHUB_REPOSITORY);
+    return { app, windows: false, windows_code: false };
   }
-  if (EVENT !== "pull_request") return { app: true, windows: false };
+  if (EVENT !== "pull_request") return { app: true, windows: false, windows_code: false };
   const at = (commit) => (file) => {
     try {
       return git("show", `${commit}:${file}`);
@@ -97,6 +122,8 @@ function main({ EVENT, HEAD_REF = "", REF = "", GITHUB_REPOSITORY }) {
   return {
     app: changesApp(files),
     windows: !isRelease(HEAD_REF) && changesInstaller(files, at("HEAD^1"), at("HEAD")),
+    // Also for the release pull request: release.yml runs no clippy and no tests on Windows.
+    windows_code: changesWindowsCode(files, at("HEAD^1"), at("HEAD")),
   };
 }
 

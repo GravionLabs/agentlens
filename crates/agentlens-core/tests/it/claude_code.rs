@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use crate::support::TempHome;
-use agentlens_core::adapter::{Adapter, SessionFilter};
+use agentlens_core::adapter::{Adapter, Period, SessionFilter};
 use agentlens_core::adapters::claude_code::ClaudeCodeAdapter;
 use agentlens_core::model::{
     DeliveredKind, EventKind, SessionEvents, SkillTrigger, ToolStatus, Usage,
@@ -841,7 +841,7 @@ fn a_recorded_clear_is_a_measured_fresh_start() {
         &format!("{SLUG}/two_compactions.jsonl"),
     );
     let sessions = read_all(&home);
-    let h = hygiene_saving(&sessions, &PriceTable::default());
+    let h = hygiene_saving(&sessions, &Period::default(), &PriceTable::default());
     assert_eq!((h.fresh_measured, h.fresh_estimated), (1, 0));
     let clears: Vec<(&str, u64, bool)> = h
         .sessions
@@ -864,7 +864,7 @@ fn delegation_is_missing_where_subagents_ran_and_present_where_none_did() {
         "claude_code/main_with_subagent.jsonl",
         &format!("{SLUG}/main_with_subagent.jsonl"),
     );
-    let d = delegation_use(&read_all(&home));
+    let d = delegation_use(&read_all(&home), &Period::default());
     assert!(d.sources.iter().all(|s| s.large_requests == 0));
     assert!(d.sessions.is_empty());
 
@@ -873,7 +873,7 @@ fn delegation_is_missing_where_subagents_ran_and_present_where_none_did() {
         "claude_code/large_context_no_subagents.jsonl",
         &format!("{SLUG}/large_context_no_subagents.jsonl"),
     );
-    let d = delegation_use(&read_all(&home));
+    let d = delegation_use(&read_all(&home), &Period::default());
     assert_eq!((d.requests, d.large_requests), (20, 20));
     let [s] = d.sources.as_slice() else {
         panic!("one source")
@@ -934,7 +934,7 @@ fn a_pause_longer_than_the_cache_lifetime_is_found_in_a_fixture_session() {
         "claude_code/cache_expiry.jsonl",
         &format!("{SLUG}/cache_expiry.jsonl"),
     );
-    let out = cache_expiry_use(&read_all(&home), &PriceTable::bundled());
+    let out = cache_expiry_use(&read_all(&home), &Period::default(), &PriceTable::bundled());
     let row = &out.sessions[0];
     assert_eq!((row.requests, row.tokens), (1, 20_500));
     assert_eq!((row.min_gap_secs, row.max_gap_secs), (1_800, 1_800));
@@ -1284,4 +1284,86 @@ fn a_line_with_invalid_utf8_or_json_is_skipped_and_the_rest_is_read() {
     assert_eq!(locations, [Some("bad.jsonl:2"), Some("bad.jsonl:3")]);
     assert!(se.warnings[0].message.contains("UTF-8"));
     assert!(se.warnings[1].message.contains("invalid JSON"));
+}
+
+// ---- which files a read opens ----
+
+const OLD: &str = "2025-01-01T00:00:00Z";
+
+fn since_2026() -> SessionFilter {
+    SessionFilter {
+        since: Some("2026-01-01T00:00:00Z".parse().unwrap()),
+        ..SessionFilter::default()
+    }
+}
+
+fn read_filtered(home: &TempHome, filter: &SessionFilter) -> Vec<SessionEvents> {
+    let env = home.env();
+    ClaudeCodeAdapter
+        .sessions(&env, filter)
+        .map(|r| r.unwrap())
+        .collect()
+}
+
+#[test]
+fn a_subagent_modified_in_the_period_keeps_an_old_main_transcript() {
+    for subagent in [
+        "main/subagents/agent-1.jsonl",
+        "main/subagents/workflows/run-1/agent-1.jsonl",
+    ] {
+        let home = TempHome::new();
+        let main = home.copy_fixture(
+            "claude_code/main_with_subagent.jsonl",
+            &format!("{SLUG}/main.jsonl"),
+        );
+        home.copy_fixture("claude_code/subagent.jsonl", &format!("{SLUG}/{subagent}"));
+        home.set_modified(&main, OLD);
+
+        let recent = read_filtered(&home, &since_2026());
+
+        assert_eq!(recent, read_all(&home), "{subagent}");
+        assert_eq!(usages(&recent[0]).len(), 3, "{subagent}");
+    }
+}
+
+#[test]
+fn a_session_without_a_file_modified_in_the_period_is_not_parsed() {
+    let home = TempHome::new();
+    let main = home.write(&format!("{SLUG}/old.jsonl"), "not json\n");
+    let sub = home.write(&format!("{SLUG}/old/subagents/agent-1.jsonl"), "not json\n");
+    let run = home.write(
+        &format!("{SLUG}/old/subagents/workflows/run-1/agent-2.jsonl"),
+        "not json\n",
+    );
+    for file in [&main, &sub, &run] {
+        home.set_modified(file, OLD);
+    }
+    assert!(!read_all(&home)[0].warnings.is_empty());
+
+    assert!(read_filtered(&home, &since_2026()).is_empty());
+}
+
+#[test]
+fn a_session_id_gives_the_session_of_a_full_read() {
+    let home = TempHome::new();
+    home.copy_fixture("claude_code/basic.jsonl", &format!("{SLUG}/basic.jsonl"));
+    home.copy_fixture(
+        "claude_code/main_with_subagent.jsonl",
+        &format!("{SLUG}/main.jsonl"),
+    );
+    home.copy_fixture(
+        "claude_code/subagent.jsonl",
+        &format!("{SLUG}/main/subagents/agent-1.jsonl"),
+    );
+    // Without it the scan adds its summary of missing meta files to the first session.
+    home.write(&format!("{SLUG}/main/subagents/agent-1.meta.json"), "{}");
+    let filter = SessionFilter {
+        session: vec!["main".into()],
+        ..SessionFilter::default()
+    };
+
+    let mut full = read_all(&home);
+    full.retain(|s| s.session.id == "main");
+
+    assert_eq!(read_filtered(&home, &filter), full);
 }

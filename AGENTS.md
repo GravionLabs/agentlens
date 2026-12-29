@@ -6,7 +6,7 @@ AgentLens reads the session files of coding agents: client files ─► adapter 
 
 ## Commands
 
-Run what covers your change; CI runs the rest.
+Run what covers your change; CI runs the rest. A pull request that changes Windows-only code (a Rust file or `Cargo.toml` with a condition on `windows`) is also checked on Windows; the rule is in `scripts/app-changes.mjs`.
 
 ```sh
 cargo fmt --all --check
@@ -33,6 +33,7 @@ Integration tests are one binary per crate: a new test is a module in `tests/it/
 
 - Cut a branch from `release/next` and target it with the pull request; `main` only receives a finished `release/next`. One branch and pull request per PBI, with `Closes #<PBI>` and the task numbers in the body.
 - A decision gets the `needs-decision` label: write the ADR in `docs/adr/` with the next free number and Status: Proposed, then wait for the owner.
+- The order of work and the releases are the [milestones](https://github.com/GravionLabs/agentlens/milestones), not a file in the repository.
 
 ## Read before
 

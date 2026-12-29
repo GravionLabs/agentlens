@@ -18,6 +18,7 @@ const SAMPLES: Record<string, () => Promise<{ default: unknown }>> = {
   cli_tools_status: () => import("./samples/cli_tools.json"),
   cli_tools_install: () => import("./samples/cli_tools.json"),
   cli_tools_remove: () => import("./samples/cli_tools.json"),
+  time_zones: () => Promise.resolve({ default: Intl.supportedValuesOf("timeZone") }),
   refresh: () => Promise.resolve({ default: { data: null, warnings: 0, errors: [] } }),
   overview: () => import("./samples/overview.json"),
   skills: () => import("./samples/skills.json"),
@@ -27,12 +28,14 @@ const SAMPLES: Record<string, () => Promise<{ default: unknown }>> = {
   unused: () => import("./samples/unused.json"),
   flow: () => import("./samples/flow.json"),
   cost: () => import("./samples/cost.json"),
+  budget: () => import("./samples/budget.json"),
   efficiency: () => import("./samples/efficiency.json"),
   trend: () => import("./samples/trend.json"),
   resources: () => import("./samples/resources.json"),
   compare: () => import("./samples/compare.json"),
   sessions: () => import("./samples/sessions.json"),
   timeline: () => import("./samples/timeline.json"),
+  live: () => import("./samples/live.json"),
   call_tree: () => import("./samples/call_tree.json"),
 };
 

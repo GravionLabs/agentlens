@@ -138,14 +138,24 @@ fn uri_to_path(uri: &str) -> Option<PathBuf> {
     Some(PathBuf::from(path))
 }
 
-/// Replays an operation log into the final object.
-fn replay(text: &str) -> Result<Value, String> {
+/// Replays an operation log into the final object. A last line without a newline that is not JSON
+/// is still being written and is left out; `None` if the log holds nothing but such a line.
+fn replay(log: &[u8]) -> Result<Option<Value>, String> {
     let mut state: Option<Value> = None;
-    for (n, line) in text.lines().enumerate() {
-        if line.trim().is_empty() {
+    for (n, line) in log.split_inclusive(|b| *b == b'\n').enumerate() {
+        if line.trim_ascii().is_empty() {
             continue;
         }
-        let op: Value = serde_json::from_str(line).map_err(|e| format!("line {}: {e}", n + 1))?;
+        let op: Value = match serde_json::from_slice(line) {
+            Ok(op) => op,
+            Err(_) if !line.ends_with(b"\n") => {
+                if state.is_none() {
+                    return Ok(None);
+                }
+                break;
+            }
+            Err(e) => return Err(format!("line {}: {e}", n + 1)),
+        };
         let kind = op.get("kind").and_then(Value::as_u64);
         if kind == Some(0) {
             state = op.get("v").cloned();
@@ -197,7 +207,7 @@ fn replay(text: &str) -> Result<Value, String> {
             _ => return Err(format!("line {}: unknown operation", n + 1)),
         }
     }
-    state.ok_or_else(|| "empty log".to_owned())
+    state.map(Some).ok_or_else(|| "empty log".to_owned())
 }
 
 fn step_into<'v>(v: &'v mut Value, step: &Value) -> Option<&'v mut Value> {
@@ -217,7 +227,8 @@ fn millis(v: &Value, key: &str) -> Option<Timestamp> {
 }
 
 fn parse_file(path: &Path, project: Option<PathBuf>) -> Result<SessionEvents, AdapterError> {
-    let text = fs::read_to_string(path).map_err(|source| AdapterError::Io {
+    // Bytes, not a string: a half-written line can end inside a character.
+    let bytes = fs::read(path).map_err(|source| AdapterError::Io {
         path: path.to_path_buf(),
         source,
     })?;
@@ -229,12 +240,16 @@ fn parse_file(path: &Path, project: Option<PathBuf>) -> Result<SessionEvents, Ad
     let mut se = SessionEvents::new(Session::new(fallback_id, Source::VsCodeCopilot));
     se.session.project_dir = project;
     let state = if path.extension().is_some_and(|e| e == "jsonl") {
-        replay(&text)
+        replay(&bytes)
     } else {
-        serde_json::from_str(&text).map_err(|e| e.to_string())
+        serde_json::from_slice(&bytes)
+            .map(Some)
+            .map_err(|e| e.to_string())
     };
     let state = match state {
-        Ok(v) => v,
+        Ok(Some(v)) => v,
+        // Nothing to read yet: without events and warnings the session is not reported.
+        Ok(None) => return Ok(se),
         Err(e) => {
             se.warn(
                 Warning::new(format!("cannot read chat session: {e}"))
@@ -443,8 +458,8 @@ mod tests {
             r#"{"kind":2,"k":["requests"],"i":1,"v":[{"a":3}]}"#,
         ]
         .join("\n");
-        let v = replay(&log).unwrap();
+        let v = replay(log.as_bytes()).unwrap().unwrap();
         assert_eq!(v["requests"], serde_json::json!([{"a": 9}, {"a": 3}]));
-        assert!(replay("{\"kind\":1,\"k\":[\"x\"],\"v\":1}").is_err());
+        assert!(replay(b"{\"kind\":1,\"k\":[\"x\"],\"v\":1}").is_err());
     }
 }

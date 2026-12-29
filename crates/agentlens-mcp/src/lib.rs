@@ -1,7 +1,7 @@
 //! The MCP server of AgentLens: the analyses of `agentlens-core` as read-only tools.
 //!
 //! One tool per analysis. Each takes the filter of the CLI (period, sources, project) and the options
-//! of its view, and returns what the application shows: the report types of the core as structured
+//! of its view (`budget` only the time zone), and returns what the application shows: the report types of the core as structured
 //! JSON with the `measured` flags and the warnings of reading the sessions. The tools only read; they
 //! never write, delete or call out. Prompts and file contents are not part of any report.
 
@@ -25,15 +25,21 @@ use serde::{Deserialize, Serialize};
 
 /// The filter every analysis takes, like `--since`, `--until`, `--source`, `--project` and `--session` of the CLI.
 /// The period is `[since, until)`; both take `30d`, `12h`, `4w` (counted back from now), a date
-/// (`2026-10-01`, midnight UTC) or an RFC 3339 instant.
+/// (`2026-10-01`, midnight in the zone `tz`) or an RFC 3339 instant.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct Query {
     /// A duration (`30d`, `12h`, `4w`), a date (`2026-10-01`) or an RFC 3339 instant. Empty: all sessions.
+    /// The tools count what happened in the period (requests, events, samples), also of a session that started
+    /// before it or goes on after it; `timeline` and `call_tree` find a session with an event in it and show it
+    /// complete. `trend`, and `tips` with `changed_at`, count a session in each of the two windows it made a
+    /// request in, with the requests of that window.
     pub since: Option<String>,
-    /// Only sessions that ended before this point: `30d`, `12h`, `4w` count back from now, a date
-    /// (`2026-10-01`) is midnight UTC, or an RFC 3339 instant. With `since` this is a closed period
-    /// (`until` must be later). Empty: no upper bound.
+    /// The end of the period, excluded: `30d`, `12h`, `4w` count back from now, a date
+    /// (`2026-10-01`) is midnight in the zone `tz`, or an RFC 3339 instant. With `since` this is a closed period
+    /// (`until` must be later). What the end selects in each tool is said at `since`. Empty: no upper bound.
     pub until: Option<String>,
+    /// IANA time zone name (`Europe/Zurich`) of dates and days. Empty: the zone of the system.
+    pub tz: Option<String>,
     /// Source ids: `claude-code`, `opencode`, `copilot-cli`, `vscode-copilot`. Empty: all.
     pub sources: Option<Vec<String>>,
     /// Only sessions that ran in this directory or below it.
@@ -47,6 +53,7 @@ impl Query {
         Filters {
             since: self.since.clone(),
             until: self.until.clone(),
+            tz: self.tz.clone(),
             sources: self.sources.clone().unwrap_or_default(),
             project: self
                 .project
@@ -92,7 +99,7 @@ impl RoleQuery {
 pub struct CostQuery {
     #[serde(flatten)]
     pub query: Query,
-    /// Grouping: `model` (default), `project`, `branch`, `issue` or `session`.
+    /// Grouping: `model` (default), `project`, `branch`, `issue`, `session` or `day`.
     pub by: Option<String>,
     /// A model id prefix: what the usage would have cost with that model.
     pub what_if: Option<String>,
@@ -114,6 +121,26 @@ pub struct ResourcesQuery {
     pub by: Option<String>,
     /// How many commands to list, by peak memory. Default: 25; 0: all.
     pub top: Option<usize>,
+}
+
+/// The current session: its id, or the directory it runs in.
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+pub struct StatusQuery {
+    /// The session id (Claude Code `session_id`, OpenCode session id): that session, whatever its
+    /// directory or age. Needed when several sessions run in one directory.
+    pub session: Option<String>,
+    /// The source id of the session (`claude-code`, `opencode`, `copilot-cli`, `vscode-copilot`);
+    /// needed when several sources have the id. Empty: all.
+    pub source: Option<String>,
+    /// Without `session`: the directory the session runs in. Empty: the directory the server runs in.
+    pub directory: Option<String>,
+}
+
+/// The budgets: only the zone, because the budgets define the window and the selection.
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+pub struct BudgetQuery {
+    /// IANA time zone name (`Europe/Zurich`) the windows start in. Empty: the zone of the system.
+    pub tz: Option<String>,
 }
 
 /// The efficiency analysis: the filter and the grouping of the cache table.
@@ -223,7 +250,7 @@ fn failure(message: String) -> CallToolResult {
 #[tool_router]
 impl AgentLensServer {
     #[tool(
-        description = "Which coding agents left sessions on this machine: per source whether it was found, where, and how many sessions and events were read.",
+        description = "Which coding agents left sessions on this machine: per source whether it was found, where, and how many sessions and events were read; a period counts the events made in it.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     async fn sources(&self, Parameters(q): Parameters<Query>) -> CallToolResult {
@@ -277,7 +304,7 @@ impl AgentLensServer {
     }
 
     #[tool(
-        description = "Installed skills, agents and MCP servers with their use count and the tokens they cost while idle (`overhead_tokens`, with a `measured` flag). Items with uses = 0 were not used in the period (default 30 days).",
+        description = "Installed skills, agents and MCP servers with their use count and the tokens they cost while idle (`overhead_tokens`, with a `measured` flag). Items with `uses` = 0 and `carried` = false were not used in the period (default 30 days); `carried` = true is a skill loaded before the period that a request in it still had in its context: do not call it unused.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     async fn unused(&self, Parameters(q): Parameters<Query>) -> CallToolResult {
@@ -286,7 +313,7 @@ impl AgentLensServer {
     }
 
     #[tool(
-        description = "How sessions unfold: context growth with compactions, tool errors and retry loops, hooks and permission waits, and the call graph: which agent or skill (role) started which over the period, with runs, sessions, requests, tokens and cost per edge; `linked: false` marks runs whose caller is unknown.",
+        description = "How sessions unfold: context growth with compactions, tool errors and retry loops, hooks and permission waits, and the call graph: which agent or skill (role) started which over the period, with runs, sessions, requests, tokens and cost per edge; `linked: false` marks runs whose caller is unknown. A period counts the requests and events made in it; a growth row with `ended_in_period` = false reaches beyond it, and its context sizes, near limit and files are those of the whole session.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     async fn flow(&self, Parameters(q): Parameters<RoleQuery>) -> CallToolResult {
@@ -295,7 +322,35 @@ impl AgentLensServer {
     }
 
     #[tool(
-        description = "What the usage costs in USD, grouped by model, project, branch, issue or session (one row per session in `report.sessions`, with peak context and the subagent share of the cost), split into measured (`measured_usd`, reported by the client) and estimated (`estimated_usd`, tokens times a price table) cost, optionally compared with another model. A computed cost that used the price of another version of the model is named in `priced_as_models` (model, key and requests) and in `priced_as` of the rows, the total and the sessions.",
+        description = "What does my current session cost: the figures so far of one session, by default the most recently active one of the directory the server runs in (it ran there or above it, up to the root of the git working tree; activity in the last 24 hours). Pass `session` with the id when several sessions run in one directory, else the answer can be that of another one. `data` is null without a session, else the session with its tokens (`input`, `output`, `cache_read`, `cache_write`), `measured_usd` (reported by the client) and `estimated_usd` (tokens times a price table), `unpriced_requests` (not in the cost; all `requests` unpriced: the cost is unknown, not zero), `context_tokens`, `context_window` and `context_share` (null when unknown) and `running_subagents`.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn status(&self, Parameters(q): Parameters<StatusQuery>) -> CallToolResult {
+        let f = Filters {
+            sources: q
+                .source
+                .into_iter()
+                .filter(|s| !s.trim().is_empty())
+                .collect(),
+            session: q.session.into_iter().collect(),
+            ..Filters::default()
+        };
+        let directory = q.directory.filter(|d| !d.trim().is_empty());
+        self.run(move |c| {
+            let directory = match directory {
+                Some(d) => d.into(),
+                // A session that is named needs no directory.
+                None if f.session.iter().any(|s| !s.trim().is_empty()) => Default::default(),
+                None => std::env::current_dir()
+                    .map_err(|e| format!("cannot read the current directory: {e}"))?,
+            };
+            api::status(c, &f, &directory)
+        })
+        .await
+    }
+
+    #[tool(
+        description = "What the usage costs in USD, grouped by model, project, branch, issue, session (one row per session in `report.sessions`, with peak context and the subagent share of the cost) or day (`by: \"day\"`: one row per day of the zone `tz`, oldest first, days without requests as zeros, a `(no date)` row last for requests of sessions without any time; `report.undated` counts the requests without a timestamp), split into measured (`measured_usd`, reported by the client) and estimated (`estimated_usd`, tokens times a price table) cost, optionally compared with another model. A computed cost that used the price of another version of the model is named in `priced_as_models` (model, key and requests) and in `priced_as` of the rows, the total and the sessions. A period counts the requests made in it. A session with `ended_in_period` = false reaches beyond the period: its duration, peak context, commits, pull requests and cost per result are those of the whole session, not of the period. Commits and pull requests of the groupings by project, branch and issue are those of the sessions that end in the period; model and day have none.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     async fn cost(&self, Parameters(q): Parameters<CostQuery>) -> CallToolResult {
@@ -308,7 +363,15 @@ impl AgentLensServer {
     }
 
     #[tool(
-        description = "What the sessions used in memory and CPU, from the resource samples poimen writes: per session, project, branch or issue (`by`) the `peak_memory` (`bytes`, `kind` pss, rss or mixed, `measured`), the `cpu_time` (`millis`, always an estimate) and the `samples` behind them, and in `commands` the programs with the highest peak memory (`top`, default 25, 0: all), by name only and never with arguments. A null value means no data, not zero; `sessions_with_data` and `sessions_without_data` say how many sessions have samples (0 with data: no resource data was found). `notes` say what the values cannot show.",
+        description = "How much of each budget of the user's `budgets.json` the current day, week or month has used, and so how much is left: per budget `amount_usd`, the window `since` and `until`, `measured_usd` (reported by the client) and `estimated_usd` (tokens times a price table), and `used_percent`. `state` is `ok` (below `warn_at_percent`), `warning` (at or above it, below the amount), `exceeded` (at or above the amount) or `unknown` (the window has requests and none has a price: the cost is not known, not zero). `projected_usd` is the cost at the end of the window if it goes on as so far, always an estimate, null when the cost is unknown or less than 5 % of the window has passed. `unpriced_requests` and `unpriced_models` (model and requests) are requests without a price: they are not in the cost, so the real use is higher. `premium_requests` and `ai_credits` are units of their own and not part of the cost. The cost is a list price, not the bill of a subscription. No budget: an empty list.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn budget(&self, Parameters(q): Parameters<BudgetQuery>) -> CallToolResult {
+        self.run(move |c| api::budget(c, q.tz.as_deref())).await
+    }
+
+    #[tool(
+        description = "What the sessions used in memory and CPU, from the resource samples poimen writes: per session, project, branch or issue (`by`) the `peak_memory` (`bytes`, `kind` pss, rss or mixed, `measured`), the `cpu_time` (`millis`, always an estimate) and the `samples` behind them, and in `commands` the programs with the highest peak memory (`top`, default 25, 0: all), by name only and never with arguments. A null value means no data, not zero; `sessions_with_data` and `sessions_without_data` say how many sessions have samples (0 with data: no resource data was found). `notes` say what the values cannot show. A period counts the samples taken in it.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     async fn resources(&self, Parameters(q): Parameters<ResourcesQuery>) -> CallToolResult {
@@ -319,7 +382,7 @@ impl AgentLensServer {
     }
 
     #[tool(
-        description = "Prompt cache hit rate per session, project or source, and the share of requests that subagents made.",
+        description = "Prompt cache hit rate per session, project or source, and the share of requests that subagents made. A period counts the requests made in it.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     async fn efficiency(&self, Parameters(q): Parameters<EfficiencyQuery>) -> CallToolResult {
@@ -329,7 +392,7 @@ impl AgentLensServer {
     }
 
     #[tool(
-        description = "The coding agents side by side over the same sessions: requests, tokens, cache hit rate, tool errors, skills and time. A value a client does not record is null; `skill_overhead_tokens` has a `measured` flag.",
+        description = "The coding agents side by side over the same sessions: requests, tokens, cache hit rate, tool errors, skills and time. A value a client does not record is null; `skill_overhead_tokens` has a `measured` flag. A period counts the requests and events made in it; session times are those of the sessions that end in it.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     async fn compare(&self, Parameters(q): Parameters<RoleQuery>) -> CallToolResult {
@@ -349,7 +412,10 @@ impl AgentLensServer {
             .map(str::trim)
             .filter(|a| !a.is_empty())
         {
-            Some(a) => match api::parse_against(a, "against") {
+            Some(a) => match f
+                .zone("tz")
+                .and_then(|z| api::parse_against(a, "against", &z.tz))
+            {
                 Ok(w) => Some(w),
                 Err(e) => return failure(e),
             },
@@ -359,7 +425,7 @@ impl AgentLensServer {
     }
 
     #[tool(
-        description = "The sessions in the period with source, id, project, model, start and end, so that one can be opened with the timeline tool.",
+        description = "The sessions in the period with source, id, project, model, start and end, so that one can be opened with the timeline tool. A period lists the sessions with something in it: `requests` is that of the period, the rest is of the whole session, and `ended_in_period` says whether it ends in it.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     async fn sessions(&self, Parameters(q): Parameters<Query>) -> CallToolResult {
@@ -435,7 +501,7 @@ Rules for the conclusions:\n\
 Rules for the conclusions:\n\
 - Trust a number without a tilde (`measured: true`); say so when a conclusion rests on an estimate (`~`, `measured: false`).\n\
 - `impact.confidence` says how sure a saving is: `measured`, `estimated`, or `inferred`. An `inferred` saving rests on an assumption (for the context size: that the work could have run in a fresh session); say so.\n\
-- A skill is only unused if both `invocations` and `file_uses` are 0, and one that is needed rarely can still be worth keeping.\n\
+- A skill is only unused if `invocations`, `file_uses` and `carry.requests` are all 0 (`unused` also says `carried` for one loaded before the period and still in the context), and one that is needed rarely can still be worth keeping.\n\
 - Follow-on is the activity after a skill, not cost the skill caused.\n\
 - Do not change anything yourself. List the changes, with the saving each would bring, and let me decide."
         );

@@ -1,7 +1,7 @@
 //! The data behind a report: everything the analyzers produced plus metadata.
 //! One serializable value, so the same data feeds JSON output and the HTML report.
 
-use jiff::Timestamp;
+use jiff::{Timestamp, tz::TimeZone};
 use serde::{Deserialize, Serialize};
 
 use crate::adapter::SessionFilter;
@@ -23,6 +23,8 @@ pub struct ReportMeta {
     pub since: Option<Timestamp>,
     /// The `--until` filter, if any: the report covers `[since, until)`.
     pub until: Option<Timestamp>,
+    /// IANA name of the zone the days are counted in; `None` if the zone has no name.
+    pub time_zone: Option<String>,
     /// Sources that were requested (empty means all).
     pub sources: Vec<Source>,
     /// Number of skills found in the inventory.
@@ -45,6 +47,7 @@ impl Report {
         filter: &SessionFilter,
         sources: &[Source],
         now: Timestamp,
+        tz: &TimeZone,
     ) -> Report {
         Report {
             meta: ReportMeta {
@@ -53,6 +56,7 @@ impl Report {
                 generated_at: now,
                 since: filter.since,
                 until: filter.until,
+                time_zone: tz.iana_name().map(str::to_owned),
                 sources: sources.to_vec(),
                 installed_skills: run.inventory.skills.len() as u32,
                 warnings: run.warnings,
@@ -96,6 +100,7 @@ mod tests {
             follow_on: Default::default(),
             attributed: Default::default(),
             quality: Default::default(),
+            earlier_loads: Default::default(),
             baseline: BaselineCost {
                 requests: 3,
                 tokens: Tokens::estimated(40),
@@ -110,6 +115,7 @@ mod tests {
                 generated_at: "2026-10-10T00:00:00Z".parse().unwrap(),
                 since: None,
                 until: None,
+                time_zone: None,
                 sources: vec![Source::ClaudeCode, Source::OpenCode],
                 installed_skills: 3,
                 warnings: 1,

@@ -108,6 +108,16 @@ async fn cost(
     .await
 }
 
+/// The use of each budget of `budgets.json` in its current window. A budget defines its own window and
+/// selection, so of the filters only the time zone counts.
+#[tauri::command]
+async fn budget(
+    ctx: Shared<'_>,
+    filters: Filters,
+) -> Result<Answer<agentlens_core::analyzers::budget::BudgetReport>, String> {
+    blocking(&ctx, move |c| api::budget(c, filters.tz.as_deref())).await
+}
+
 /// Peak memory and CPU time grouped by `by`, and the commands with the highest use.
 #[tauri::command]
 async fn resources(
@@ -161,6 +171,17 @@ async fn timeline(
     blocking(&ctx, move |c| api::timeline(c, &filters, &source, &id)).await
 }
 
+/// The sessions with activity in the last `minutes` minutes. The files are read at the call; of the
+/// filters only the sources and the project apply.
+#[tauri::command]
+async fn live(
+    ctx: Shared<'_>,
+    filters: Filters,
+    minutes: u32,
+) -> Result<Answer<agentlens_core::analyzers::live::LiveReport>, String> {
+    blocking(&ctx, move |c| api::live(c, &filters, minutes)).await
+}
+
 /// The call tree of one session.
 #[tauri::command]
 async fn call_tree(
@@ -194,8 +215,14 @@ async fn export_view(
 
 /// The suggested file name for the save dialog.
 #[tauri::command]
-fn export_name(view: String, format: String) -> String {
-    api::export_file_name(&view, &format)
+fn export_name(view: String, format: String, tz: Option<String>) -> String {
+    api::export_file_name(&view, &format, tz.as_deref())
+}
+
+/// The time zones the `tz` filter accepts, for the time zone setting.
+#[tauri::command]
+fn time_zones() -> Vec<String> {
+    api::time_zones()
 }
 
 /// The directory that holds the running application's binaries (the CLI and the MCP server sit next to it).
@@ -240,6 +267,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             export_view,
             export_name,
+            time_zones,
             refresh,
             overview,
             skills,
@@ -249,12 +277,14 @@ pub fn run() {
             unused,
             flow,
             cost,
+            budget,
             efficiency,
             resources,
             trend,
             compare,
             sessions,
             timeline,
+            live,
             call_tree,
             cli_tools_status,
             cli_tools_install,

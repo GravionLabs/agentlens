@@ -46,6 +46,10 @@ export interface SessionCost {
   estimated_usd: number;
   unpriced_requests: number;
   subagent_usd: number;
+  /** `false`: duration and peak context are not of the period. Absent in an older AgentLens. */
+  ended_in_period?: boolean;
+  /** Model to the price key that stood in for it; absent when there is none. */
+  priced_as?: Record<string, string>;
 }
 
 /** `agentlens cost`. */

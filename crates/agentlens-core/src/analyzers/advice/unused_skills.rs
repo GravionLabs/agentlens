@@ -8,7 +8,8 @@ use crate::analyzers::skills::SkillStats;
 use crate::references::{Reference, References};
 use crate::tokens::Tokens;
 
-/// Installed skills nobody used, neither by loading nor through their files.
+/// Installed skills nobody used, neither by loading nor through their files, and that no request still
+/// carried from a load before the period.
 pub(super) fn add(input: &Inputs, findings: &mut Vec<(Finding, f64)>, references: &References) {
     let installed = &input.installed;
     let baseline_total = input.baseline_total;
@@ -17,7 +18,7 @@ pub(super) fn add(input: &Inputs, findings: &mut Vec<(Finding, f64)>, references
     let mut unused: Vec<&SkillStats> = installed
         .iter()
         .copied()
-        .filter(|s| s.invocations == 0 && s.file_uses == 0)
+        .filter(|s| s.is_unused())
         .collect();
     let referenced = |s: &SkillStats| references.get(&s.name).is_some_and(|r| !r.is_empty());
     unused.sort_by(|a, b| {
@@ -80,7 +81,7 @@ pub(super) fn add_loaded_by_hand(input: &Inputs, findings: &mut Vec<(Finding, f6
     let mut by_hand: Vec<&SkillStats> = installed
         .iter()
         .copied()
-        .filter(|s| s.invocations == 0 && s.file_uses > 0)
+        .filter(|s| s.loads_in_context() == 0 && s.file_uses > 0)
         .collect();
     by_hand.sort_by(|a, b| {
         b.baseline

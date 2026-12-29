@@ -8,6 +8,7 @@ use std::fmt;
 use std::path::PathBuf;
 
 use crate::analyzers::advice::AdviceReport;
+use crate::analyzers::budget::BudgetReport;
 use crate::analyzers::compare::SourceStats;
 use crate::analyzers::context::ContextRow;
 use crate::analyzers::cost::{CostRow, SessionCost, WhatIfReport};
@@ -251,6 +252,7 @@ pub fn unused(items: &[&UnusedItem]) -> Result<String, CsvError> {
         "requests",
         "overhead_tokens",
         "overhead_measured",
+        "carried",
     ];
     let rows = items
         .iter()
@@ -272,6 +274,7 @@ pub fn unused(items: &[&UnusedItem]) -> Result<String, CsvError> {
                 i.overhead_tokens
                     .map(|t| t.measured.to_string())
                     .unwrap_or_default(),
+                i.carried.to_string(),
             ]
         })
         .collect();
@@ -331,10 +334,10 @@ fn credits(v: f64) -> String {
 }
 
 /// `cost`: one row per group; `label` names the first column (`model`, `project`, ...). Every
-/// grouping but `model` has the commits, pull requests and the cost per result; an unknown value is
+/// grouping but `model` and `day` has the commits, pull requests and the cost per result; an unknown value is
 /// an empty field, never 0.
 pub fn cost(rows: &[CostRow], label: &str) -> Result<String, CsvError> {
-    let with_outcome = label != "model";
+    let with_outcome = !matches!(label, "model" | "day");
     let mut header = vec![
         label,
         "requests",
@@ -355,6 +358,7 @@ pub fn cost(rows: &[CostRow], label: &str) -> Result<String, CsvError> {
             "outcome_measured",
             "usd_per_commit",
             "usd_per_pull_request",
+            "outcome_cost_estimated",
         ]);
     }
     let body = rows
@@ -386,6 +390,10 @@ pub fn cost(rows: &[CostRow], label: &str) -> Result<String, CsvError> {
                     x.usd_per_pull_request
                         .map(|v| format!("{v:.6}"))
                         .unwrap_or_default(),
+                    x.usd_per_commit
+                        .or(x.usd_per_pull_request)
+                        .map(|_| x.outcome_cost_estimated.to_string())
+                        .unwrap_or_default(),
                 ]);
             }
             cells
@@ -394,8 +402,71 @@ pub fn cost(rows: &[CostRow], label: &str) -> Result<String, CsvError> {
     write(&header, body)
 }
 
+/// `budget`: one row per budget, in the order of the file. A missing value is an empty field, never 0:
+/// also the cost when no request of the window has a price. `unpriced_models` lists `MODEL=REQUESTS`.
+pub fn budget(report: &BudgetReport) -> Result<String, CsvError> {
+    let header = [
+        "name",
+        "per",
+        "amount_usd",
+        "source",
+        "project",
+        "warn_at_percent",
+        "since",
+        "until",
+        "requests",
+        "measured_usd",
+        "estimated_usd",
+        "used_percent",
+        "projected_usd",
+        "state",
+        "unpriced_requests",
+        "unpriced_models",
+        "premium_requests",
+        "ai_credits",
+    ];
+    let body = report
+        .budgets
+        .iter()
+        .map(|b| {
+            let number = |v: Option<f64>| v.map(|v| format!("{v:.6}")).unwrap_or_default();
+            let known = |v: f64| number(b.cost_known().then_some(v));
+            let unpriced: Vec<String> = b
+                .unpriced_models
+                .iter()
+                .map(|(model, requests)| format!("{model}={requests}"))
+                .collect();
+            vec![
+                b.name.clone(),
+                b.per.id().to_owned(),
+                format!("{:.6}", b.amount_usd),
+                b.source.map(|s| s.id().to_owned()).unwrap_or_default(),
+                b.project
+                    .as_ref()
+                    .map(|p| p.display().to_string())
+                    .unwrap_or_default(),
+                b.warn_at_percent.to_string(),
+                b.since.to_string(),
+                b.until.to_string(),
+                b.requests.to_string(),
+                known(b.measured_usd),
+                known(b.estimated_usd),
+                number(b.used_percent),
+                number(b.projected_usd),
+                b.state.id().to_owned(),
+                b.unpriced_requests.to_string(),
+                unpriced.join(";"),
+                b.premium_requests.to_string(),
+                credits(b.ai_credits),
+            ]
+        })
+        .collect();
+    write(&header, body)
+}
+
 /// `cost --by session`: one row per session; an unknown cost, and the commits and pull requests of a
-/// source that does not record them, are empty fields, never 0.
+/// source that does not record them, are empty fields, never 0. A session that does not end in the
+/// period (`ended_in_period`) also has no duration, peak context or results: they are not of the period.
 pub fn session_cost(rows: &[SessionCost]) -> Result<String, CsvError> {
     let header = [
         "session",
@@ -423,11 +494,15 @@ pub fn session_cost(rows: &[SessionCost]) -> Result<String, CsvError> {
         "outcome_measured",
         "usd_per_commit",
         "usd_per_pull_request",
+        "outcome_cost_estimated",
+        "ended_in_period",
     ];
     let body = rows
         .iter()
         .map(|s| {
             let known = s.cost_known();
+            // Session-level figures belong to the period in which the session ends.
+            let whole = |v: Option<String>| v.filter(|_| s.ended_in_period).unwrap_or_default();
             let usd = |v: f64| {
                 if known {
                     format!("{v:.6}")
@@ -443,12 +518,12 @@ pub fn session_cost(rows: &[SessionCost]) -> Result<String, CsvError> {
                     .map(|p| p.display().to_string())
                     .unwrap_or_default(),
                 s.started_at.map(|t| t.to_string()).unwrap_or_default(),
-                s.duration_ms.map(|v| v.to_string()).unwrap_or_default(),
+                whole(s.duration_ms.map(|v| v.to_string())),
                 s.issue.clone().unwrap_or_default(),
                 s.models.join(";"),
                 s.requests.to_string(),
                 s.main_requests.to_string(),
-                s.peak_context.to_string(),
+                whole(Some(s.peak_context.to_string())),
                 s.input.to_string(),
                 s.cache_read.to_string(),
                 s.cache_write.to_string(),
@@ -461,18 +536,18 @@ pub fn session_cost(rows: &[SessionCost]) -> Result<String, CsvError> {
                     .map(|v| format!("{v:.4}"))
                     .unwrap_or_default(),
                 credits(s.ai_credits),
-                s.commits.map(|v| v.to_string()).unwrap_or_default(),
-                s.pull_requests.map(|v| v.to_string()).unwrap_or_default(),
+                whole(s.commits.map(|v| v.to_string())),
+                whole(s.pull_requests.map(|v| v.to_string())),
                 // Empty for a source that records neither: no data, not "estimated".
-                s.commits
-                    .map(|_| s.outcome_measured.to_string())
-                    .unwrap_or_default(),
-                s.usd_per_commit
-                    .map(|v| format!("{v:.6}"))
-                    .unwrap_or_default(),
-                s.usd_per_pull_request
-                    .map(|v| format!("{v:.6}"))
-                    .unwrap_or_default(),
+                whole(s.commits.map(|_| s.outcome_measured.to_string())),
+                whole(s.usd_per_commit.map(|v| format!("{v:.6}"))),
+                whole(s.usd_per_pull_request.map(|v| format!("{v:.6}"))),
+                whole(
+                    s.usd_per_commit
+                        .or(s.usd_per_pull_request)
+                        .map(|_| s.outcome_cost_estimated.to_string()),
+                ),
+                s.ended_in_period.to_string(),
             ]
         })
         .collect();
@@ -608,7 +683,11 @@ pub fn roles(rows: &[RoleRow]) -> Result<String, CsvError> {
                 r.cost_measured.to_string(),
                 r.unpriced_requests.to_string(),
                 r.models.join(";"),
-                r.first_request_context.count.to_string(),
+                // No first request in the period: empty, not 0.
+                Some(r.first_request_context)
+                    .filter(|c| c.count > 0 || c.measured)
+                    .map(|c| c.count.to_string())
+                    .unwrap_or_default(),
                 r.uncached_after_first.count.to_string(),
                 r.first_request_context.measured.to_string(),
                 r.hit_rate.map(|h| format!("{h:.6}")).unwrap_or_default(),
@@ -686,7 +765,8 @@ pub fn hooks(hooks: &[HookStats]) -> Result<String, CsvError> {
     write(&header, rows)
 }
 
-/// `flow --section growth`.
+/// `flow --section growth`. A session that does not end in the period (`ended_in_period`) has no
+/// context sizes, near-limit mark or files: they are not of the period.
 pub fn growth(growth: &[SessionGrowth]) -> Result<String, CsvError> {
     let header = [
         "source",
@@ -703,32 +783,33 @@ pub fn growth(growth: &[SessionGrowth]) -> Result<String, CsvError> {
         "files_written",
         "files_read",
         "files_measured",
+        "ended_in_period",
     ];
     let rows = growth
         .iter()
         .map(|g| {
+            let whole = |v: Option<String>| v.filter(|_| g.ended_in_period).unwrap_or_default();
             vec![
                 g.source.id().to_owned(),
                 g.session.clone(),
                 project(&g.project),
                 g.model.clone().unwrap_or_default(),
                 g.requests.to_string(),
-                g.first_tokens.to_string(),
-                g.last_tokens.to_string(),
-                g.peak_tokens.to_string(),
+                whole(Some(g.first_tokens.to_string())),
+                whole(Some(g.last_tokens.to_string())),
+                whole(Some(g.peak_tokens.to_string())),
                 g.compactions.len().to_string(),
                 g.compactions
                     .iter()
                     .map(u64::to_string)
                     .collect::<Vec<_>>()
                     .join(" "),
-                g.near_limit.to_string(),
+                whole(Some(g.near_limit.to_string())),
                 // Empty for a source that does not record files: no data, not 0.
-                g.files_written.map(|v| v.to_string()).unwrap_or_default(),
-                g.files_read.map(|v| v.to_string()).unwrap_or_default(),
-                g.files_written
-                    .map(|_| g.files_measured.to_string())
-                    .unwrap_or_default(),
+                whole(g.files_written.map(|v| v.to_string())),
+                whole(g.files_read.map(|v| v.to_string())),
+                whole(g.files_written.map(|_| g.files_measured.to_string())),
+                g.ended_in_period.to_string(),
             ]
         })
         .collect();
@@ -935,6 +1016,60 @@ pub fn trend(report: &TrendReport) -> Result<String, CsvError> {
 mod tests {
     use super::*;
     use crate::analyzers::resources::{PeakKind, SampleRange};
+
+    #[test]
+    fn a_missing_value_of_a_budget_is_an_empty_field_and_never_zero() {
+        use crate::analyzers::budget::{BudgetState, BudgetUse};
+        use crate::budgets::BudgetPer;
+        use crate::model::Source;
+
+        let known = BudgetUse {
+            name: "webshop".into(),
+            per: BudgetPer::Day,
+            amount_usd: 10.0,
+            source: Some(Source::ClaudeCode),
+            project: Some("/work/webshop".into()),
+            warn_at_percent: 70.0,
+            since: "2026-10-02T00:00:00Z".parse().unwrap(),
+            until: "2026-10-03T00:00:00Z".parse().unwrap(),
+            requests: 4,
+            measured_usd: 0.0,
+            estimated_usd: 7.5,
+            used_percent: Some(75.0),
+            projected_usd: Some(15.0),
+            state: BudgetState::Warning,
+            unpriced_requests: 0,
+            unpriced_models: Default::default(),
+            premium_requests: 1.5,
+            ai_credits: 2.0,
+        };
+        let unknown = BudgetUse {
+            name: "day".into(),
+            source: None,
+            project: None,
+            estimated_usd: 0.0,
+            used_percent: None,
+            projected_usd: None,
+            state: BudgetState::Unknown,
+            unpriced_requests: 4,
+            unpriced_models: [("a".into(), 3), ("b".into(), 1)].into(),
+            premium_requests: 0.0,
+            ai_credits: 0.0,
+            ..known.clone()
+        };
+        let text = budget(&BudgetReport {
+            budgets: vec![known, unknown],
+        })
+        .unwrap();
+        assert_eq!(
+            text.lines().collect::<Vec<_>>(),
+            [
+                "name,per,amount_usd,source,project,warn_at_percent,since,until,requests,measured_usd,estimated_usd,used_percent,projected_usd,state,unpriced_requests,unpriced_models,premium_requests,ai_credits",
+                "webshop,day,10.000000,claude-code,/work/webshop,70,2026-10-02T00:00:00Z,2026-10-03T00:00:00Z,4,0.000000,7.500000,75.000000,15.000000,warning,0,,1.5,2.000000",
+                "day,day,10.000000,,,70,2026-10-02T00:00:00Z,2026-10-03T00:00:00Z,4,,,,,unknown,4,a=3;b=1,0,",
+            ]
+        );
+    }
 
     #[test]
     fn resources_without_data_are_empty_cells_and_never_zero() {

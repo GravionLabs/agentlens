@@ -7,6 +7,7 @@ use agentlens_core::adapter::{Adapter, SessionFilter};
 use agentlens_core::adapters::claude_code::ClaudeCodeAdapter;
 use agentlens_core::adapters::default_registry;
 use agentlens_core::analyzers::cost::Grouping;
+use agentlens_core::api::{self, Context, Filters};
 use agentlens_core::env::Env;
 use agentlens_core::model::Source;
 use agentlens_core::pipeline::cost_run;
@@ -54,9 +55,25 @@ fn scan(c: &mut Criterion) {
                 Grouping::Model,
                 None,
                 &[],
+                &jiff::tz::TimeZone::UTC,
             );
             assert!(run.errors.is_empty() && !run.report.rows.is_empty());
         });
+        if sessions == SIZES[1] {
+            // What a status line pays on every call: one session by its id, at most 300 ms.
+            let ctx = Context {
+                env: Env::for_home(dir.path()),
+                registry: default_registry(),
+            };
+            let by_id = Filters {
+                session: vec!["gen-001000".into()],
+                ..Filters::default()
+            };
+            measure(c, "status", sessions, bytes, || {
+                let answer = api::status(&ctx, &by_id, dir.path()).expect("status");
+                assert!(answer.data.is_some());
+            });
+        }
     }
 }
 

@@ -173,7 +173,7 @@ export const GLOSSARY: GlossaryEntry[] = [
     term: "Carry",
     group: "Skills",
     short: "Loaded content that is sent again with each later request.",
-    long: "Once loaded, the skill text stays in the conversation and is re-sent with every following request until a compaction removes it. Carry is that repeated cost and always an estimate.",
+    long: "Once loaded, the skill text stays in the conversation and is re-sent with every following request until a compaction removes it. Carry is that repeated cost and always an estimate. A period has the carry of its own requests, also when the skill was loaded before it.",
   },
   {
     id: "repeat-load",
@@ -218,6 +218,13 @@ export const GLOSSARY: GlossaryEntry[] = [
     long: "Reported cost is shown as is. Otherwise the tokens are priced with the price table. Cache writes are priced as 5-minute writes, except the part a client reports as written with the 1-hour lifetime (Claude Code), which is priced at the 1-hour price where the price table has one. Add prices for unknown models to ~/.config/agentlens/prices.json.",
   },
   {
+    id: "budget",
+    term: "Budget",
+    group: "Cost",
+    short: "What a day, a week or a month may cost, as set in budgets.json.",
+    long: "An amount in USD per calendar day, week (from Monday) or month, for everything or for one source or project, set in ~/.config/agentlens/budgets.json (AgentLens only reads it). It counts the measured and estimated cost of the current window; requests without a price are not in it. “warning” means the share of the amount in warn_at_percent (default 80) is reached, “exceeded” that the amount is. “unknown” means the window has requests and none has a price. The projected cost assumes the window goes on as so far. `agentlens budget`, the MCP tool `budget` and the Cost view show it.",
+  },
+  {
     id: "delivered",
     term: "Delivered",
     group: "Cost",
@@ -229,8 +236,8 @@ export const GLOSSARY: GlossaryEntry[] = [
     term: "Cost per commit",
     group: "Cost",
     short:
-      "The cost of a row divided by its commits (or pull requests); ~ means an estimate, n/a means unknown.",
-    long: "The cost of the row (measured plus estimated) divided by the commits its sessions delivered, and the same per pull request. n/a when there is no commit or no request has a price, never 0. A tilde marks it when a part of the cost is estimated or a count was read from tool calls (a lower bound, so the cost per result is an upper bound). A squash merge and a commit made outside the session are not seen. Shown for the groupings by project, branch, issue and session, not by model. In a row that mixes in VS Code Copilot or OpenTelemetry sessions, the counts leave those sessions out and the cost does not.",
+      "What the sessions of a row cost per commit (or pull request); ~ means an estimate, n/a means unknown.",
+    long: "The whole cost of the row's sessions that end in the period (measured plus estimated) divided by the commits they delivered, and the same per pull request. n/a when there is no commit or no request has a price, never 0. A tilde marks it when a part of the cost is estimated or a count was read from tool calls (a lower bound, so the cost per result is an upper bound). A squash merge and a commit made outside the session are not seen. Shown for the groupings by project, branch, issue and session, not by model. In a row that mixes in VS Code Copilot or OpenTelemetry sessions, the counts leave those sessions out and the cost does not.",
   },
   {
     id: "files-touched",
@@ -371,7 +378,7 @@ export const GLOSSARY: GlossaryEntry[] = [
     term: "Previous period",
     group: "Basics",
     short: "The period of the same length right before the current one.",
-    long: "It is the default comparison window of a trend: for the last 7 days, the 7 days before them. A session belongs to the period in which it ends.",
+    long: "It is the default comparison window of a trend: for the last 7 days, the 7 days before them. A session that runs across the border of the two periods counts in both, each time with the requests of that period.",
   },
   {
     id: "retry-loop",

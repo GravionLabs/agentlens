@@ -14,6 +14,7 @@
           "vscode-copilot"
         ],
         "uses": 0,
+        "carried": false,
         "requests": 3,
         "overhead_tokens": {
           "count": 18,

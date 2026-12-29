@@ -90,3 +90,7 @@ Notes:
 ## Amendment: `helix-shell` is gone (#702)
 
 2026-12-24: the page header and the stat card that `page-header.ts` and `stat-cards.ts` wrap are now `hx-page-header` and `hx-stat-card` of `@gravionlabs/helix-ui`. `@gravionlabs/helix-shell`, named above as part of the decision, is no longer a dependency; the application's frame is `HxAppShell` of helix-app ([ADR 0011](0011-window-frame-on-helix-app.md)).
+
+## Amendment: every Helix version is exempt (#718)
+
+The exemption of pnpm holds for every version of the Helix packages, not for exact versions: `pnpm-workspace.yaml` lists `@gravionlabs/helix-*` in `minimumReleaseAgeExclude`. Before, a new Helix release younger than 7 days was refused by pnpm while Renovate, which follows the preset `github>GravionLabs/ci`, raised it at once, so the lockfile update failed. Both exemptions must match. Packages of other scopes keep the 7-day minimum release age. The "Supply chain" consequence above describes the earlier exact-version entries and is replaced by this amendment.

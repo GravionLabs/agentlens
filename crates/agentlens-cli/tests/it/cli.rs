@@ -664,7 +664,7 @@ fn flow_csv_and_table_have_one_row_per_session() {
         text.lines()
             .next()
             .unwrap()
-            .ends_with("files_written,files_read,files_measured")
+            .ends_with("files_written,files_read,files_measured,ended_in_period")
     );
     agentlens(&home)
         .arg("flow")
@@ -839,6 +839,53 @@ fn cost_lists_models_without_a_price_instead_of_guessing() {
         .success()
         .stdout(predicate::str::contains("unpriced"))
         .stdout(predicate::str::contains("No price for: claude-test-1 (3)"));
+}
+
+#[test]
+fn cost_by_day_has_a_row_per_day_oldest_first_without_outcome_columns() {
+    let home = home_with_context();
+    let args = [
+        "cost",
+        "--by",
+        "day",
+        "--tz",
+        "UTC",
+        "--since",
+        "2026-09-30",
+        "--until",
+        "2026-10-03",
+    ];
+    let v = json(agentlens(&home).args(args).args(["--format", "json"]));
+    let rows = v["rows"].as_array().unwrap();
+    let days: Vec<(&str, u64)> = rows
+        .iter()
+        .map(|r| (r["key"].as_str().unwrap(), r["requests"].as_u64().unwrap()))
+        .collect();
+    assert_eq!(
+        days,
+        [("2026-09-30", 0), ("2026-10-01", 0), ("2026-10-02", 3)]
+    );
+
+    let out = agentlens(&home)
+        .args(args)
+        .args(["--format", "csv"])
+        .assert()
+        .success();
+    let csv = String::from_utf8(out.get_output().stdout.clone()).unwrap();
+    let lines: Vec<&str> = csv.lines().collect();
+    assert_eq!(
+        lines[0],
+        "day,requests,input_tokens,output_tokens,cache_read_tokens,cache_write_tokens,measured_usd,estimated_usd,unpriced_requests,premium_requests,ai_credits"
+    );
+    assert!(lines[1].starts_with("2026-09-30,0,0,0,0,0,0.000000,0.000000,0,0,"));
+    assert!(lines[3].starts_with("2026-10-02,3,"), "{csv}");
+    assert_eq!(lines.len(), 4);
+
+    agentlens(&home).args(args).assert().success().stdout(
+        predicate::str::contains("2026-10-02")
+            .and(predicate::str::contains("per commit").not())
+            .and(predicate::str::contains("pull requests").not()),
+    );
 }
 
 #[test]
@@ -1021,7 +1068,7 @@ fn cost_relates_the_cost_to_commits_and_leaves_the_model_grouping_alone() {
         csv.lines()
             .next()
             .unwrap()
-            .ends_with("usd_per_pull_request")
+            .ends_with("usd_per_pull_request,outcome_cost_estimated")
     );
     let model: serde_json::Value = serde_json::from_slice(&run("model", "json")).unwrap();
     assert!(model["rows"][0].get("commits").is_none());
@@ -2181,7 +2228,7 @@ fn cost_by_session_has_a_row_per_session_and_top_limits_only_the_table() {
             .next()
             .unwrap()
             .ends_with(
-                "subagent_share,ai_credits,commits,pull_requests,outcome_measured,usd_per_commit,usd_per_pull_request"
+                "subagent_share,ai_credits,commits,pull_requests,outcome_measured,usd_per_commit,usd_per_pull_request,outcome_cost_estimated,ended_in_period"
             ),
         "{csv}"
     );
@@ -2201,6 +2248,77 @@ fn cost_by_session_has_a_row_per_session_and_top_limits_only_the_table() {
         "an estimated count has a tilde: {table}"
     );
     assert!(table.contains("1 more rows"), "{table}");
+}
+
+/// The `context` session has requests at 09:00:05, :10 and :30, and here a commit at :40.
+#[test]
+fn cost_counts_the_requests_of_the_period_and_marks_a_session_that_goes_on() {
+    let home = tempfile::tempdir().unwrap();
+    let projects = home.path().join(".claude/projects/-work-demo");
+    fs::create_dir_all(&projects).unwrap();
+    let text = fs::read_to_string(fixtures().join("context.jsonl")).unwrap();
+    let commit = r#"{"sessionId":"ctx1","cwd":"/work/demo","gitBranch":"main","timestamp":"2026-10-02T09:00:40Z","type":"assistant","isSidechain":false,"requestId":"r9","message":{"id":"m9","role":"assistant","model":"claude-test-1","content":[{"type":"tool_use","id":"t9","name":"Bash","input":{"command":"git commit -m \"feat: x\""}}]}}"#;
+    fs::write(projects.join("a.jsonl"), format!("{text}{commit}\n")).unwrap();
+    let file = price_file(&home);
+    let run = |format: &str, by: &str, bounds: &[&str]| {
+        let out = agentlens(&home)
+            .args(["cost", "--format", format, "--by", by, "--prices"])
+            .arg(&file)
+            .args(bounds)
+            .assert()
+            .success()
+            .get_output()
+            .stdout
+            .clone();
+        String::from_utf8(out).unwrap()
+    };
+    let report = |by: &str, bounds: &[&str]| -> Value {
+        serde_json::from_str(&run("json", by, bounds)).unwrap()
+    };
+    const SPLIT: &str = "2026-10-02T09:00:10Z";
+    let (before, after) = (["--until", SPLIT], ["--since", SPLIT]);
+
+    for by in ["model", "project", "branch", "issue", "session"] {
+        let of = |bounds: &[&str], field: &str| report(by, bounds)["total"][field].clone();
+        let (a, b) = (of(&before, "requests"), of(&after, "requests"));
+        assert_eq!((a, b), (1.into(), 2.into()), "{by}");
+        for field in ["requests", "input", "output", "cache_read", "cache_write"] {
+            let n = |bounds: &[&str]| of(bounds, field).as_u64().unwrap();
+            assert_eq!(n(&before) + n(&after), n(&[]), "{by} {field}");
+        }
+        let usd = |bounds: &[&str]| of(bounds, "estimated_usd").as_f64().unwrap();
+        assert!((usd(&before) + usd(&after) - usd(&[])).abs() < 1e-9, "{by}");
+    }
+
+    // The session goes on after `--until`: it is there with the request before it.
+    let open = &report("session", &before)["sessions"][0];
+    assert_eq!(open["ended_in_period"], false);
+    assert_eq!((&open["requests"], &open["input"]), (&1.into(), &10.into()));
+    assert_eq!(open["commits"], 1, "the JSON keeps the whole session");
+    let table = run("table", "session", &before);
+    assert!(table.contains("ended in period"), "{table}");
+    assert!(
+        !table.contains("~1 "),
+        "no commit of another period: {table}"
+    );
+    let csv = run("csv", "session", &before);
+    let row: Vec<&str> = csv.lines().nth(1).unwrap().split(',').collect();
+    assert_eq!((row[4], row[9]), ("", ""), "duration and peak: {csv}");
+    assert_eq!(row[20..], ["", "", "", "", "", "", "false"], "{csv}");
+
+    // It ends in the later period: its commit is there, divided into the cost of the whole session.
+    let whole = report("project", &[])["rows"][0]["usd_per_commit"].clone();
+    let project = &report("project", &after)["rows"][0];
+    assert_eq!(project["commits"], 1);
+    assert_eq!(project["usd_per_commit"], whole);
+    assert!(
+        report("project", &before)["rows"][0]
+            .get("commits")
+            .is_none()
+    );
+    let table = run("table", "session", &after);
+    assert!(!table.contains("ended in period"), "{table}");
+    assert!(table.contains("~1 "), "{table}");
 }
 
 /// The `basic` session ends at 10:02, the `skills` session at 11:06 on 2026-10-01: one in each hour.
@@ -2775,4 +2893,56 @@ fn resources_without_the_poimen_file_says_so_and_succeeds() {
     assert_eq!(v["sessions_with_data"], 0);
     assert!(v["rows"][0]["peak_memory"].is_null());
     run("csv").stderr(predicate::str::contains("No resource data was found"));
+}
+
+/// The `skills` session loads `demo` at 11:00:01; here it goes on with two requests.
+#[test]
+fn unused_leaves_out_a_skill_that_a_request_of_the_period_still_carries() {
+    let home = home();
+    let request = |second: u32| {
+        serde_json::json!({"sessionId": "s1", "cwd": "/work/demo", "gitBranch": "feat/demo",
+            "timestamp": format!("2026-10-01T12:00:{second:02}Z"), "type": "assistant",
+            "requestId": format!("late{second}"), "message": {"id": format!("late{second}"),
+            "role": "assistant", "model": "claude-test-1", "content": [{"type": "text", "text": "ok"}],
+            "usage": {"input_tokens": 10, "output_tokens": 5, "cache_read_input_tokens": 300,
+                "cache_creation_input_tokens": 0}}})
+    };
+    let file = home.path().join(".claude/projects/-work-demo/skills.jsonl");
+    let mut text = fs::read_to_string(&file).unwrap();
+    for second in [1, 2] {
+        text.push_str(&format!("{}\n", request(second)));
+    }
+    fs::write(&file, text).unwrap();
+    let run = |args: &[&str]| {
+        let out = agentlens(&home)
+            .args(["unused", "--since", "2026-10-01T12:00:00Z"])
+            .args(args)
+            .assert()
+            .success()
+            .get_output()
+            .stdout
+            .clone();
+        String::from_utf8(out).unwrap()
+    };
+    let names = |args: &[&str]| -> Vec<String> {
+        let v: Value = serde_json::from_str(&run(args)).unwrap();
+        let items = v["items"].as_array().unwrap();
+        let mut names: Vec<_> = items
+            .iter()
+            .map(|i| i["name"].as_str().unwrap().to_owned())
+            .collect();
+        names.sort();
+        names
+    };
+    assert_eq!(names(&["--format", "json"]), ["unused"]);
+    assert_eq!(
+        names(&["--format", "json", "--all"]),
+        ["demo", "orch", "unused"]
+    );
+    assert!(!run(&[]).contains("demo"));
+    let table = run(&["--all"]);
+    assert!(table.contains("0 (carried)"), "{table}");
+    let csv = run(&["--format", "csv", "--all"]);
+    let row = csv.lines().find(|l| l.contains(",demo,")).unwrap();
+    assert!(row.ends_with(",true"), "{csv}");
 }

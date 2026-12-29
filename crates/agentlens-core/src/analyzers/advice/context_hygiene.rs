@@ -1,5 +1,6 @@
 //! Context hygiene.
 
+use crate::adapter::Period;
 use crate::analyzers::advice::Inputs;
 use crate::analyzers::advice::common::{TOP, finding, n, session_label, share};
 use crate::analyzers::advice::context_size::{ContextSaving, add_growth_saving};
@@ -44,7 +45,7 @@ pub struct HygieneSession {
     pub source: Option<Source>,
     pub session: String,
     pub project: Option<PathBuf>,
-    /// Main-agent requests.
+    /// Main-agent requests of the whole session, like all its evidence below.
     pub requests: u64,
     /// The context of the first and of the largest main-agent request.
     pub first_tokens: u64,
@@ -61,7 +62,7 @@ pub struct HygieneSession {
     /// Fresh starts: recorded `/clear` events (measured), or 1 if the proxy saw one (estimated).
     pub clears: u64,
     pub clears_measured: bool,
-    /// The saving of this session (see [`hygiene_saving`]) and whether its requests were measured.
+    /// The saving on its requests of the period (see [`hygiene_saving`]) and whether its requests were measured.
     pub saved: u64,
     pub measured: bool,
 }
@@ -71,7 +72,8 @@ pub struct HygieneSession {
 pub struct ContextHygieneUse {
     /// The flagged sessions, largest peak first.
     pub sessions: Vec<HygieneSession>,
-    /// The saving over all main-agent requests of the flagged sessions (`requests` counts them all).
+    /// The saving over the main-agent requests of the period in the flagged sessions (`requests` counts
+    /// them all).
     pub saving: ContextSaving,
     /// The part of [`context_saving`](crate::analyzers::advice::context_saving) that lies in the flagged sessions: what the Context size finding
     /// leaves out when this finding is shown.
@@ -170,16 +172,20 @@ fn strong_growth(se: &SessionEvents) -> Option<(u64, u64)> {
 
 /// The input of the ContextHygiene finding.
 ///
-/// A session is flagged when it reached the near-limit flag of [`flow::SessionGrowth`] without a
+/// The sessions that end in the period are judged, each by all its events. A session is flagged when it reached the near-limit flag of [`flow::SessionGrowth`] without a
 /// compaction, has at least [`MANY_COMPACTIONS`] compactions, or never compacted and its context grew
 /// strongly (see [`strong_growth`]). The saving is, on every main-agent
-/// request of a flagged session, the input above the size of the session's first main-agent request (the
+/// request of the period in a flagged session, the input above the size of the session's first main-agent request (the
 /// quantity of [`context_saving`](crate::analyzers::advice::context_saving) without its threshold), priced per request with its own model.
-pub fn hygiene_saving(sessions: &[SessionEvents], prices: &PriceTable) -> ContextHygieneUse {
+pub fn hygiene_saving(
+    sessions: &[SessionEvents],
+    period: &Period,
+    prices: &PriceTable,
+) -> ContextHygieneUse {
     let mut out = ContextHygieneUse::default();
     let fresh = fresh_starts(sessions);
-    for &(count, measured) in &fresh {
-        if count > 0 {
+    for (se, &(count, measured)) in sessions.iter().zip(&fresh) {
+        if count > 0 && period.ends_in(&se.session) {
             if measured {
                 out.fresh_measured += 1;
             } else {
@@ -188,7 +194,7 @@ pub fn hygiene_saving(sessions: &[SessionEvents], prices: &PriceTable) -> Contex
         }
     }
     for se in sessions {
-        for e in &se.events {
+        for e in se.events.iter().filter(|e| period.counts(&se.session, e)) {
             let EventKind::Usage(u) = &e.kind else {
                 continue;
             };
@@ -212,6 +218,9 @@ pub fn hygiene_saving(sessions: &[SessionEvents], prices: &PriceTable) -> Contex
             continue;
         };
         let se = &sessions[i];
+        if !period.ends_in(&se.session) {
+            continue;
+        }
         let growth = if compactions == 0 {
             strong_growth(se)
         } else {
@@ -223,8 +232,8 @@ pub fn hygiene_saving(sessions: &[SessionEvents], prices: &PriceTable) -> Contex
         if !flagged {
             continue;
         }
-        let (saved, measured) = add_growth_saving(&mut out.saving, se, prices, 0);
-        add_growth_saving(&mut out.overlap, se, prices, LARGE_CONTEXT_TOKENS);
+        let (saved, measured) = add_growth_saving(&mut out.saving, se, period, prices, 0);
+        add_growth_saving(&mut out.overlap, se, period, prices, LARGE_CONTEXT_TOKENS);
         let (clears, clears_measured) = fresh[i];
         out.sessions.push(HygieneSession {
             source: Some(g.source),
@@ -376,13 +385,13 @@ pub(super) fn add(
         ));
         f.notes.push(match hygiene_usd {
             Some(usd) if hygiene.period_usd > 0.0 => format!(
-                "The saving is, on every main-agent request of these sessions, the input above the size of the session's first request: {:.1}% of the period's cost (~${:.2} of ~${:.2}). It assumes that the work could have started fresh at that size, so it is inferred.",
+                "The saving is, on every main-agent request of these sessions in the period, the input above the size of the session's first request: {:.1}% of the period's cost (~${:.2} of ~${:.2}). It assumes that the work could have started fresh at that size, so it is inferred.",
                 hygiene_share * 100.0,
                 usd,
                 hygiene.period_usd
             ),
             _ => format!(
-                "The saving is, on every main-agent request of these sessions, the input above the size of the session's first request: {:.1}% of the period's tokens (no price known). It assumes that the work could have started fresh at that size, so it is inferred.",
+                "The saving is, on every main-agent request of these sessions in the period, the input above the size of the session's first request: {:.1}% of the period's tokens (no price known). It assumes that the work could have started fresh at that size, so it is inferred.",
                 hygiene_share * 100.0
             ),
         });

@@ -48,13 +48,13 @@ pub fn run(
         .report
         .items
         .iter()
-        .filter(|i| all || i.uses == 0)
+        .filter(|i| all || i.is_unused())
         .collect();
 
     match display.format {
         Format::Json => {
             let mut report = run.report.clone();
-            report.items.retain(|i| all || i.uses == 0);
+            report.items.retain(|i| all || i.is_unused());
             display.print_json(&report)?;
         }
         Format::Csv => print!("{}", export::csv::unused(&items)?),
@@ -67,7 +67,11 @@ pub fn run(
                         i.name.clone(),
                         project(i),
                         clients(i),
-                        i.uses.to_string(),
+                        if i.carried && i.uses == 0 {
+                            "0 (carried)".to_owned()
+                        } else {
+                            i.uses.to_string()
+                        },
                         output::number(i.requests),
                         i.overhead_tokens
                             .map(|t| display.tokens(t))
@@ -100,6 +104,11 @@ pub fn run(
             println!(
                 "~ estimated. referenced by = installed agents, commands and skills that name an unused skill (a mention does not prove use). idle cost = baseline tokens x requests that carried the item; `unknown` means the client reports no data for MCP servers."
             );
+            if items.iter().any(|i| i.carried && i.uses == 0) {
+                println!(
+                    "0 (carried) = loaded before the period and still in the context of a request in it: not unused."
+                );
+            }
             println!("{} sessions in the period.", run.report.sessions);
         }
     }
