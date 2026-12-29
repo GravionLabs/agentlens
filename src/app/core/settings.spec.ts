@@ -6,6 +6,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { appConfig } from "../app.config";
 import { tokens } from "./format";
 import { Ipc } from "./ipc";
+import { LiveService } from "./live.service";
 import { FIXED_TIME_ZONE, TimeZoneService } from "./time-zone.service";
 import { TokenFormatService } from "./token-format.service";
 import { ZoomService } from "./zoom.service";
@@ -169,6 +170,20 @@ describe("app settings", () => {
 
     expect(item("appearance", "size", "number").get()).toBe(120);
     expect(item("display", "token-counts", "segmented").get()).toBe("rounded");
+  });
+
+  it("offers the minutes of the Live view and keeps the choice", () => {
+    const minutes = item("display", "live-minutes", "segmented");
+    expect(minutes.label).toBe("Live view: minutes");
+    expect(minutes.options.map((option) => option.value)).toEqual(["5", "15", "30", "60"]);
+    expect(minutes.get()).toBe("15");
+
+    void minutes.set("60");
+    expect(TestBed.inject(LiveService).minutes()).toBe(60);
+
+    TestBed.resetTestingModule();
+    configure();
+    expect(item("display", "live-minutes", "segmented").get()).toBe("60");
   });
 
   it("finds the items by search", () => {

@@ -1,6 +1,6 @@
 <hx-page-header [title]="title()" [subtitle]="summary()" [headingLevel]="2">
   <div hxPageActions class="actions">
-    <span class="window" data-testid="window">{{ filters.windowLabel() }}</span>
+    <span class="window" data-testid="window">{{ period() ?? filters.windowLabel() }}</span>
     <button
       hx-button
       type="button"

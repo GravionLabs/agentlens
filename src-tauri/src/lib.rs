@@ -171,6 +171,17 @@ async fn timeline(
     blocking(&ctx, move |c| api::timeline(c, &filters, &source, &id)).await
 }
 
+/// The sessions with activity in the last `minutes` minutes. The files are read at the call; of the
+/// filters only the sources and the project apply.
+#[tauri::command]
+async fn live(
+    ctx: Shared<'_>,
+    filters: Filters,
+    minutes: u32,
+) -> Result<Answer<agentlens_core::analyzers::live::LiveReport>, String> {
+    blocking(&ctx, move |c| api::live(c, &filters, minutes)).await
+}
+
 /// The call tree of one session.
 #[tauri::command]
 async fn call_tree(
@@ -273,6 +284,7 @@ pub fn run() {
             compare,
             sessions,
             timeline,
+            live,
             call_tree,
             cli_tools_status,
             cli_tools_install,

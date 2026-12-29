@@ -11,6 +11,7 @@ import type {
   CostData,
   EfficiencyReport,
   FlowData,
+  LiveReport,
   SessionSummary,
   SkillsData,
   SourceOverview,
@@ -43,6 +44,7 @@ const VIEW_COMMANDS = [
   "resources",
   "sessions",
   "cli_tools_status",
+  "live",
 ];
 
 afterEach(() => delete window.__demoFailures);
@@ -50,9 +52,9 @@ afterEach(() => delete window.__demoFailures);
 describe("DemoIpc", () => {
   it("answers every command the views call, the same every time", async () => {
     for (const command of VIEW_COMMANDS) {
-      const first = await ipc.invoke<Answer<unknown>>(command, { by: "model" });
+      const first = await ipc.invoke<Answer<unknown>>(command, { by: "model", minutes: 15 });
       expect(first.errors, command).toEqual([]);
-      expect(await ipc.invoke(command, { by: "model" }), command).toEqual(first);
+      expect(await ipc.invoke(command, { by: "model", minutes: 15 }), command).toEqual(first);
     }
     expect(window.__demoFailures).toBeUndefined();
   });
@@ -108,13 +110,38 @@ describe("DemoIpc", () => {
   });
 
   it("opens the timeline of a listed session and rejects an unknown one", async () => {
-    const [newest] = await data<SessionSummary[]>("sessions");
-    const t = await data<Timeline>("timeline", { source: newest.source, id: newest.id });
+    const sessions = await data<SessionSummary[]>("sessions");
+    const compacted = sessions.find((s) => s.id === "3f9a1c2e-checkout-flow")!;
+    const t = await data<Timeline>("timeline", { source: compacted.source, id: compacted.id });
     expect(t.points.length).toBeGreaterThan(0);
     expect(t.markers.map((m) => m.kind.type)).toContain("compaction");
     await expect(data("timeline", { source: "claude-code", id: "nope" })).rejects.toThrow(
       "not found",
     );
+  });
+
+  it("has live sessions from its history, one with a running subagent", async () => {
+    const report = await data<LiveReport>("live", { minutes: 15 });
+    const listed = await data<SessionSummary[]>("sessions");
+    expect(report.at).toBe("2026-10-01T12:00:00Z");
+    expect(report.sessions.map((s) => s.source)).toEqual([
+      "copilot-cli",
+      "claude-code",
+      "opencode",
+    ]);
+    for (const s of report.sessions) {
+      const known = listed.find((l) => l.id === s.id)!;
+      expect([s.last_event_at, s.model]).toEqual([known.ended_at, known.model]);
+      expect(s.last_event_at >= report.since && s.last_event_at <= report.at).toBe(true);
+    }
+    const [copilot, claude, opencode] = report.sessions;
+    expect(claude.running_subagents).toEqual({ count: 1, measured: false });
+    expect(claude.context_share).toBeCloseTo(claude.context_tokens! / 200_000);
+    expect(copilot.context_window).toBeNull();
+    expect(copilot.context_share).toBeNull();
+    expect(opencode.measured_usd).toBeGreaterThan(0);
+    expect(opencode.estimated_usd).toBe(0);
+    expect((await data<LiveReport>("live", { minutes: 1 })).sessions).toHaveLength(1);
   });
 
   it("builds the call tree of every listed session from its own figures", async () => {

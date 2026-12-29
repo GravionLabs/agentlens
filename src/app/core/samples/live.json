@@ -1,0 +1,37 @@
+{
+  "schema_version": 2,
+  "data": {
+    "at": "2026-10-02T09:05:00Z",
+    "since": "2026-10-02T08:50:00Z",
+    "sessions": [
+      {
+        "source": "claude-code",
+        "id": "context",
+        "project": "/work/demo",
+        "worktree": null,
+        "branch": "main",
+        "model": "claude-test-1",
+        "started_at": "2026-10-02T09:00:00Z",
+        "last_event_at": "2026-10-02T09:00:30Z",
+        "requests": 3,
+        "input": 40,
+        "output": 15,
+        "cache_read": 1000,
+        "cache_write": 1850,
+        "measured_usd": 0.0,
+        "estimated_usd": 0.007582500000000001,
+        "unpriced_requests": 0,
+        "ai_credits": 0.0,
+        "context_tokens": 820,
+        "context_window": 200000,
+        "context_share": 0.0041,
+        "running_subagents": {
+          "count": 0,
+          "measured": false
+        }
+      }
+    ]
+  },
+  "warnings": 0,
+  "errors": []
+}

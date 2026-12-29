@@ -9,6 +9,7 @@ The sidebar lists the views in three groups, Data, Optimize and Analyze, followe
 | View       | Shows                                                                         |
 | ---------- | ----------------------------------------------------------------------------- |
 | Sources    | which agents were found, where, and how many sessions and events were read    |
+| Live       | the sessions with activity in the last minutes, updated while the view is open |
 | Timeline   | the context size of every request of one session                              |
 | Flow       | context growth, tool errors and retry loops, hooks, waits and agent calls     |
 | Skills     | uses and cost per skill, with a cost split chart                              |
@@ -34,6 +35,12 @@ The [analyses](analyses.md) page explains what each one means.
 
 ![Cost: measured and estimated cost per model](../../site/public/screenshots/cost-light.png#gh-light-mode-only)
 ![Cost: measured and estimated cost per model](../../site/public/screenshots/cost-dark.png#gh-dark-mode-only)
+
+### Live
+
+**Live** lists the sessions with activity in the last minutes, the most recently active first: source, project, branch, model, requests, the cost so far, the context size and its share of the context window, the running subagents and the time of the last event in the [time zone](#time-zone). The figures are totals of the whole session with its subagents, as in [`agentlens status`](live.md). A `~` marks a cost that the client did not report in full (a part is estimated, or a request has no price) and a number of subagents that is judged by their recent activity; `n/a` marks a value that is not known, for example the subagents of a source that records no runs or the share of a model with an unknown window.
+
+The list updates 15 seconds after the previous answer arrived, never two updates at a time, and only while the view is open: the updates pause while the window is hidden and start again at once when it is visible. Nothing runs in the background. An update leaves the table and its sorting in place and shows its time above the table; if it fails, the last list stays, the error is shown and the next update runs as planned. **Refresh** updates at once. The sources and the project of the filter bar apply, the period and the roles do not. The setting **Live view: minutes** on **AgentLens › Display** is 5, 15 (default), 30 or 60 minutes; it applies at once and is remembered on this machine. Without an active session the view says so.
 
 ### Top tips
 
@@ -65,7 +72,7 @@ At the start the root is open, nodes are open down to depth 2, and a node with m
 
 ## Settings
 
-**Settings** at the bottom of the activity bar opens the settings. The **Appearance** page chooses the color mode (Light, Dark or System), the density, the font and the size of the interface; a change applies at once and is remembered on this machine. **AgentLens › Display** chooses the token format and the [time zone](#time-zone). The size and the token format are the same settings as in [the status bar](#the-status-bar): a change in one place shows in the other.
+**Settings** at the bottom of the activity bar opens the settings. The **Appearance** page chooses the color mode (Light, Dark or System), the density, the font and the size of the interface; a change applies at once and is remembered on this machine. **AgentLens › Display** chooses the token format, the [time zone](#time-zone) and the minutes of the [Live](#live) view. The size and the token format are the same settings as in [the status bar](#the-status-bar): a change in one place shows in the other.
 
 ### Time zone
 
@@ -73,7 +80,7 @@ At the start the root is open, nodes are open down to depth 2, and a node with m
 
 ## Filters and refresh
 
-The filter bar in the page header, above the view, sets the period, the sources and the project for every view. The application keeps the sessions it has read for a few minutes so that switching views is quick; **Refresh** next to the filter bar forgets them and reads the files again. On a narrow window the navigation opens with the menu button in the page header, and the filter bar scrolls sideways.
+The filter bar in the page header, above the view, sets the period, the sources and the project for every view (the [Live](#live) view takes no period). The application keeps the sessions it has read for a few minutes so that switching views is quick; **Refresh** next to the filter bar forgets them and reads the files again. On a narrow window the navigation opens with the menu button in the page header, and the filter bar scrolls sideways.
 
 ### Period
 
