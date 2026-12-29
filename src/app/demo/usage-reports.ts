@@ -11,6 +11,8 @@ import type {
   CostRow,
   EfficiencyReport,
   FlowData,
+  LiveReport,
+  LiveSession,
   ResourceReport,
   ResourceRow,
   RoleRow,
@@ -24,10 +26,12 @@ import type {
 import {
   DEMO_NOW,
   type DemoSession,
+  HAIKU,
   HOME,
   MCP_SERVERS,
   NO_USAGE,
   PRICES,
+  SECONDS_PER_REQUEST,
   SESSIONS,
   SKILLS,
   SONNET,
@@ -777,6 +781,53 @@ export function trend(): TrendReport {
 }
 
 /** Never offered: a browser has no binaries to link. */
+/** The context windows the demo knows; that of GPT is left unknown, as a client without one. */
+const WINDOWS: Record<string, number> = { [SONNET]: 200_000, [HAIKU]: 200_000 };
+
+/** Seconds a run counts as running after its last activity, as in the core. */
+const RUN_ACTIVITY_MS = 120_000;
+
+/** The sessions of the history with activity in the `minutes` before `DEMO_NOW`, as `api::live`. */
+export function live(minutes: unknown): LiveReport {
+  const now = Date.parse(DEMO_NOW);
+  const since = now - (typeof minutes === "number" ? minutes : 15) * 60_000;
+  const rows = SESSIONS.filter((s) => Date.parse(s.endedAt) >= since)
+    .sort((a, b) => b.endedAt.localeCompare(a.endedAt))
+    .map((s): LiveSession => {
+      const tokens = s.points[s.points.length - 1].context_tokens;
+      const window = WINDOWS[s.model] ?? null;
+      const running = (s.agents ?? []).filter((run) => {
+        if (run.at === undefined) return false;
+        const end = Date.parse(s.points[run.at].at!) + run.requests * SECONDS_PER_REQUEST * 1000;
+        return now - end <= RUN_ACTIVITY_MS;
+      }).length;
+      return {
+        source: s.source,
+        id: s.id,
+        project: s.project,
+        worktree: null,
+        branch: s.branch,
+        model: s.model,
+        started_at: s.startedAt,
+        last_event_at: s.endedAt,
+        requests: s.usage.requests,
+        input: s.usage.input,
+        output: s.usage.output,
+        cache_read: s.usage.cache_read,
+        cache_write: s.usage.cache_write,
+        measured_usd: s.costMeasured ? s.usd : 0,
+        estimated_usd: s.costMeasured ? 0 : s.usd,
+        unpriced_requests: 0,
+        ai_credits: 0,
+        context_tokens: tokens,
+        context_window: window,
+        context_share: window === null ? null : tokens / window,
+        running_subagents: { count: running, measured: s.source === "copilot-cli" },
+      };
+    });
+  return { at: DEMO_NOW, since: new Date(since).toISOString(), sessions: rows };
+}
+
 export function cliTools(): CliTools {
   return {
     supported: true,

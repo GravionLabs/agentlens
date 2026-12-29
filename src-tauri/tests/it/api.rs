@@ -454,6 +454,14 @@ fn json_samples_for_the_frontend_are_up_to_date() {
         ),
         ("budget", budget_sample()),
         (
+            "live",
+            serde_json::to_string_pretty(
+                // Five minutes after the last event of the Claude Code fixture.
+                &api::live_at(&ctx, &all, 15, "2026-10-02T09:05:00Z".parse().unwrap()).unwrap(),
+            )
+            .unwrap(),
+        ),
+        (
             "efficiency",
             serde_json::to_string_pretty(&api::efficiency(&ctx, &all, "source").unwrap()).unwrap(),
         ),

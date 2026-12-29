@@ -111,6 +111,8 @@ export interface AgentRun {
   kind: "agent" | "forked-skill";
   requests: number;
   context: number;
+  /** The request of the main agent that started it; default: spread over the start of the session. */
+  at?: number;
 }
 
 interface Spec {
@@ -118,7 +120,7 @@ interface Spec {
   id: string;
   project: string;
   model: string;
-  /** Days before `DEMO_NOW`, and the UTC hour it started. */
+  /** Days before `DEMO_NOW`, and the UTC hour it started (with a fraction for the minutes). */
   daysAgo: number;
   hour: number;
   requests: number;
@@ -174,7 +176,7 @@ const SPECS: Spec[] = [
     project: WEBSHOP,
     model: SONNET,
     daysAgo: 0,
-    hour: 8,
+    hour: 11.25,
     requests: 64,
     first: 24_000,
     peak: 186_000,
@@ -184,7 +186,8 @@ const SPECS: Spec[] = [
       ["code-review", 51, "user"],
       ["commit-message", 61, "nested"],
     ],
-    agents: [explore(9), reviewer(12)],
+    // The review still runs at `DEMO_NOW`.
+    agents: [explore(9), { ...reviewer(12), at: 55 }],
     branch: "feat/412-checkout-flow",
     issue: "412",
     commits: 4,
@@ -197,8 +200,8 @@ const SPECS: Spec[] = [
     id: "ses_7b21e0d4-invoice-pdf",
     project: BILLING,
     model: SONNET,
-    daysAgo: 1,
-    hour: 13,
+    daysAgo: 0,
+    hour: 11.5,
     requests: 31,
     first: 19_000,
     peak: 92_000,
@@ -219,8 +222,8 @@ const SPECS: Spec[] = [
     id: "c41d9a77-flaky-test",
     project: WEBSHOP,
     model: GPT,
-    daysAgo: 2,
-    hour: 10,
+    daysAgo: 0,
+    hour: 11.75,
     requests: 22,
     first: 17_000,
     peak: 64_000,
@@ -375,7 +378,7 @@ const SPECS: Spec[] = [
 ];
 
 const HOUR = 3_600_000;
-const SECONDS_PER_REQUEST = 40;
+export const SECONDS_PER_REQUEST = 40;
 
 const iso = (ms: number) => new Date(ms).toISOString().replace(".000Z", "Z");
 
@@ -437,7 +440,7 @@ function build(spec: Spec): DemoSession {
   }
   (spec.agents ?? []).forEach((run, i) => {
     markers.push(
-      marker(8 + i * 6, {
+      marker(run.at ?? 8 + i * 6, {
         type: "agent-call",
         agent_type: run.role,
         name: null,

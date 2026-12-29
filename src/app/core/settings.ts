@@ -6,6 +6,7 @@ import {
   provideEnvironmentInitializer,
 } from "@angular/core";
 import { HxSettingsRegistry, HxSettingsSection, provideHxSettings } from "@gravionlabs/helix-app";
+import { LIVE_MINUTES, LiveService } from "./live.service";
 import { TimeZoneService } from "./time-zone.service";
 import { TokenFormatService } from "./token-format.service";
 import { ZOOM_MAX, ZOOM_MIN, ZOOM_STEP, ZoomService } from "./zoom.service";
@@ -91,6 +92,25 @@ function timeSection(timeZone: TimeZoneService): HxSettingsSection {
   };
 }
 
+function liveSection(live: LiveService): HxSettingsSection {
+  return {
+    id: "live",
+    title: "Live view",
+    items: [
+      {
+        id: "live-minutes",
+        kind: "segmented",
+        label: "Live view: minutes",
+        description: "The Live view lists the sessions with activity in this many last minutes.",
+        keywords: ["session", "running"],
+        options: LIVE_MINUTES.map((m) => ({ value: String(m), label: String(m) })),
+        get: () => String(live.minutes()),
+        set: (value) => live.set(Number(value)),
+      },
+    ],
+  };
+}
+
 /**
  * The settings of the app: the shared helix pages with the interface size on Appearance, and the
  * group "AgentLens" with the page "Display". Every value saves on change, through the service that
@@ -106,13 +126,14 @@ export function provideAppSettings(): EnvironmentProviders {
       const format = inject(TokenFormatService);
       const timeZone = inject(TimeZoneService);
       timeZone.load();
+      const live = inject(LiveService);
       const registry = inject(HxSettingsRegistry);
       const removeGroup = registry.registerGroup({ id: GROUP, title: "AgentLens", order: 100 });
       const removePage = registry.registerPage({
         id: "display",
         group: GROUP,
         title: "Display",
-        sections: () => [numbersSection(format), timeSection(timeZone)],
+        sections: () => [numbersSection(format), timeSection(timeZone), liveSection(live)],
       });
       inject(DestroyRef).onDestroy(() => {
         removePage();

@@ -9,6 +9,7 @@ import type {
   CostData,
   EfficiencyReport,
   FlowData,
+  LiveReport,
   ResourceReport,
   SessionSummary,
   SkillsData,
@@ -29,6 +30,7 @@ import context from "./samples/context.json";
 import cost from "./samples/cost.json";
 import efficiency from "./samples/efficiency.json";
 import flow from "./samples/flow.json";
+import live from "./samples/live.json";
 import overview from "./samples/overview.json";
 import resources from "./samples/resources.json";
 import sessions from "./samples/sessions.json";
@@ -61,6 +63,7 @@ describe("samples from the backend", () => {
       callTree as unknown as Answer<CallTree>,
       calls as unknown as Answer<FlowData>,
       trend as unknown as Answer<TrendReport>,
+      live as unknown as Answer<LiveReport>,
     ];
     for (const a of answers) {
       expect(Object.keys(a).sort()).toEqual(["data", "errors", "schema_version", "warnings"]);
@@ -88,6 +91,9 @@ describe("samples from the backend", () => {
     expect(c.what_if?.target).toBe("claude-haiku-4-5");
     const o = (overview as unknown as Answer<SourceOverview[]>).data;
     expect(o.some((x) => !x.found)).toBe(true);
+    const [running] = (live as unknown as Answer<LiveReport>).data.sessions;
+    expect(running.running_subagents).toEqual({ count: 0, measured: false });
+    expect(running.context_tokens).toBeGreaterThan(0);
   });
 });
 

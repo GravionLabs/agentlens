@@ -14,6 +14,7 @@ export interface NavItem {
 
 export const NAV: NavItem[] = [
   { path: "overview", label: "Sources", group: "Data" },
+  { path: "live", label: "Live", group: "Data" },
   { path: "timeline", label: "Timeline", group: "Data" },
   { path: "flow", label: "Flow", group: "Data" },
   { path: "skills", label: "Skills", group: "Optimize" },
@@ -33,6 +34,10 @@ const views: Routes = [
   {
     path: "overview",
     loadComponent: () => import("./features/overview/overview").then((m) => m.Overview),
+  },
+  {
+    path: "live",
+    loadComponent: () => import("./features/live/live").then((m) => m.Live),
   },
   {
     path: "skills",

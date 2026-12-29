@@ -9,6 +9,8 @@ $ agentlens status
 
 Agents get the same data from the [MCP](mcp-server.md) tool `status`, so you can ask one what its session costs.
 
+To watch every session that is active now instead of one, open the [Live view](application.md#live) of the desktop application: it lists them with these figures and updates itself while it is open.
+
 ## What the line counts
 
 - **Cost** of the whole session with its subagents, in USD: what the client reported plus what AgentLens computed from the tokens and a price table. A `~` says that the figure is not all reported by the client: a part is estimated, or some requests have no price and are missing from it. `n/a` says that no request has a price; the cost is unknown, not zero. See [Measured and estimated](measured-and-estimated.md).

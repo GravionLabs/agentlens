@@ -902,3 +902,40 @@ export interface BudgetReport {
   /** In the order of the file. */
   budgets: BudgetUse[];
 }
+
+/** The sessions with activity in the last minutes (`live`). */
+export interface LiveReport {
+  /** The instant the report is for. */
+  at: string;
+  since: string;
+  /** The most recently active first. */
+  sessions: LiveSession[];
+}
+
+/** One active session; the tokens and the cost are totals of the whole session with its subagents. */
+export interface LiveSession {
+  source: SourceId;
+  id: string;
+  project: string | null;
+  worktree: string | null;
+  branch: string | null;
+  /** The model of the latest main-agent request. */
+  model: string | null;
+  started_at: string | null;
+  last_event_at: string;
+  requests: number;
+  input: number;
+  output: number;
+  cache_read: number;
+  cache_write: number;
+  measured_usd: number;
+  estimated_usd: number;
+  unpriced_requests: number;
+  ai_credits: number;
+  context_tokens: number | null;
+  context_window: number | null;
+  /** 0 to 1. */
+  context_share: number | null;
+  /** `null` for a source that records no runs. */
+  running_subagents: { count: number; measured: boolean } | null;
+}

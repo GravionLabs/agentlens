@@ -40,6 +40,14 @@ fn handle(ctx: &Context, command: &str, args: &Value) -> Result<String, String> 
         "overview" => json(api::overview(ctx, &filters)),
         "skills" => json(api::skills(ctx, &filters)),
         "context" => json(api::context(ctx, &filters)),
+        "live" => {
+            let minutes = args
+                .get("minutes")
+                .and_then(Value::as_u64)
+                .and_then(|m| u32::try_from(m).ok())
+                .ok_or("`minutes` must be a number")?;
+            json(api::live(ctx, &filters, minutes))
+        }
         "unused" => json(api::unused(ctx, &filters)),
         "flow" => json(api::flow(ctx, &filters)),
         "cost" => {
