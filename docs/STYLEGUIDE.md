@@ -44,18 +44,11 @@ The data rule is in [AGENTS.md](../AGENTS.md#rules) (*Measured vs. estimated*); 
 
 ## Lint
 
-`pnpm lint` and CI enforce the base guide with the Helix lint preset: no raw control in a template, no literal color, font sizes from the type scale, no component CSS for a native control or a `.btn*` class, no color token of a control set by the app, `hxForm` on a form with fields, and the button hierarchy. An exception is an entry with a reason in `scripts/lint/helix-allow.json`: one entry per file and rule, listed under Deviations when it departs from the base guide. See [lint.md](agents-md-refs/lint.md).
+`pnpm lint` enforces the base guide. An exception is an entry with a reason in `scripts/lint/helix-allow.json`: one entry per file and rule, listed under Deviations when it departs from the base guide.
 
 ## Contrast of controls
 
-axe-core does not measure the border of a control, so a browser check does: `pnpm test:e2e` (once before: `pnpm exec playwright install chromium`). It starts the demo as `pnpm screenshots` does, opens the views of `scripts/screenshots/views.mjs`, a form with an error, the custom period, an open dialog (date range picker) and an open menu (export) in light and dark, and runs axe-core (WCAG 2.2 A and AA) and `@gravionlabs/helix-lint/contrast` (3:1, WCAG 1.4.11). The job `contrast` of `app.yml` runs it on every pull request.
-
-A finding is fixed: leave the color to Helix, or use `--h-border-control` for a control of the app. Only what the app cannot fix goes into `e2e/baseline.json`. An entry is named by the finding (`control <element>`, `not-measured <element>` or `axe <rule> <element>`) and needs:
-
-- `reason`: why it stays and whose it is to change;
-- `found`: each screen with the number of findings as `[light, dark]`.
-
-More findings than listed fail, and so do fewer, and an entry that names no screen of the run: the baseline only shrinks.
+`pnpm test:e2e` checks the contrast of controls and text in a browser (once before: `pnpm exec playwright install chromium`). A finding is fixed: leave the color to Helix, or use `--h-border-control` for a control of the app. Only what the app cannot fix goes into `e2e/baseline.json`, with a `reason` that says why it stays and whose it is to change.
 
 ## Deviations
 

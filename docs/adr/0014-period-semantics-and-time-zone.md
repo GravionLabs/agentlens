@@ -2,7 +2,7 @@
 
 - Status: Accepted (owner decisions of 2026-12-28)
 - Context: PBI #778, Feature #737; implementation in #779 to #784
-- See also: [ADR 0012](0012-resource-data-source.md) (resource samples), [output-contract.md](../agents-md-refs/output-contract.md) (the schema version)
+- See also: [ADR 0012](0012-resource-data-source.md) (resource samples), [output_contract.rs](../../crates/agentlens-core/tests/it/output_contract.rs) (the schema version)
 
 ## Context
 

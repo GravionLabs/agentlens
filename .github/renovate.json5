@@ -1,6 +1,6 @@
 // Renovate keeps npm packages, Cargo crates (the workspace: crates/ and src-tauri) and GitHub Actions current: at most
 // two grouped pull requests against release/next (all non-major, all major), gated by CI, merged by a person (no
-// automerge). See docs/agents-md-refs/workflows.md.
+// automerge).
 {
   $schema: "https://docs.renovatebot.com/renovate-schema.json",
   // github>GravionLabs/ci: 7 days minimum release age (security fixes and GravionLabs/ci exempt), actions pinned to

@@ -76,7 +76,9 @@ describe("the built site", () => {
       .filter((file) => file.endsWith(".html") && !file.startsWith("pagefind"))
       .map((file) => relative(out, join(out, file)).replaceAll("\\", "/"))
       .sort();
-    expect(built).toEqual(BUILT);
+    const fix =
+      "add a new page to BUILT in site/tests/pages.spec.ts; a page that moved or vanished breaks links from outside";
+    expect(built, fix).toEqual(BUILT);
   });
 
   it("names the social preview as the picture of a shared link", () => {
