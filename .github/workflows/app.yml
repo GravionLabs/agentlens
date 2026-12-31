@@ -67,8 +67,9 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
-      - run: pnpm exec playwright install --with-deps chromium
       # Also after a red lint, so one run shows every finding.
+      - run: pnpm exec playwright install --with-deps chromium
+        if: ${{ !cancelled() }}
       - run: pnpm test:e2e
         if: ${{ !cancelled() }}
 
