@@ -297,6 +297,8 @@ function amount(r: CostRow): string {
       gap: var(--h-space-4);
       max-width: 28rem;
       margin: var(--h-space-3) 0;
+      --h-inputtext-border-color: transparent;
+      --h-select-border-color: transparent;
     }
     .actions {
       display: flex;
