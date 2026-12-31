@@ -10,7 +10,7 @@ import { pathToFileURL } from "node:url";
 
 /** What the frontend and the application crate are made of. */
 const app =
-  /^(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|angular\.json|tsconfig[^/]*\.json|eslint\.config\.mjs|stylelint\.config\.mjs|scripts\/lint\/.*|scripts\/app-changes\.mjs|\.oxlintrc\.json|\.oxfmtrc\.json|vitest\.[^/]*|src\/.*|src-tauri\/.*|crates\/agentlens-core\/.*|\.github\/workflows\/(app|windows-installer|release)\.yml)$/;
+  /^(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|angular\.json|tsconfig[^/]*\.json|eslint\.config\.mjs|stylelint\.config\.mjs|scripts\/lint\/.*|scripts\/screenshots(\.mjs|\/.*)|e2e\/.*|scripts\/app-changes\.mjs|\.oxlintrc\.json|\.oxfmtrc\.json|vitest\.[^/]*|src\/.*|src-tauri\/.*|crates\/agentlens-core\/.*|\.github\/workflows\/(app|windows-installer|release)\.yml)$/;
 
 /** What the Windows installer is made of, and its test. */
 const installer =

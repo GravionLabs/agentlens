@@ -16,7 +16,14 @@
     >
       Version {{ updates.update()?.version }} is available
     </hx-message>
-    <button hx-button type="button" variant="outlined" size="small" (click)="install()">
+    <button
+      hx-button
+      type="button"
+      variant="outlined"
+      severity="secondary"
+      size="small"
+      (click)="install()"
+    >
       Install and restart
     </button>
   }
@@ -41,7 +48,14 @@
           Update failed
           <span class="detail">{{ message() }}</span>
         </hx-message>
-        <button hx-button type="button" variant="outlined" size="small" (click)="install()">
+        <button
+          hx-button
+          type="button"
+          variant="outlined"
+          severity="secondary"
+          size="small"
+          (click)="install()"
+        >
           Install and restart
         </button>
       }

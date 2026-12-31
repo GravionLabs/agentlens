@@ -141,17 +141,33 @@ describe("FilterBar", () => {
     expect(ctx.filters.since()).toBe("30d");
   });
 
-  it("applies a valid last N and shows an error for zero without sending it", async () => {
+  it("applies a valid last N on Enter or on leaving and shows an error for zero without sending it", async () => {
     const ctx = await render();
     await chooseCustom(ctx);
     const input = ctx.el.querySelector<HTMLInputElement>("#filter-last")!;
-    input.value = "6";
-    input.dispatchEvent(new Event("change"));
-    ctx.fixture.detectChanges();
+    const type = (text: string) => {
+      input.value = text;
+      input.dispatchEvent(new Event("input"));
+      ctx.fixture.detectChanges();
+    };
+    const leave = () => {
+      input.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+      ctx.fixture.detectChanges();
+    };
+    // Leaving the untouched field does not set a filter.
+    leave();
+    expect(ctx.filters.last()).toBeNull();
+    // Typing alone does not apply: the digits of a longer number would each load.
+    type("1");
+    type("14");
+    expect(ctx.filters.last()).toBeNull();
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    expect(ctx.filters.last()).toEqual({ last: 14, unit: "d" });
+    type("6");
+    leave();
     expect(ctx.filters.last()).toEqual({ last: 6, unit: "d" });
-    input.value = "0";
-    input.dispatchEvent(new Event("change"));
-    ctx.fixture.detectChanges();
+    type("0");
+    leave();
     expect(ctx.el.querySelector('[role="alert"]')!.textContent).toContain("greater than zero");
     expect(ctx.filters.last()).toEqual({ last: 6, unit: "d" });
   });
