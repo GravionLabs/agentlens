@@ -8,3 +8,8 @@
 button {
   font: 600 13px sans-serif;
 }
+
+/* A color of a control set by the app. */
+:host {
+  --h-form-field-border-color: transparent;
+}

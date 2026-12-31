@@ -11,10 +11,5 @@
     "skipLabels": [
       "skip-adr"
     ]
-  },
-  "deliver": {
-    "mergeProtected": true,
-    "notifications": false,
-    "requireReady": true
   }
 }

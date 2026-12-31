@@ -112,6 +112,8 @@ describe("the jobs of a pull request", () => {
     ["src-tauri/src/lib.rs", "true"],
     ["crates/agentlens-core/src/lib.rs", "true"],
     ["scripts/app-changes.mjs", "true"],
+    ["scripts/screenshots/app.mjs", "true"],
+    ["e2e/baseline.json", "true"],
     ["pnpm-lock.yaml", "true"],
     ["docs/releasing.md", "false"],
     ["raycast/src/agentlens.ts", "false"],

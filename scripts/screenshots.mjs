@@ -8,9 +8,10 @@ import { spawn } from "node:child_process";
 import { existsSync, mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { TIME, VIEWPORT, VIEWS } from "./screenshots/views.mjs";
+import { contextOptions, openView, startServer, THEMES } from "./screenshots/app.mjs";
+import { VIEWS } from "./screenshots/views.mjs";
 
-export const THEMES = ["light", "dark"];
+export { THEMES };
 const DEFAULT_OUT = "site/public/screenshots";
 /** Not the port of `pnpm start`, so a running sample-mode server is never photographed. */
 const PORT = 1431;
@@ -33,14 +34,6 @@ export function parseArgs(args) {
   return { out: resolve(out), views };
 }
 
-async function reachable(url) {
-  try {
-    return (await fetch(url)).ok;
-  } catch {
-    return false;
-  }
-}
-
 /** Runs a `pnpm exec` command to its end. */
 function pnpmExec(args) {
   return new Promise((done, fail) => {
@@ -53,61 +46,13 @@ function pnpmExec(args) {
   });
 }
 
-/** Starts the dev server of the demo; resolves with its URL and a stop function. */
-async function startServer() {
-  const url = `http://localhost:${PORT}/`;
-  if (await reachable(url)) throw new Error(`port ${PORT} is in use: stop what answers on ${url}`);
-  const windows = process.platform === "win32";
-  const child = spawn(
-    "pnpm",
-    ["exec", "ng", "serve", "--configuration", "demo", "--port", String(PORT)],
-    { stdio: ["ignore", "ignore", "inherit"], detached: !windows, shell: windows },
-  );
-  let exited = false;
-  child.on("exit", () => (exited = true));
-  // `pnpm` and the `ng` it started: the process group, `taskkill` on Windows.
-  const stop = () => {
-    if (exited || !child.pid) return;
-    if (windows) spawn("taskkill", ["/pid", String(child.pid), "/T", "/F"]);
-    else process.kill(-child.pid, "SIGTERM");
-  };
-  process.once("SIGINT", () => {
-    stop();
-    process.exit(130);
-  });
-  for (let i = 0; i < 900; i++) {
-    if (await reachable(url)) return { url, stop };
-    if (exited) throw new Error("ng serve exited");
-    await new Promise((r) => setTimeout(r, 200));
-  }
-  stop();
-  throw new Error(`ng serve did not answer on ${url}`);
-}
-
 /** Takes one picture; resolves with the reason it failed, or null. */
 async function shoot(browser, url, view, theme, out) {
-  const context = await browser.newContext({
-    colorScheme: theme,
-    viewport: VIEWPORT,
-    deviceScaleFactor: 1,
-    reducedMotion: "reduce",
-    locale: "en-US",
-    timezoneId: "UTC",
-  });
+  const context = await browser.newContext(contextOptions(theme));
   const page = await context.newPage();
-  const errors = [];
-  page.on("pageerror", (err) => errors.push(`page error: ${err.message}`));
   page.setDefaultTimeout(30_000);
   try {
-    await page.clock.setFixedTime(Date.parse(TIME));
-    await page.goto(new URL(view.route, url).href);
-    await view.run(page);
-    // Let the signals settle: the fonts, the first paint of the panels.
-    await page.evaluate(() => document.fonts.ready);
-    await page.waitForTimeout(500);
-    const missing = await page.evaluate(() => window.__demoFailures ?? []);
-    if (missing.length) throw new Error(`no demo answer for ${[...new Set(missing)].join(", ")}`);
-    if (errors.length) throw new Error(errors.join(", "));
+    await openView(page, url, view);
     const file = join(out, `${view.name}-${theme}.png`);
     await page.screenshot({ path: file, animations: "disabled", caret: "hide" });
     console.log(file);
@@ -132,7 +77,7 @@ async function main(args) {
     await pnpmExec(["playwright", "install", "chromium"]);
   }
   mkdirSync(out, { recursive: true });
-  const server = await startServer();
+  const server = await startServer(PORT);
   const failures = [];
   try {
     const browser = await chromium.launch();

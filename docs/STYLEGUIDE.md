@@ -2,7 +2,7 @@ Extends: node_modules/@gravionlabs/helix-ui/styleguide/STYLEGUIDE.md
 
 # UI style guide
 
-Binding for every UI change of the application (`src`). Read the base guide named above first (installed by `pnpm install`; [helix-ui 23.17.0](https://github.com/GravionLabs/helix/blob/v23.17.0/docs/styleguide/STYLEGUIDE.md)), then this file. This file holds only the rules of AgentLens and its deviations; where it says nothing, the base applies. A deviation not listed here needs a reason in the PR. The standalone report (`crates/agentlens-core/assets/report.html`) is not covered.
+Binding for every UI change of the application (`src`). Read the base guide named above first (installed by `pnpm install`; [helix-ui 23.24.0](https://github.com/GravionLabs/helix/blob/v23.24.0/docs/styleguide/STYLEGUIDE.md)), then this file. This file holds only the rules of AgentLens and its deviations; where it says nothing, the base applies. A deviation not listed here needs a reason in the PR. The standalone report (`crates/agentlens-core/assets/report.html`) is not covered.
 
 ## Color
 
@@ -44,7 +44,11 @@ The data rule is in [AGENTS.md](../AGENTS.md#rules) (*Measured vs. estimated*); 
 
 ## Lint
 
-`pnpm lint` and CI enforce the base guide with the Helix lint preset: no raw control in a template, no literal color, font sizes from the type scale, no component CSS for a native control or a `.btn*` class. An exception is an entry with a reason in `scripts/lint/helix-allow.json`: one entry per file and rule, listed under Deviations when it departs from the base guide. See [lint.md](agents-md-refs/lint.md).
+`pnpm lint` enforces the base guide. An exception is an entry with a reason in `scripts/lint/helix-allow.json`: one entry per file and rule, listed under Deviations when it departs from the base guide.
+
+## Contrast of controls
+
+`pnpm test:e2e` checks the contrast of controls and text in a browser (once before: `pnpm exec playwright install chromium`). A finding is fixed: leave the color to Helix, or use `--h-border-control` for a control of the app. Only what the app cannot fix goes into `e2e/baseline.json`, with a `reason` that says why it stays and whose it is to change.
 
 ## Deviations
 

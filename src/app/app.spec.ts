@@ -302,7 +302,7 @@ describe("app", () => {
     expect(bar.querySelector("app-status-bar")?.getAttribute("slot")).toBe("end");
     expect(bar.querySelector('app-status-bar button[aria-label="Larger"]')).not.toBeNull();
     expect(
-      bar.querySelector('app-status-bar button[aria-label="Round token counts"]'),
+      bar.querySelector('app-status-bar button[aria-label$="round token counts"]'),
     ).not.toBeNull();
     expect(bar.querySelector("app-cli-tools")).not.toBeNull();
     expect(bar.querySelector("app-update-status")).not.toBeNull();

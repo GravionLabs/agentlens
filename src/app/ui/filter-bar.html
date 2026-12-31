@@ -16,18 +16,18 @@
     <div class="field last">
       <label for="filter-last">Last</label>
       <div class="pair">
-        <input
-          hx-input
+        <hx-input-number
           fluid
           size="small"
-          id="filter-last"
-          type="number"
+          inputId="filter-last"
           placeholder="Last"
-          min="1"
-          step="1"
-          [attr.aria-invalid]="lastError() ? 'true' : null"
+          [step]="1"
+          [useGrouping]="false"
+          [invalid]="!!lastError()"
           [value]="lastValue()"
-          (change)="setLastNumber($event)"
+          (valueChange)="editLast($event)"
+          (keydown.enter)="commitLast()"
+          (focusout)="commitLast()"
         />
         <hx-select
           inputId="filter-last-unit"
@@ -63,6 +63,7 @@
     <label for="filter-sources">Sources</label>
     <hx-multi-select
       inputId="filter-sources"
+      ariaLabel="Sources"
       fluid
       size="small"
       [options]="sources"
@@ -92,6 +93,7 @@
       <label for="filter-roles">Roles</label>
       <hx-multi-select
         inputId="filter-roles"
+        ariaLabel="Roles"
         fluid
         size="small"
         [options]="roles()"

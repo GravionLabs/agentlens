@@ -55,7 +55,7 @@ describe("helix theme", () => {
     const all: Record<string, string> = { ...manifest.dependencies, ...manifest.devDependencies };
     expect(Object.keys(all)).not.toContain("@gravionlabs/helix-shell");
     expect(Object.keys(all)).not.toContain("@ngrx/signals");
-    // helix-starlight belongs to the documentation site and is pinned on its own (docs/agents-md-refs/docs-site.md).
+    // helix-starlight belongs to the documentation site and is pinned on its own.
     const versions = Object.entries(all)
       .filter(([name]) => /^@gravionlabs\/helix-(?!starlight)/.test(name))
       .map(([, version]) => version);

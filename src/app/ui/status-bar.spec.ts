@@ -24,7 +24,7 @@ describe("StatusBar token format switch", () => {
     const fixture = TestBed.createComponent(StatusBar);
     fixture.detectChanges();
     const el = fixture.nativeElement as HTMLElement;
-    const button = el.querySelector<HTMLButtonElement>('button[aria-label="Round token counts"]')!;
+    const button = el.querySelector<HTMLButtonElement>('button[aria-label$="round token counts"]')!;
     expect(button.getAttribute("aria-pressed")).toBe("false");
     expect(tokens(2114305)).not.toContain("M");
     button.click();
@@ -108,7 +108,7 @@ describe("StatusBar sample mode", () => {
   it("keeps the token toggle and the zoom controls in sample mode", async () => {
     const { el } = await renderBar(true, null);
     for (const label of ["Round token counts", "Smaller", "Reset size", "Larger"]) {
-      expect(el.querySelector(`button[aria-label="${label}"]`), label).not.toBeNull();
+      expect(el.querySelector(`button[aria-label$="${label}" i]`), label).not.toBeNull();
     }
   });
 });
@@ -119,8 +119,8 @@ describe("StatusBar zoom controls", () => {
     const { el } = await renderBar(false, "0.7.1");
     const zoom = TestBed.inject(ZoomService);
     const click = (label: string) =>
-      el.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!.click();
-    const reset = el.querySelector<HTMLButtonElement>('button[aria-label="Reset size"]')!;
+      el.querySelector<HTMLButtonElement>(`button[aria-label$="${label}" i]`)!.click();
+    const reset = el.querySelector<HTMLButtonElement>('button[aria-label$="reset size"]')!;
     expect(reset.classList.contains("hx-button")).toBe(true);
     expect(reset.textContent?.trim()).toBe("100%");
     click("Larger");
@@ -153,7 +153,7 @@ describe("StatusBar and the settings services", () => {
     TestBed.inject(ZoomService).setFactor(1.3);
     TestBed.inject(TokenFormatService).set("rounded");
     TestBed.tick();
-    const button = (label: string) => el.querySelector(`button[aria-label="${label}"]`)!;
+    const button = (label: string) => el.querySelector(`button[aria-label$="${label}" i]`)!;
     expect(button("Reset size").textContent?.trim()).toBe("130%");
     expect(button("Round token counts").getAttribute("aria-pressed")).toBe("true");
   });

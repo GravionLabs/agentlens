@@ -40,7 +40,7 @@ import { Status } from "../../ui/status";
       margin: 4px 0;
     }
     .missing {
-      opacity: 0.65;
+      border-style: dashed;
     }
     .big {
       font-size: var(--h-font-size-2xl);

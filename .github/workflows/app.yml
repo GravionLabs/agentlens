@@ -1,6 +1,6 @@
 name: App
 
-# Checks for the desktop application. On pull requests the `changes` job decides
+# Checks for the desktop application. Lint and the browser check run always. On pull requests the `changes` job decides
 # from the diff whether the frontend, the Tauri crate or this workflow changed
 # (scripts/app-changes.mjs), whether the Windows installer did, and whether
 # Windows-only code did (job `windows-code`, for the CLI crates; it is here and
@@ -50,10 +50,33 @@ jobs:
         shell: bash
         run: node scripts/app-changes.mjs | tee -a "$GITHUB_OUTPUT"
 
+  # Lint and the browser check (e2e/) hold the contrast of the controls. They run on every pull
+  # request, whatever it changes.
+  contrast:
+    name: lint and contrast of controls
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      # Also after a red lint, so one run shows every finding.
+      - run: pnpm exec playwright install --with-deps chromium
+        if: ${{ !cancelled() }}
+      - run: pnpm test:e2e
+        if: ${{ !cancelled() }}
+
   frontend:
     needs: changes
     if: needs.changes.outputs.app == 'true'
-    name: frontend (lint, format, test, build)
+    name: frontend (format, test, build)
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -63,7 +86,6 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm lint
       - run: pnpm format:check
       - run: pnpm test
       - run: pnpm build
@@ -129,7 +151,7 @@ jobs:
   app:
     name: app
     if: always()
-    needs: [changes, frontend, tauri, windows, windows-code]
+    needs: [changes, contrast, frontend, tauri, windows, windows-code]
     runs-on: ubuntu-24.04
     steps:
       - env:
