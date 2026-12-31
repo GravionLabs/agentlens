@@ -6,7 +6,7 @@ AgentLens reads the session files of coding agents: client files ─► adapter 
 
 ## Commands
 
-Run what covers your change; CI runs the rest. A pull request that changes Windows-only code (a Rust file or `Cargo.toml` with a condition on `windows`) is also checked on Windows; the rule is in `scripts/app-changes.mjs`.
+Run what covers your change; CI runs the rest.
 
 ```sh
 cargo fmt --all --check
@@ -47,4 +47,4 @@ Integration tests are one binary per crate: a new test is a module in `tests/it/
 
 ## Adding a rule
 
-A new rule must be non-obvious, repeatedly encountered, specific enough to act on and not enforceable by a formatter, linter, test or other check (that becomes the check). Agents do not add it here: write it under "Suggested AGENTS.md additions" in the pull request; a person decides. Never write the state of work here or in a reference file. CI fails when this file or a reference file has more than 8,000 characters, or a reference file is not named here.
+Agents do not add a rule here: write it under "Suggested AGENTS.md additions" in the pull request; a person decides. Never write the state of work here or in a reference file.
