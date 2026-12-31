@@ -1,12 +1,11 @@
 # Desktop application
 
-- `src-tauri` (crate `agentlens-app`) is a thin shell: the plain function per analysis (taking the CLI's filter and returning the core's report types in an `Answer { data, warnings, errors }`) lives in `agentlens-core::api` and is shared with the MCP server. New logic belongs in `agentlens-core` so the CLI benefits too.
-- Views call commands through `analysis()` in `src/app/core`; `types.ts` mirrors the JSON, and the samples in `src/app/core/samples` come from the Rust tests (`UPDATE_SAMPLES=1`). A change in a core report type needs a matching change in `types.ts`.
+- A change in a core report type needs a matching change in `src/app/core/types.ts`.
 
 ## UI
 
-- UI style guide, binding (a deviation needs a reason in the PR): before changing UI, read the base guide `node_modules/@gravionlabs/helix-ui/styleguide/STYLEGUIDE.md`, then [docs/STYLEGUIDE.md](../STYLEGUIDE.md) (our rules and deviations), and for feedback, dialogs, empty states and motion the Helix [UX-RULES.md](https://github.com/GravionLabs/helix/blob/v23.24.0/docs/styleguide/ux-rules.md); open a guide's deep-dive file when its condition applies.
-- helix-ui and helix-app are the adopted UI libraries ([ADR 0007](../adr/0007-helix-ui.md), settings view [ADR 0009](../adr/0009-settings-view-on-helix-desktop.md), window frame [ADR 0011](../adr/0011-window-frame-on-helix-app.md)); chart.js via `HxChart` is the chosen stack for a chart built on a library (add the dependency with the first one). Both existing charts stay SVG and the components ADR 0007 lists stay hand-written. A new UI or chart dependency beyond the ADR needs a decision.
-- `src/styles/base.css` holds the element defaults and the `.card` frame the views are built on. Its reset lies in `@layer base`; its unlayered rules and those of `src/styles.css` win over the styles of Helix components, which lie in `@layer components`.
+- Before changing UI, read [docs/STYLEGUIDE.md](../STYLEGUIDE.md).
+- chart.js via `HxChart` is the chosen stack for a chart built on a library. A new UI or chart dependency needs a decision ([ADR 0007](../adr/0007-helix-ui.md)).
+- `src/styles/base.css` holds the element defaults and the `.card` frame the views are built on.
 - A new setting is an item registered in `src/app/core/settings.ts` (on a page of the registry, or in an `extraSections` entry of the Appearance page through `provideHxSettings`), not a new status-bar toggle or a hand-built page; its `get` and `set` go through a service in `src/app/core`. Single values save on change; only a form of dependent fields gets a section with a Save button.
-- Build forms with `hx-field`, rows of a list with `hx-list-row` and toggles with `hx-select-button`; take text sizes from the type scale (`--h-font-size-*`) and gaps and paddings from the spacing tokens (`--h-space-*`), not from literal values. Global actions go into `topbarActions` of the shell (the page header); the nav rail only navigates.
+- Take gaps and paddings from the spacing tokens (`--h-space-*`), not from literal values.

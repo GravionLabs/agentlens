@@ -23,7 +23,7 @@ site/.astro
 
 # agent runtime files (bus database, installed skills)
 /.agents/*
-!.agents/skills/
 !.agents/config.json
 !.agents/lessons/
+/.claude/skills/
 .postcss-angular/
