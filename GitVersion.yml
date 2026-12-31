@@ -1,1 +1,2 @@
+# Do not pin next-version here: the version is the next minor of the last tag.
 mode: ContinuousDeployment

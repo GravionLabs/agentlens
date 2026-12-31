@@ -28,7 +28,7 @@ Integration tests are one binary per crate: a new test is a module in `tests/it/
 - **Timestamps** are `jiff::Timestamp` (UTC instants) everywhere in the model.
 - **Privacy:** tests and fixtures use synthetic data only (no real prompts, file contents, paths of real projects or secrets).
 - **Documentation:** `docs/` is the single source; `site/` renders it and copies nothing (ADR 0005).
-- Never write the state of work here or in a reference file.
+- Never write the state of work here.
 
 ## Branches and decisions
 
@@ -38,10 +38,6 @@ Integration tests are one binary per crate: a new test is a module in `tests/it/
 
 ## Read before
 
-- Before changing `src/` or `src-tauri/`, read `docs/agents-md-refs/application.md`.
 - Before changing anything an analysis prints (report types, JSON, snapshots), read the head of `crates/agentlens-core/tests/it/output_contract.rs`.
-- Before changing lint or format configuration, suppressing a finding or raising a lint tool, read `docs/agents-md-refs/lint.md`.
-- Before changing `.github/` or a dependency version, read `docs/agents-md-refs/workflows.md`.
-- Before changing the release build, `GitVersion.yml` or a version number, or before a release, read `docs/agents-md-refs/release.md`.
 - Before changing `raycast/`, read the section "Decision" of `docs/adr/0010-raycast-extension.md`.
 
