@@ -3,7 +3,7 @@ name: Pages
 # One public site on GitHub Pages (docs/adr/0005-documentation-site.md):
 #   /       the documentation site: docs/ as a website (site/, VitePress)
 #   /app/   the application with its sample data, as a live demo
-# Pull requests to main that touch the site, its documents or the application build all of it, so a
+# Pull requests to main or release/** that touch the site, its documents or the application build all of it, so a
 # broken link or a broken demo is found before the merge; only main deploys, and only while the
 # repository variable DEPLOY_PAGES is "true" (Settings -> Pages -> Source must be "GitHub Actions").
 # A manual run builds everything as a dry run and deploys nothing.
@@ -11,7 +11,7 @@ on:
   push:
     branches: [main]
   pull_request:
-    branches: [main]
+    branches: [main, "release/**"]
     paths:
       - "site/**"
       - "docs/**"
@@ -49,6 +49,9 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Check the generated glossary and the site tests
         run: pnpm test
+      # The site shows the application as it is now; the committed pictures are for the README.
+      - name: Take the pictures
+        run: pnpm screenshots
       # Dead links in the guide fail this step.
       - name: Build the documentation site
         run: SITE_BASE="$BASE" pnpm docs:build
