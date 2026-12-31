@@ -150,7 +150,7 @@ describe("Efficiency tables on helix", () => {
     const bar = TestBed.createComponent(StatusBar);
     bar.detectChanges();
     const toggle = (bar.nativeElement as HTMLElement).querySelector<HTMLButtonElement>(
-      'button[aria-label="Round token counts"]',
+      'button[aria-label$="round token counts"]',
     )!;
     toggle.click();
     fixture.detectChanges();

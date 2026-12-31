@@ -1,7 +1,14 @@
 @if (failure(); as message) {
   <hx-message severity="error">
     {{ message }}
-    <button hx-button type="button" variant="text" class="retry" (click)="res.reload()">
+    <button
+      hx-button
+      type="button"
+      variant="text"
+      severity="secondary"
+      class="retry"
+      (click)="res.reload()"
+    >
       Try again
     </button>
   </hx-message>

@@ -13,13 +13,14 @@
     hx-button
     type="button"
     variant="text"
+    severity="secondary"
     size="small"
     [title]="
       rounded()
         ? 'Token counts are rounded (2.11 M). Click to show them in full.'
         : 'Token counts are shown in full (2,114,305). Click to round them.'
     "
-    aria-label="Round token counts"
+    [attr.aria-label]="(rounded() ? '2.11 M' : '2,114,305') + ', round token counts'"
     [attr.aria-pressed]="rounded()"
     (click)="toggleRounded()"
   >
@@ -30,6 +31,7 @@
       hx-button
       type="button"
       variant="text"
+      severity="secondary"
       size="small"
       title="Smaller (Ctrl -)"
       aria-label="Smaller"
@@ -54,9 +56,10 @@
       hx-button
       type="button"
       variant="text"
+      severity="secondary"
       size="small"
       title="Reset (Ctrl 0)"
-      aria-label="Reset size"
+      [attr.aria-label]="percent() + '%, reset size'"
       (click)="zoom.reset()"
     >
       {{ percent() }}%
@@ -65,6 +68,7 @@
       hx-button
       type="button"
       variant="text"
+      severity="secondary"
       size="small"
       title="Larger (Ctrl +)"
       aria-label="Larger"

@@ -18,7 +18,7 @@ export function termTitle(term: string): string | undefined {
       margin-left: 4px;
       font-size: var(--h-font-size-xs);
       color: var(--h-text-muted-color);
-      border: 1px solid var(--h-border-panel);
+      border: 1px solid var(--h-border-control);
       border-radius: 50%;
       width: 14px;
       height: 14px;

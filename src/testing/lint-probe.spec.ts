@@ -67,7 +67,7 @@ describe("lint probe", () => {
   );
 
   it(
-    "Stylelint reports the hex color, the off-scale font size, the styled native control and the .btn class in the stylesheet and the inline styles (#559)",
+    "Stylelint reports the hex color, the off-scale font size, the styled native control, the .btn class, the color of a control in the stylesheet and the inline styles (#559)",
     async () => {
       const { results } = await stylelint.lint({ files: `${PROBE}/*.{css,ts}`, ignorePath: [] });
       const reported = results.flatMap((r) =>
@@ -77,6 +77,7 @@ describe("lint probe", () => {
         "probe.component.css color-no-hex",
         "probe.component.css declaration-property-value-allowed-list",
         "probe.component.css declaration-property-value-disallowed-list",
+        "probe.component.css property-disallowed-list",
         "probe.component.css selector-disallowed-list",
         "styles-probe.component.ts color-no-hex",
         "styles-probe.component.ts declaration-property-value-allowed-list",

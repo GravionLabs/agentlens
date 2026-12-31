@@ -78,6 +78,7 @@ pnpm lint && pnpm format:check && pnpm test && pnpm build   # application and si
 pnpm tauri dev                                              # the application with live reload
 pnpm docs:dev                                               # the documentation site
 pnpm screenshots                                            # the pictures of the README and the site
+pnpm test:e2e                                               # the browser check of the contrast (docs/STYLEGUIDE.md)
 ```
 
 See [AGENTS.md](AGENTS.md) for the working conventions, and the [milestones](https://github.com/GravionLabs/agentlens/milestones) for the order of work and the releases.

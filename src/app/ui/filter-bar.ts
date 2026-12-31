@@ -11,6 +11,7 @@ import {
   type HxDateTimeRangePreset,
   type HxDateTimeRangeValue,
   HxInput,
+  HxInputNumber,
   HxMultiSelect,
   HxSelect,
   HxSwitch,
@@ -23,7 +24,7 @@ import { SOURCES, type Answer, type EfficiencyReport, type SourceId } from "../c
 @Component({
   selector: "app-filter-bar",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [HxSelect, HxMultiSelect, HxInput, HxDateTimeRangePicker, HxSwitch],
+  imports: [HxSelect, HxMultiSelect, HxInput, HxInputNumber, HxDateTimeRangePicker, HxSwitch],
   templateUrl: "./filter-bar.html",
   styles: `
     /* In the toolbar of the shell: it takes the free width there. */
@@ -148,7 +149,12 @@ export class FilterBar {
   protected readonly lastUnit = signal<string>(this.filters.last()?.unit ?? "d");
   protected readonly lastError = signal<string | null>(null);
   protected readonly rangeError = signal<string | null>(null);
-  protected readonly lastValue = computed(() => String(this.draftLast()));
+  /** An empty field is `null`; the draft keeps it as `NaN`, which the filters reject. */
+  protected readonly lastValue = computed(() =>
+    Number.isNaN(this.draftLast()) ? null : this.draftLast(),
+  );
+  /** Typed since the last apply. */
+  private lastEdited = false;
   protected readonly rangeValue = computed<HxDateTimeRangeValue>(() => {
     const r = this.filters.range();
     return r
@@ -189,9 +195,15 @@ export class FilterBar {
     this.filters.setSince(value);
   }
 
-  protected setLastNumber(event: Event): void {
-    const text = (event.target as HTMLInputElement).value.trim();
-    this.draftLast.set(text === "" ? NaN : Number(text));
+  /** The field reports every keystroke; only `commitLast` changes the filter. */
+  protected editLast(value: number | null): void {
+    this.draftLast.set(value ?? NaN);
+    this.lastEdited = true;
+  }
+
+  /** On Enter and when the field is left, so typing `14` does not load `1` first. */
+  protected commitLast(): void {
+    if (!this.lastEdited) return;
     this.applyLast();
   }
 
@@ -202,6 +214,7 @@ export class FilterBar {
   }
 
   private applyLast(): void {
+    this.lastEdited = false;
     this.rangeError.set(null);
     this.lastError.set(this.filters.setLast(this.draftLast(), this.lastUnit()));
   }

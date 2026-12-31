@@ -1,0 +1,47 @@
+{
+  "control button.hx-activity-bar-item.hx-activity-bar-active": {
+    "reason": "The fill marks the current section of the activity bar of helix-app. The section is recognized by its icon, and the current one also by its color; the colors are Helix's.",
+    "found": {
+      "overview": [1, 1],
+      "cost": [1, 1],
+      "skills": [1, 1],
+      "context": [1, 1],
+      "cost form with an error": [1, 1],
+      "custom period": [1, 1],
+      "open dialog": [1, 1],
+      "open menu": [1, 1]
+    }
+  },
+  "control a.hx-list-row.hx-list-row-current": {
+    "reason": "A row of the sidebar list of Helix: its text identifies it and the faint fill only marks the current view; the colors are Helix's.",
+    "found": {
+      "overview": [1, 1],
+      "cost": [1, 1],
+      "skills": [1, 1],
+      "context": [1, 1],
+      "cost form with an error": [1, 1],
+      "custom period": [1, 1],
+      "open dialog": [1, 1],
+      "open menu": [1, 1]
+    }
+  },
+  "axe color-contrast .hx-tag-label": {
+    "reason": "The warn tag of Helix in the light theme has 4.32:1 at this size, short of 4.5:1. It is a token of Helix (the 'sample data' tag, shown by the demo only); a color of the app's own would cover the fix of Helix.",
+    "found": {
+      "overview": [1, 0],
+      "cost": [1, 0],
+      "skills": [1, 0],
+      "context": [1, 0],
+      "cost form with an error": [1, 0],
+      "custom period": [1, 0],
+      "open dialog": [1, 0]
+    }
+  },
+  "axe aria-allowed-attr #filter-window": {
+    "reason": "hx-date-time-range-picker of Helix sets aria-expanded on its text field, which the field's role does not allow. The app cannot set the role; a matter of helix-ui.",
+    "found": {
+      "custom period": [1, 1],
+      "open dialog": [1, 1]
+    }
+  }
+}
